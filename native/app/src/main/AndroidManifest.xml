@@ -19,6 +19,10 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <!-- مسح الباركود بالكاميرا: الإذن مطلوب وقت المسح، والكاميرا اختيارية عشان البرنامج ينزل على أي موبايل. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
     <application
         android:icon="@mipmap/ic_launcher"
@@ -112,6 +116,13 @@
         <activity android:name=".PriceListsActivity" android:exported="false" android:label="قوايم الأسعار" />
         <activity android:name=".LabelActivity" android:exported="false" android:label="طباعة ليبل" />
         <activity android:name=".MessagesActivity" android:exported="false" android:label="رسائل مجدولة" />
+
+        <activity
+            android:name=".BarcodeScanActivity"
+            android:exported="false"
+            android:label="مسح باركود"
+            android:screenOrientation="portrait"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
 
         <receiver
             android:name=".MessageAlarmReceiver"

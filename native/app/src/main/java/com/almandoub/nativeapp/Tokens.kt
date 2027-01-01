@@ -225,6 +225,44 @@ object Tokens {
         layoutParams = LinearLayout.LayoutParams(s, s)
     }
 
+    /**
+     * **خانة بحث عليها أيقونة كاميرا جوّه الخانة نفسها** (مش زرار لوحده جنبها): دوسة واحدة
+     * على الأيقونة تفتح المسح. بترجع الخانة (للنص والفلترة) والشكل اللي يتحط في الشاشة.
+     */
+    class SearchBox(val field: android.widget.EditText, val view: android.widget.FrameLayout)
+
+    fun searchWithScan(context: Context, hint: String, onScan: () -> Unit): SearchBox {
+        val d = context.resources.displayMetrics.density
+        val edit = field(context, hint)
+        // مكان الأيقونة جوّه الخانة: حشو زيادة في آخر الخانة (يمين في العربي) عشان النص ما يركبهاش.
+        edit.setPaddingRelative(edit.paddingStart, edit.paddingTop, (48 * d).toInt(), edit.paddingBottom)
+        val icon = android.widget.ImageView(context).apply {
+            // وسم للاختبار: بيتأكد إن الأيقونة جوّه الخانة نفسها مش زرار جنبها.
+            tag = "barcode-scan"
+            setImageResource(R.drawable.ic_scan_camera)
+            contentDescription = "امسح باركود"
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            setPadding((8 * d).toInt(), (8 * d).toInt(), (8 * d).toInt(), (8 * d).toInt())
+            setOnClickListener { onScan() }
+        }
+        val box = android.widget.FrameLayout(context).apply {
+            addView(
+                edit,
+                android.widget.FrameLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+            addView(
+                icon,
+                android.widget.FrameLayout.LayoutParams((40 * d).toInt(), (40 * d).toInt(), android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.END).apply {
+                    marginEnd = (4 * d).toInt()
+                },
+            )
+        }
+        return SearchBox(edit, box)
+    }
+
     /** شريحة نص: حباية بلون فاتح وحد — للوحدات والحالات، مش زر رمادي افتراضي. */
     fun chip(context: Context, label: String, tappable: Boolean = false): TextView {
         val d = context.resources.displayMetrics.density

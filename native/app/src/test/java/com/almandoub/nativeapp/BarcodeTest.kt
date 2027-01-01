@@ -1,5 +1,6 @@
 package com.almandoub.nativeapp
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -49,5 +50,35 @@ class BarcodeTest {
         assertEquals(11, bars.size)
         assertTrue("أول موديول بار", bars[0])
         assertEquals("بارين بعده فراغ", false, bars[2])
+    }
+
+    /**
+     * **صورة الكاميرا بتلف قبل القراءة**: الباركود الواقف مش بيتقري لو الكاميرا بعتت الصورة
+     * بوضع الحساس — الاختبار ده بيثبت إن اللف بيرجع نفس البكسلات في مكانها الصح.
+     */
+    @Test
+    fun a_camera_frame_is_rotated_to_upright_before_reading() {
+        // ٢ عرض × ٣ طول، وكل بكسل قيمته رقمه
+        val data = byteArrayOf(1, 2, 3, 4, 5, 6)
+
+        val r90 = Barcode.rotateYuv(data, 2, 3, 90)
+        assertEquals(3, r90.width)
+        assertEquals(2, r90.height)
+        assertArrayEquals("٩٠ مع عقارب الساعة: العمود الشمال من تحت لفوق", byteArrayOf(5, 3, 1, 6, 4, 2), r90.data)
+
+        val r180 = Barcode.rotateYuv(data, 2, 3, 180)
+        assertEquals(2, r180.width)
+        assertEquals(3, r180.height)
+        assertArrayEquals(byteArrayOf(6, 5, 4, 3, 2, 1), r180.data)
+
+        val r270 = Barcode.rotateYuv(data, 2, 3, 270)
+        assertEquals(3, r270.width)
+        assertEquals(2, r270.height)
+        assertArrayEquals(byteArrayOf(2, 4, 6, 1, 3, 5), r270.data)
+
+        val same = Barcode.rotateYuv(data, 2, 3, 0)
+        assertEquals(2, same.width)
+        assertEquals(3, same.height)
+        assertArrayEquals(data, same.data)
     }
 }

@@ -195,6 +195,8 @@ class NewInvoiceActivity : ChildActivity() {
         root.addView(head)
         linesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(linesBox)
+        // **المسح جوّه خانة البحث**: الأيقونة في الخانة نفسها (شوف `pickProduct`)،
+        // مفيش زرار مسح لوحده جنبها.
         root.addView(Tokens.action(this, "أضف صنف").apply {
             setOnClickListener { pickProduct() }
         })
@@ -632,9 +634,31 @@ class NewInvoiceActivity : ChildActivity() {
         linesDirty = true
     }
 
-    /** اختيار صنف: بحث، ودوس عليه يتحط في الفاتورة بسعره. */
-    private fun pickProduct() {
-        val input = Tokens.field(this).apply { hint = "ابحث باسم الصنف أو الكود" }
+        /**
+     * اختيار صنف: بحث، ودوس عليه يتحط في الفاتورة بسعره.
+     * **أيقونة الكاميرا جوّه خانة البحث**: اللي بيتقرا بيتحط في الخانة على طول ويفلتر النتائج،
+     * ولو مفيش صنف بالباركود الخانة بتفضل بالنص ورسالة بتقول كده.
+     * `prefill` = نص ابتدائي (مثلاً باركود اتمسح قبل كده).
+     */
+    private fun pickProduct(prefill: String? = null) {
+        lateinit var search: Tokens.SearchBox
+        search = Tokens.searchWithScan(this, "ابحث باسم الصنف أو الكود أو الباركود") {
+            scanBarcodeInto { code ->
+                search.field.setText(code)
+                if (db.byBarcode(code) == null) {
+                    Tokens.dialog(this)
+                        .setTitle("مفيش صنف بالباركود ده")
+                        .setMessage(
+                            "مسحت ${Tokens.ltr(code)} ومفيش صنف مسجّل عليه الباركود ده.\n" +
+                                "الخانة فضلت بالنص — تقدر تدور عليه بالاسم أو تمسح تاني.",
+                        )
+                        .setPositiveButton("تمام", null)
+                        .show()
+                }
+            }
+        }
+        val input = search.field
+        if (!prefill.isNullOrBlank()) input.setText(prefill)
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { addView(list) }
         fun fill(q: String?) {
@@ -695,10 +719,10 @@ class NewInvoiceActivity : ChildActivity() {
         })
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(input)
+            addView(search.view)
             addView(scroll)
         }
-        fill(null)
+        fill(input.text.toString())
         Tokens.dialog(this).setTitle("أضف صنف").setView(box).setNegativeButton("إلغاء", null).show()
     }
 

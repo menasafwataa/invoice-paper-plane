@@ -50,7 +50,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         /** إصدار شكل القاعدة. لو الموجود على الجهاز بنفس الرقم، مش بنعيد إنشاء الجداول كل فتحة. */
         const val SCHEMA_VERSION = 15
 
-        /** إصدار الإضافات اللي بتتحط على قاعدة موجودة من غير مسح (مستويات الوحدة ٣ و٤ + `settings`). */
+        /** إصدار الإضافات اللي بتتحط على قاعدة موجودة من غير مسح (مستويات الوحدة ٣ و٤ + `settings` + الباركود). */
         const val ADDITIONS = "4"
 
         /** إصدار فهرس بحث الأطراف — لو اتغيّر، الفهرس بيتبني من جديد أول بحث. */
@@ -336,11 +336,16 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 -- الأصناف القديمة اللي عندها مستويين بس بتفضل زي ما هي (الأعمدة دي فاضية).
                 unit3_name TEXT, unit3_factor REAL, unit3_price REAL,
                 unit4_name TEXT, unit4_factor REAL, unit4_price REAL,
+                -- **الباركود** خانة لوحدها، مش الكود: الكود رقم الصنف عند التاجر، والباركود اللي
+                -- على العلبة وبيتقرا بالكاميرا. صنف ممكن يكون له الاتنين، وممكن ميكونش له باركود.
+                barcode TEXT,
                 -- الرصيد المعروض = المخزّن (qty) + صافي حركة المستندات اللي لسه ما اتطبقتش عليه.
                 -- نفس قاعدة stock-onhand.ts في البرنامج الحالي.
                 qty_delta REAL, qty_on_hand REAL, count_ms INTEGER, delta_after_count REAL
             )"""
         )
+        // المسح بالباركود بيقرا صنف واحد من بين كل الأصناف — الفهرس ده اللي بيخليها لحظة.
+        sql.exec("CREATE INDEX IF NOT EXISTS i_prod_barcode ON products(barcode)")
         sql.exec(
             """CREATE TABLE IF NOT EXISTS stock_movements (
                 id TEXT PRIMARY KEY, product_id TEXT, warehouse_id TEXT, qty REAL,
@@ -424,6 +429,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             "ALTER TABLE products ADD COLUMN unit4_name TEXT",
             "ALTER TABLE products ADD COLUMN unit4_factor REAL",
             "ALTER TABLE products ADD COLUMN unit4_price REAL",
+            "ALTER TABLE products ADD COLUMN barcode TEXT",
         )) {
             // العمود موجود خلاص (قاعدة جديدة) — مش خطأ.
             try { sql.exec(alter) } catch (ignored: Throwable) {}
@@ -433,6 +439,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         sql.exec("CREATE INDEX IF NOT EXISTS i_inv_type_tail ON invoices(type, number_tail)")
         // **فهرس آخر أرقام الرقم**: البحث برقم فاتورة بقى مدى على الفهرس بدل مسح الجدول.
         sql.exec("CREATE INDEX IF NOT EXISTS i_inv_tail ON invoices(number_tail)")
+        // **فهرس الباركود**: المسح بالكاميرا بيدور على الصنف بالباركود في كل صنف.
+        sql.exec("CREATE INDEX IF NOT EXISTS i_prod_barcode ON products(barcode)")
         putMeta("schema_additions", ADDITIONS)
     }
 
@@ -723,10 +731,10 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
     private fun projectProduct(row: JSONObject, id: String?) {
         if (id == null) return
         sql.exec(
-            "INSERT OR REPLACE INTO products(id, name, code, qty, sale_price, cost_price, unit, min_qty, unit2_name, unit2_factor, unit2_price, " +
-                "unit3_name, unit3_factor, unit3_price, unit4_name, unit4_factor, unit4_price) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO products(id, name, code, barcode, qty, sale_price, cost_price, unit, min_qty, unit2_name, unit2_factor, unit2_price, " +
+                "unit3_name, unit3_factor, unit3_price, unit4_name, unit4_factor, unit4_price) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             listOf(
-                id, str(row, "name"), str(row, "code"), num(row, "qty"), num(row, "sale_price"),
+                id, str(row, "name"), str(row, "code"), str(row, "barcode"), num(row, "qty"), num(row, "sale_price"),
                 num(row, "cost_price"), str(row, "unit"), num(row, "min_qty"),
                 str(row, "unit2_name"), num(row, "unit2_factor"), num(row, "unit2_price"),
                 str(row, "unit3_name"), num(row, "unit3_factor"), num(row, "unit3_price"),
@@ -1004,6 +1012,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
     data class ItemDraft(
         val name: String,
         val code: String? = null,
+        /** الباركود اللي على العلبة — بيتقرا بالكاميرا، ومش هو الكود. */
+        val barcode: String? = null,
         val unit: String? = null,
         val unit2Name: String? = null,
         val unit2Factor: Double = 0.0,
@@ -1028,6 +1038,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         o.put("id", id)
         o.put("name", draft.name)
         o.put("code", draft.code ?: JSONObject.NULL)
+        o.put("barcode", draft.barcode ?: JSONObject.NULL)
         o.put("unit", draft.unit ?: JSONObject.NULL)
         o.put("unit2_name", draft.unit2Name ?: JSONObject.NULL)
         o.put("unit2_factor", if (draft.unit2Factor > 1.0) draft.unit2Factor else JSONObject.NULL)
@@ -3678,7 +3689,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             "SELECT COALESCE(name,''), COALESCE(code,''), sale_price, cost_price, qty, min_qty, " +
                 "COALESCE(unit,''), unit2_price, unit2_factor, COALESCE(unit2_name,''), " +
                 "COALESCE(unit3_name,''), unit3_factor, unit3_price, " +
-                "COALESCE(unit4_name,''), unit4_factor, unit4_price FROM products WHERE id = ? LIMIT 1",
+                "COALESCE(unit4_name,''), unit4_factor, unit4_price, " +
+                "COALESCE(barcode,'') FROM products WHERE id = ? LIMIT 1",
             listOf(id),
         ).firstOrNull()?.let {
             mapOf(
@@ -3698,12 +3710,13 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 "unit4_name" to (it[13] as? String ?: ""),
                 "unit4_factor" to fmtNum(it[14]),
                 "unit4_price" to fmtNum(it[15]),
+                "barcode" to (it[16] as? String ?: ""),
             )
         } ?: emptyMap()
 
     private fun logItemChanges(id: String, before: Map<String, String>, after: Map<String, String>) {
         val fields = listOf(
-            "name" to "الاسم", "code" to "الكود", "sale_price" to "سعر البيع",
+            "name" to "الاسم", "code" to "الكود", "barcode" to "الباركود", "sale_price" to "سعر البيع",
             "cost_price" to "سعر التكلفة", "qty" to "الكمية المخزّنة", "min_qty" to "حد الطلب",
             "unit" to "الوحدة", "unit2_price" to "سعر الوحدة الكبيرة", "unit2_factor" to "معامل الوحدة الكبيرة",
             "unit2_name" to "اسم الوحدة الكبيرة",
@@ -4258,8 +4271,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             )
         } else {
             sql.query(
-                "SELECT id, name, code, unit, qty_on_hand, qty, min_qty FROM products WHERE name LIKE ? OR code LIKE ? ORDER BY name LIMIT ? OFFSET ?",
-                listOf("%$q%", "%$q%", limit, offset),
+                "SELECT id, name, code, unit, qty_on_hand, qty, min_qty FROM products WHERE name LIKE ? OR code LIKE ? OR barcode LIKE ? ORDER BY name LIMIT ? OFFSET ?",
+                listOf("%$q%", "%$q%", "%$q%", limit, offset),
             )
         }
         return rows.map {
@@ -4334,6 +4347,58 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             )
         }
 
+    /**
+     * **البحث بالباركود** (المسح بالكاميرا): الباركود الجديد أولًا، وبعده الكود — أصناف كتير
+     * اتسجل باركودها في خانة الكود قبل ما تبقى فيه خانة باركود، فلازم تتلاقى بالمسح زي ما هي.
+     * `matches` عدد المطابقات: لو الباركود على أكتر من صنف، الشاشة تقولها بدل ما تختار بالسكوت.
+     */
+    data class BarcodeHit(val id: String, val name: String, val unit: String?, val salePrice: Double, val matches: Int)
+
+    fun byBarcode(scanned: String): BarcodeHit? {
+        val code = scanned.trim()
+        if (code.isEmpty()) return null
+        // الأول بالحرف (وبيتخدم الفهرس)، ولو مفيش بنجرب من غير حساسية لحالة الحروف.
+        val rows = barcodeRows(code, caseInsensitive = false).ifEmpty { barcodeRows(code, caseInsensitive = true) }
+        val first = rows.firstOrNull() ?: return null
+        return BarcodeHit(
+            id = first[0] as String,
+            name = first[1] as? String ?: "",
+            unit = first[2] as? String,
+            salePrice = (first[3] as? Number)?.toDouble() ?: 0.0,
+            matches = rows.size,
+        )
+    }
+
+    /** المطابقات: اللي باركوده هو المكتوب الأول، وبعده اللي كوده هو. */
+    private fun barcodeRows(code: String, caseInsensitive: Boolean): List<List<Any?>> {
+        val eq = if (caseInsensitive) "= ? COLLATE NOCASE" else "= ?"
+        return sql.query(
+            """SELECT id, name, unit, sale_price,
+                      CASE WHEN barcode $eq THEN 0 ELSE 1 END AS hit
+               FROM products
+               WHERE barcode $eq OR code $eq
+               ORDER BY hit, name LIMIT 5""",
+            listOf(code, code, code),
+        )
+    }
+
+    /** الباركود اللي بيتطبع على الليبل: الباركود، ولو فاضي الكود القديم (زي ما كان قبل كده). */
+    fun barcodeFor(productId: String): String? =
+        sql.query(
+            "SELECT COALESCE(NULLIF(TRIM(barcode), ''), NULLIF(TRIM(code), '')) FROM products WHERE id = ? LIMIT 1",
+            listOf(productId),
+        ).firstOrNull()?.get(0) as? String
+
+    /** مين كمان مسجّل عليه نفس الباركود؟ — قبل الحفظ، عشان صنفين ما ياخدوش نفس الباركود بالسكوت. */
+    fun barcodeOwner(barcode: String, excludeId: String? = null): String? {
+        val code = barcode.trim()
+        if (code.isEmpty()) return null
+        return sql.query(
+            "SELECT name FROM products WHERE barcode = ? AND id <> ? LIMIT 1",
+            listOf(code, excludeId ?: ""),
+        ).firstOrNull()?.get(0) as? String
+    }
+
     data class ItemMovement(
         val kind: String,
         val label: String,
@@ -4376,13 +4441,15 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val unit4Price: Double = 0.0,
         val salePrice: Double = 0.0,
         val costPrice: Double = 0.0,
+        /** الباركود المسجّل على الصنف — خانة التعديل بتقراها. */
+        val barcode: String? = null,
     )
 
     fun itemDetail(id: String): ItemDetail? {
         val head = sql.query(
             """SELECT id, name, unit, qty, qty_delta, qty_on_hand, min_qty, count_ms, delta_after_count,
                       code, unit2_name, unit2_factor, unit2_price, sale_price, cost_price,
-                      unit3_name, unit3_factor, unit3_price, unit4_name, unit4_factor, unit4_price
+                      unit3_name, unit3_factor, unit3_price, unit4_name, unit4_factor, unit4_price, barcode
                FROM products WHERE id = ? LIMIT 1""",
             listOf(id),
         ).firstOrNull() ?: return null
@@ -4459,6 +4526,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             unit4Name = head[18] as? String,
             unit4Factor = (head[19] as? Number)?.toDouble() ?: 0.0,
             unit4Price = (head[20] as? Number)?.toDouble() ?: 0.0,
+            barcode = head[21] as? String,
         )
     }
 

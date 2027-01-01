@@ -12,13 +12,14 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 
-/** **إضافة أو تعديل صنف**: الاسم والكود والوحدة والوحدة الكبيرة والأسعار وحد الطلب. */
+/** **إضافة أو تعديل صنف**: الاسم والكود والباركود والوحدة والوحدة الكبيرة والأسعار وحد الطلب. */
 class ItemEditActivity : ChildActivity() {
 
     private lateinit var db: BackupStore
     private var itemId: String? = null
     private lateinit var name: EditText
     private lateinit var code: EditText
+    private lateinit var barcode: EditText
     private lateinit var unit: EditText
     private lateinit var unit2: EditText
     private lateinit var factor: EditText
@@ -74,6 +75,26 @@ class ItemEditActivity : ChildActivity() {
         })
         name = field(root, "الاسم", decimal = false)
         code = field(root, "الكود (اختياري)", decimal = false)
+        // **الباركود خانة لوحدها جنب زر المسح**: الكود رقم الصنف عند التاجر، والباركود هو اللي
+        // على العلبة وبيتقرا بالكاميرا — مش نفس الحاجة، وصنف ممكن يكون له الاتنين.
+        val barcodeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        val barcodeCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        barcode = field(barcodeCol, "الباركود (اختياري)", decimal = false)
+        barcodeRow.addView(barcodeCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        barcodeRow.addView(Tokens.action(this, "امسح").apply {
+            setOnClickListener { scanBarcode() }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            gravity = android.view.Gravity.BOTTOM
+            setMargins(dp(6), 0, 0, 0)
+        })
+        root.addView(barcodeRow)
+        unit = field(root, "الوحدة (قطعة · كيلو …)", decimal = false)
+        unit2 = field(root, "الوحدة الكبيرة (كرتونة …)", decimal = false)
+        factor = field(root, "معامل الوحدة الكبيرة (مثال: ١٢ لو الكرتونة ١٢ قطعة)")
+        unit2Price = field(root, "سعر الوحدة الكبيرة")
         unit = field(root, "الوحدة الصغرى (حبة · قطعة …)", decimal = false)
         unit2 = field(root, "المستوى التاني (باكت …)", decimal = false)
         factor = field(root, "كام وحدة صغرى في المستوى التاني (مثال: ٢٠ لو الباكت ٢٠ حبة)")
@@ -122,6 +143,7 @@ class ItemEditActivity : ChildActivity() {
         val d = db.itemDetail(id) ?: return
         name.setText(d.name)
         code.setText(d.code ?: "")
+        barcode.setText(d.barcode ?: "")
         unit.setText(d.unit ?: "")
         unit2.setText(d.unit2Name ?: "")
         factor.setText(if (d.unit2Factor > 1.0) Tokens.editNumber(d.unit2Factor) else "")
@@ -143,6 +165,7 @@ class ItemEditActivity : ChildActivity() {
     private fun draft() = BackupStore.ItemDraft(
         name = name.text.toString().trim(),
         code = code.text.toString().trim().ifEmpty { null },
+        barcode = barcode.text.toString().trim().ifEmpty { null },
         unit = unit.text.toString().trim().ifEmpty { null },
         unit2Name = unit2.text.toString().trim().ifEmpty { null },
         unit2Factor = num(factor),
@@ -159,6 +182,11 @@ class ItemEditActivity : ChildActivity() {
         qty = num(qty),
     )
 
+    /** **المسح**: الكاميرا بترجّع الباركود والخانة بتتملى بيه — تقدر تعدّله قبل الحفظ. */
+    private fun scanBarcode() {
+        scanBarcodeInto { code -> barcode.setText(code) }
+    }
+
     private fun save() {
         if (saving) return
         val d = draft()
@@ -166,6 +194,26 @@ class ItemEditActivity : ChildActivity() {
             Tokens.dialog(this).setMessage("اكتب اسم الصنف").setPositiveButton("تمام", null).show()
             return
         }
+        // **باركود واحد لصنف واحد**: لو الباركود متسجل على صنف تاني بنقول قبل الحفظ،
+        // لأن المسح بيرجّع صنف واحد — لو اتنين ليهم نفس الباركود، الصنف الغلط هو اللي هيجي في الفاتورة.
+        val owner = d.barcode?.let { db.barcodeOwner(it, itemId) }
+        if (owner != null) {
+            Tokens.dialog(this)
+                .setTitle("الباركود مستخدم")
+                .setMessage(
+                    "الباركود ${Tokens.ltr(d.barcode!!)} مسجّل على «$owner» كمان.\n" +
+                        "لو كمّلت، المسح هيلاقي واحد منهم بس. أكمّل؟",
+                )
+                .setNegativeButton("رجوع", null)
+                .setPositiveButton("كمّل") { _, _ -> commit(d) }
+                .show()
+            return
+        }
+        commit(d)
+    }
+
+    private fun commit(d: BackupStore.ItemDraft) {
+        if (saving) return
         saving = true
         val id = itemId
         Thread {

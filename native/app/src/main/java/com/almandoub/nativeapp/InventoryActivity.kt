@@ -51,12 +51,13 @@ class InventoryActivity : ChildActivity() {
         stats = TextView(this).apply { setPadding(24, 24, 24, 8); textSize = 13f; text = "بيفتح…" }
         root.addView(stats)
 
-        val search = Tokens.field(this).apply {
-            hint = "ابحث باسم الصنف أو الكود"
-            textSize = 14f
-            setPadding(16, 8, 16, 8)
+        // **أيقونة الكاميرا جوّه خانة البحث**: تمسح الباركود، والنص بيتحط في الخانة ويفلتر المخزون.
+        lateinit var searchBox: Tokens.SearchBox
+        searchBox = Tokens.searchWithScan(this, "ابحث باسم الصنف أو الكود أو الباركود") {
+            scanBarcodeInto { code -> searchBox.field.setText(code) }
         }
-        root.addView(search)
+        val search = searchBox.field.apply { textSize = 14f }
+        root.addView(searchBox.view)
         root.addView(Tokens.action(this, "+ صنف جديد", primary = true).apply {
             text = "+ صنف جديد"
             setOnClickListener { startActivity(Intent(this@InventoryActivity, ItemEditActivity::class.java)) }

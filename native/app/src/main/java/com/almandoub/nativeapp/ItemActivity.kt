@@ -41,6 +41,7 @@ class ItemActivity : ChildActivity() {
 
         col.addView(title(detail.name))
         if (!detail.unit.isNullOrBlank()) col.addView(line("الوحدة: ${detail.unit}"))
+        if (!detail.barcode.isNullOrBlank()) col.addView(line("الباركود: ${Tokens.ltr(detail.barcode!!)}"))
         col.addView(Tokens.action(this, "").apply {
             text = "تعديل الصنف"
             setOnClickListener {

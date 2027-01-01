@@ -92,4 +92,45 @@ object Barcode {
 
     /** عرض الباركود بالموديول — للتحقق إنه دخل في مقاس الليبل. */
     fun modules(pattern: String): Int = pattern.sumOf { it.digitToInt() }
+
+    /** صورة رمادية بعد ما اتلفّت للاتجاه الصح، وعرضها وارتفاعها الجداد. */
+    class Frame(val data: ByteArray, val width: Int, val height: Int)
+
+    /**
+     * **لف صورة الكاميرا للاتجاه الصح قبل القراءة**: الكاميرا بتبعت الصورة بوضع الحساس
+     * (طولها في العرض)، والباركود واقف — من غير اللف اللي برّاح بيتقري عمودي. وباركودات
+     * 1D (EAN/Code128) مش بتتقري خالص وهي متلفّة.
+     */
+    fun rotateYuv(data: ByteArray, width: Int, height: Int, degrees: Int): Frame {
+        if (width <= 0 || height <= 0 || data.size < width * height) return Frame(data, width, height)
+        return when (degrees % 360) {
+            90 -> {
+                // ٩٠ مع عقارب الساعة: بكسل (x, y) يروح (h-1-y, x)
+                val out = ByteArray(width * height)
+                var i = 0
+                for (x in 0 until width) {
+                    for (y in height - 1 downTo 0) {
+                        out[i++] = data[y * width + x]
+                    }
+                }
+                Frame(out, height, width)
+            }
+            180 -> {
+                val out = ByteArray(width * height)
+                for (i in 0 until width * height) out[i] = data[width * height - 1 - i]
+                Frame(out, width, height)
+            }
+            270 -> {
+                val out = ByteArray(width * height)
+                var i = 0
+                for (x in 0 until width) {
+                    for (y in 0 until height) {
+                        out[i++] = data[y * width + (width - 1 - x)]
+                    }
+                }
+                Frame(out, height, width)
+            }
+            else -> Frame(data, width, height)
+        }
+    }
 }

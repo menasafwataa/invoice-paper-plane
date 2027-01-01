@@ -141,13 +141,18 @@ class PriceListsActivity : ChildActivity() {
 
     /** اختيار صنف، وبعدين سعره في القايمة دي. */
     private fun pickItemForPrice(listId: String, listName: String) {
-        val input = Tokens.field(this).apply { hint = "ابحث باسم الصنف أو الكود" }
+        // **أيقونة المسح جوّه الخانة**: تمسح الباركود، والنص بيتحط في الخانة ويفلتر.
+        lateinit var searchBox: Tokens.SearchBox
+        searchBox = Tokens.searchWithScan(this, "ابحث باسم الصنف أو الكود أو الباركود") {
+            scanBarcodeInto { code -> searchBox.field.setText(code) }
+        }
+        val input = searchBox.field
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { addView(list) }
         val dialog = Tokens.dialog(this).setTitle("سعر في «$listName»").setView(
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(input)
+                addView(searchBox.view)
                 addView(scroll)
             },
         ).setNegativeButton("إلغاء", null).create()

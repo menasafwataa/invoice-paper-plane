@@ -70,11 +70,13 @@ class LabelActivity : ChildActivity() {
         paperCard.addView(Tokens.captionView(this, "على الرول الليبل بيطلع بعرضه الحقيقي فوق الورقة — من غير مطّ ولا قص."))
         col.addView(paperCard)
 
-        val search = Tokens.field(this).apply {
-            hint = "ابحث باسم الصنف أو الكود"
-            inputType = InputType.TYPE_CLASS_TEXT
+        // **أيقونة الكاميرا جوّه خانة البحث**: تمسح، والكود بيتحط في الخانة ويفلتر الأصناف.
+        lateinit var searchBox: Tokens.SearchBox
+        searchBox = Tokens.searchWithScan(this, "ابحث باسم الصنف أو الكود أو الباركود") {
+            scanBarcodeInto { code -> searchBox.field.setText(code) }
         }
-        col.addView(search)
+        val search = searchBox.field
+        col.addView(searchBox.view)
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(list)
 
@@ -82,7 +84,8 @@ class LabelActivity : ChildActivity() {
             list.removeAllViews()
             for (p in db.itemsPage(0, 20, q)) {
                 list.addView(Tokens.action(this, p.name + " — " + money(db.salePrice(p.id))).apply {
-                    setOnClickListener { print(p.id, p.name, p.code) }
+                    // **الليبل بيطبع الباركود الجديد**، ولو الصنف مالوش باركود بيرجع للكود القديم زي ما كان.
+                    setOnClickListener { print(p.id, p.name, db.barcodeFor(p.id)) }
                 })
             }
         }

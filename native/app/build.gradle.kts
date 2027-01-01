@@ -42,6 +42,15 @@ dependencies {
     // التحديث من جوه البرنامج: وحدة لوحدها (التحقق، التنزيل، الفحص، التثبيت).
     implementation(project(":update"))
 
+    // **الكاميرا والمسح**: كاميرا إكس للعرض والتحليل، وZXing بيفكّ الباركود جوّه التطبيق.
+    // مفيش أي حاجة من جوجل بلاي سرفيسز، فالمسح بيشتغل أوفلاين على أي موبايل.
+    implementation("androidx.camera:camera-core:1.3.4")
+    implementation("androidx.camera:camera-camera2:1.3.4")
+    implementation("androidx.camera:camera-lifecycle:1.3.4")
+    implementation("androidx.camera:camera-view:1.3.4")
+    implementation("androidx.lifecycle:lifecycle-runtime:2.6.2")
+    implementation("com.google.zxing:core:3.5.3")
+
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.12.2")
     // **قياس التشفير**: نفس المكتبة اللي التطبيق هيستخدمها، عشان الرقم يطلع من الشغل الحقيقي.
