@@ -22,6 +22,11 @@ import java.net.URLEncoder
  */
 class AboutActivity : ChildActivity() {
 
+    private companion object {
+        /** صفحة السياسة اللي على النت — هي نفسها اللي على أمازون واللي جوجل بلاي بيطلبها. */
+        const val PRIVACY_URL = "https://menasafwataa.github.io/Almandoub-app/privacy.html"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val col = LinearLayout(this).apply {
@@ -66,7 +71,21 @@ class AboutActivity : ChildActivity() {
             it.addView(small("• الصور واللوجو اللي تختارهم بيفضلوا على الجهاز جوه ملف البرنامج."))
             it.addView(small("• لو مسحت البرنامج، البيانات اللي على الجهاز بتروح معاه — عشان كده خد نسخة احتياطية."))
             it.addView(small("• رقم الدعم بيتفتح بس لما إنت تدوس «كلّم الدعم»، والرسالة إنت اللي بتبعتها."))
+            // **اللينك اللي جوجل بلاي بيطلبه**: صفحة على النت، مش نص جوّه التطبيق.
+            val policy = Tokens.action(this@AboutActivity, "افتح سياسة الخصوصية على النت")
+            policy.setOnClickListener { openUrl(PRIVACY_URL) }
+            it.addView(policy)
+            it.addView(small(PRIVACY_URL))
         })
+    }
+
+    /** **صفحة سياسة الخصوصية على النت** — نفس الصفحة اللي متسجلة على أمازون وجوجل بلاي. */
+    private fun openUrl(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (e: ActivityNotFoundException) {
+            android.widget.Toast.makeText(this, "مفيش متصفح على الجهاز — اللينك مكتوب تحت", android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 
     /** نسخة البرنامج زي ما هي على الجهاز — لو القراية فشلت بنكتب «غير معروف» بدل ما نكدب. */
