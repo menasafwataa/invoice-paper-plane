@@ -22,7 +22,7 @@ class HafezSqlite private constructor(private val db: SQLiteDatabase) : HafezSou
             val missing = TABLES.filter { it !in found }
             if (missing.isNotEmpty()) {
                 db.close()
-                throw IllegalArgumentException("الملف ده مش نسخة «احفظ الفواتير» — ناقص جدول " + missing.joinToString(" · "))
+                throw IllegalArgumentException("الملف ده مش ملف برنامج حسابات معروف — ناقص جدول " + missing.joinToString(" · "))
             }
             return HafezSqlite(db)
         }

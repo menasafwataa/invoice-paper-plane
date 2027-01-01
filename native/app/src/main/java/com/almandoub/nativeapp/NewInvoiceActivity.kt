@@ -1759,6 +1759,10 @@ class NewInvoiceActivity : ChildActivity() {
      * ميزة مدفوعة: اللي مش مفعّل بتطلعله رسالة تفعيل بدل ما القايمة تفتح.
      */
     private fun pickRep() {
+        // **القاعدة الأول** (٢ يناير ٢٠٢٧): الزرار بيترسم في `buildUi` قبل `openDb`، ودوسة
+        // في أول ٣٣٥ مللي–٥٫٣ ثانية كانت بتضرب `UninitializedPropertyAccessException` من
+        // `db.reps()` جوه `fill` — التطبيق بيقفل. نفس حارس `pickParty`/`pickProduct`.
+        if (!dbReadyForPicker()) return
         // **البوابة الكاملة** (١ يناير ٢٠٢٧): فحص «النسخة أصلية» الأول زي أي ميزة مدفوعة،
         // مش `isPaid` لوحدها.
         if (!RepGate.allowed(this)) return
@@ -1846,6 +1850,9 @@ class NewInvoiceActivity : ChildActivity() {
 
     /** اختيار الفاتورة الأصلية للمرتجع: بحث برقم المستند. */
     private fun pickRefInvoice() {
+        // **نفس الحارس** (٢ يناير ٢٠٢٧): `fill(null)` بتنادي `db.pageSaleInvoices` — دوسة
+        // قبل ما القاعدة تفتح كانت بتقفل التطبيق.
+        if (!dbReadyForPicker()) return
         val input = Tokens.field(this).apply { hint = "رقم الفاتورة" }
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { addView(list) }

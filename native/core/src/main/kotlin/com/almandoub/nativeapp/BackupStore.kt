@@ -359,7 +359,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 kept INTEGER DEFAULT 1, party_key TEXT, stock_applied INTEGER,
                 updated_at TEXT, created_ms INTEGER,
                 -- الباقي بعد السندات المربوطة بالفاتورة + نصيبها من السندات غير المربوطة (FIFO)،
-                -- والمدفوع المعروض = الإجمالي - الأثر. نفس invoiceBalance/paid-shown.ts.
+                -- والمدفوع المعروض = الإجمالي − الأثر. نفس invoiceBalance/paid-shown.ts.
                 remaining REAL, paid_shown REAL,
                 -- الزيادة المدفوعة: بتتعرض كسطر، مش بتتدفن في صفر.
                 overpaid REAL,
@@ -608,6 +608,27 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      */
     fun dailyProductsReady(): Boolean = meta("daily_product_ready") == "1"
 
+    /** نفس فحص [partyDayStale] لجدول `daily_product`. */
+    fun dailyProductStale(from: String, to: String): Boolean {
+        if (!dailyProductsReady()) return false
+        val derived = try {
+            sql.query("SELECT 1 FROM daily_product WHERE cairo_day >= ? AND cairo_day <= ? LIMIT 1", listOf(from, to)).isNotEmpty()
+        } catch (e: Throwable) {
+            return true
+        }
+        if (derived) return false
+        val raw = try {
+            sql.query(
+                "SELECT 1 FROM invoices WHERE COALESCE(kept,1) = 1 AND cairo_day >= ? AND cairo_day <= ? LIMIT 1",
+                listOf(from, to),
+            ).isNotEmpty()
+        } catch (e: Throwable) {
+            return true
+        }
+        if (raw) invalidateDailyProducts()
+        return raw
+    }
+
     fun invalidateDailyProducts() {
         putMeta("daily_product_ready", "0")
     }
@@ -686,6 +707,32 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      * بالكامل من الخام جوه نفس المعاملة.
      */
     fun partyDayReady(): Boolean = meta("party_day_ready") == "1"
+
+    /**
+     * **الجدول المشتق بايت؟** العلامة `ready` بتتحط وقت البناء، وأي مسار بيكتب فواتير من غير
+     * الخطاف (استيراد مباشر · بيانات اختبار · SQL خارج الـstore) بيسيب الجدول ناقص من غير ما
+     * يبلّغ. الفحص هنا رخيص (فهرسين، `LIMIT 1`): فيه فواتير في الفترة والجدول مفيهوش ولا صف
+     * ⇒ يبقى بايت، والتقرير يرجع للحساب الخام بدل ما يطلع ناقص أو `null`.
+     */
+    fun partyDayStale(from: String, to: String): Boolean {
+        if (!partyDayReady()) return false
+        val derived = try {
+            sql.query("SELECT 1 FROM party_day WHERE cairo_day >= ? AND cairo_day <= ? LIMIT 1", listOf(from, to)).isNotEmpty()
+        } catch (e: Throwable) {
+            return true
+        }
+        if (derived) return false
+        val raw = try {
+            sql.query(
+                "SELECT 1 FROM invoices WHERE COALESCE(kept,1) = 1 AND cairo_day >= ? AND cairo_day <= ? LIMIT 1",
+                listOf(from, to),
+            ).isNotEmpty()
+        } catch (e: Throwable) {
+            return true
+        }
+        if (raw) invalidatePartyDay()
+        return raw
+    }
 
     fun invalidatePartyDay() {
         putMeta("party_day_ready", "0")
@@ -1074,7 +1121,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             // فصفوف «مستورد» القديمة بقت بتاعة مستندات اتشالت — بنشيلها قبل ما نكتب الجديدة.
             sql.exec("DELETE FROM activity_log WHERE action = ?", listOf(IMPORT_ACTION))
             // **سطر الملخّص بيتشال كمان**: الاستيراد استبدال كامل، وسطر الملخّص بيتكتب من جديد
-            // في آخر الاستيراد. قبل كده كان بيفضل، فإعادة الاستيراد كانت بتضاعفه (١ إلى ٢) —
+            // في آخر الاستيراد. قبل كده كان بيفضل، فإعادة الاستيراد كانت بتضاعفه (١ → ٢) —
             // `ImportLogTest` و`BackupRoundTripTest` كانوا بيسقطوا على كده.
             sql.exec("DELETE FROM activity_log WHERE action = ?", listOf(IMPORT_SUMMARY_ACTION))
             // **سقف حجم بعد فك الضغط** (١ يناير ٢٠٢٧): ملف gzip صغير بيفك لجيجابايتات ويوقّف
@@ -1483,7 +1530,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
 
     /**
      * **شرائح الكمية من صف الصنف**: الصف هو الأصل، والجدول ده نسخة مقروءة بسرعة.
-     * صف مفيهوش `qty_tiers` يبقى الصنف بلا شرائح، وسعره العادي زي ما هو بالحرف.
+     * صف مفيهوش `qty_tiers` ⇒ الصنف بلا شرائح، وسعره العادي زي ما هو بالحرف.
      */
     private fun projectTiers(row: JSONObject, id: String) {
         sql.exec("DELETE FROM product_qty_tiers WHERE product_id = ?", listOf(id))
@@ -1499,7 +1546,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         }
     }
 
-    /** **عروض الكميات من صف الصنف** — صف مفيهوش `qty_offers` يبقى الصنف بلا عروض. */
+    /** **عروض الكميات من صف الصنف** — صف مفيهوش `qty_offers` ⇒ الصنف بلا عروض. */
     private fun projectOffers(row: JSONObject, id: String) {
         sql.exec("DELETE FROM product_qty_offers WHERE product_id = ?", listOf(id))
         val arr = row.optJSONArray("qty_offers") ?: return
@@ -1744,7 +1791,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
 
     /**
      * **الباقي على الفاتورة** (نفس `invoiceBalance` + `paid-allocation.ts`):
-     *   الباقي = (الإجمالي - المدفوع) - (السندات المربوطة بيها + نصيبها من السندات غير المربوطة FIFO)
+     *   الباقي = (الإجمالي − المدفوع) − (السندات المربوطة بيها + نصيبها من السندات غير المربوطة FIFO)
      * والمربوط بيتخصم بإشارة الاتجاه (العميل بسند داخل، المورد بسند خارج)، والمرتجع باقيه صفر.
      */
     private fun computeInvoiceRemaining(partyKey: String? = null, invoiceId: String? = null) {
@@ -1936,7 +1983,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val minQty: Double = 0.0,
         /** الكمية المخزّنة وقت الإنشاء (الافتتاحي) — بتتغيّر بالجرد وبحركات المستندات. */
         val qty: Double = 0.0,
-        /** **عروض الكميات**: شرائح «من كمية إلى سعر» بالوحدة الصغرى. فاضية = الصنف سعره العادي. */
+        /** **عروض الكميات**: شرائح «من كمية → سعر» بالوحدة الصغرى. فاضية = الصنف سعره العادي. */
         val tiers: List<QtyTier> = emptyList(),
         /** **عروض الكميات**: خصم نسبة/مبلغ أو وحدات هدية عند حد كمية. فاضية = مفيش عروض. */
         val offers: List<QtyOffer> = emptyList(),
@@ -2748,7 +2795,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
          *   (الضريبة بتتحط فوق الإجمالي مش جواه — `computedTotal = linesTotal + tax`.)
          */
         /**
-         * **أساس العمولة = `subtotal - discount`** (قرار مينا ١ يناير ٢٠٢٧): البنود بعد خصم
+         * **أساس العمولة = `subtotal − discount`** (قرار مينا ١ يناير ٢٠٢٧): البنود بعد خصم
          * الفاتورة، **من غير الإضافات** (توصيل/تحميل) ومن غير ضريبة. الإضافات فلوس بتتاخد
          * على الشحن مش بضاعة بيتباع عليها عمولة.
          */
@@ -3253,7 +3300,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 when {
                     given > 0.0 -> lineJson(id, l, draft.type)                 // المستخدم كتب تكلفة
                     stored != null -> lineJson(id, l, draft.type, frozenCost = stored) // المخزّنة
-                    saleType -> lineJson(id, l, draft.type, frozenCost = 0.0)   // مفيش مخزّنة إلى صفر
+                    saleType -> lineJson(id, l, draft.type, frozenCost = 0.0)   // مفيش مخزّنة → صفر
                     else -> lineJson(id, l, draft.type)
                 }
             }
@@ -3289,7 +3336,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     /**
      * **سلسلة الحساب** بنفس قاعدة الويب بالحرف (`invoiceBalance` في accounting.ts):
      *
-     * - الحركات = مستندات الطرف (بيع آجل/نقدي/مشتريات + مرتجعاتها) بأثر `total - المدفوع`،
+     * - الحركات = مستندات الطرف (بيع آجل/نقدي/مشتريات + مرتجعاتها) بأثر `total − المدفوع`،
      *   والمرتجع بأثره هو؛ + السندات اللي تخص الطرف (طرفها هو، أو مربوطة بفاتورة من فواتيرها)
      *   واتجاهها ناحية الطرف.
      * - الترتيب: بالتاريخ، وفي نفس اللحظة المستندات قبل السندات، والمستندات برقمها لو الاتنين
@@ -3315,7 +3362,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
 
         val moves = HashMap<String, ArrayList<Move>>()
         val partyOf = HashMap<String, String>()
-        /** سند إلى الفاتورة المربوط بيها (لحساب اللي بعد موضع الفاتورة). */
+        /** سند → الفاتورة المربوط بيها (لحساب اللي بعد موضع الفاتورة). */
         val voucherInvoice = HashMap<String, String>()
         val effect = HashMap<String, Double>()
 
@@ -3350,7 +3397,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         }
 
         // السندات المربوطة بفاتورة بتدخل السلسلة كحركة عادية. **ما تتستثناش من «السندات اللي
-        // بعده»**: أثر الفاتورة = `total - paid` والعمود `paid` ما بيتكتبش فيه السند المربوط
+        // بعده»**: أثر الفاتورة = `total − paid` والعمود `paid` ما بيتكتبش فيه السند المربوط
         // (`saveVoucher` بيكتب في `payments` بس)، فاستثناؤه كان بيخلّي «الحساب الحالي» ينقص
         // بقيمة السند والسلسلة تقفز في المستند اللي بعده.
         for (r in sql.query(
@@ -3410,8 +3457,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 // قبل كده كان بياخد **كل** السندات اللي بعده، فسند مربوط بفاتورة تانية كان
                 // بيتحسب هنا كمان: فاتورة ١٠٠٠ وسند ٤٠٠ على فاتورة تانية كانت بتطلع
                 // «مدفوع ٤٠٠» و«الباقي على الفاتورة ١٠٠٠» في نفس الشاشة ونفس الورقة.
-                // (عيب فلوس، ١ يناير ٢٠٢٧). دلوقتي الخمسة سطور بتقفل: السابق + الفاتورة -
-                // المدفوع = الحالي، والحالي - السابق = الباقي على الفاتورة.
+                // (عيب فلوس، ١ يناير ٢٠٢٧). دلوقتي الخمسة سطور بتقفل: السابق + الفاتورة −
+                // المدفوع = الحالي، والحالي − السابق = الباقي على الفاتورة.
                 val after = ownAfter[i] ?: 0.0
                 val current = Money.round2(before + (effect[m.id] ?: 0.0) + after)
                 sql.exec(
@@ -3585,7 +3632,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             "البيانات كبيرة — بيتم الحساب بالدفعات على مراحل، ده بياخد شوية دقايق مرة واحدة.",
     )
 
-    /** **المسار الآمن**: صغير إلى حساب كامل · كبير إلى حساب بالدفعات. كل مسار غير الحفظ بيمر من هنا. */
+    /** **المسار الآمن**: صغير → حساب كامل · كبير → حساب بالدفعات. كل مسار غير الحفظ بيمر من هنا. */
     private fun derivedSafe(onProgress: (Int, Int) -> Unit = { _, _ -> }) {
         val n = countInvoices()
         if (n > derivedMaxInvoices) {
@@ -4232,7 +4279,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
 
     /**
      * **عمولات المناديب لفترة** (يوم القاهرة): كل رقم من المستندات نفسها — المبيعات صافي
-     * (بيع - مرتجع) والعمولة مجموع المتجمّد على كل مستند. المستند المكرر مش بيتحسب.
+     * (بيع − مرتجع) والعمولة مجموع المتجمّد على كل مستند. المستند المكرر مش بيتحسب.
      */
     fun repCommissions(fromDay: String, toDay: String): List<RepReportRow> =
         sql.query(
@@ -4483,7 +4530,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val norm = normalizeSearch(q)
         if (norm.isEmpty()) return null
         return when (partyIndexKind()) {
-            // **trigram**: أي جزء من الكلمة. أقل من ٣ حروف مالوش trigram إلى LIKE.
+            // **trigram**: أي جزء من الكلمة. أقل من ٣ حروف مالوش trigram → LIKE.
             "trigram" -> if (norm.length < 3) null else quote + norm.replace(quote, quote + quote) + quote
             // **unicode61**: كل كلمة بأولها (البادئة).
             "unicode" -> norm.split(' ')
@@ -5152,13 +5199,13 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val purchaseReturns: Double,
         val invoices: Int,
         /**
-         * **صافي ضريبة القيمة المضافة في الفترة** = ضريبة المبيعات - ضريبة مرتجع البيع.
+         * **صافي ضريبة القيمة المضافة في الفترة** = ضريبة المبيعات − ضريبة مرتجع البيع.
          * الضريبة **جوه** المبيعات والمرتجعات (زي ما هي في إجمالي المستند)، فالسطر ده
          * بيقول نصيبها بس — مش بيتضاف على الصافي تاني.
          */
         val tax: Double = 0.0,
         /**
-         * **ضريبة المشتريات الصافية في الفترة** = ضريبة المشتريات - ضريبة مرتجع المشتريات.
+         * **ضريبة المشتريات الصافية في الفترة** = ضريبة المشتريات − ضريبة مرتجع المشتريات.
          * بتعرض في تقرير المشتريات كسطر «ضريبة مشتريات»، وبتتخصم من ضريبة المبيعات لو حسبنا
          * الضريبة المستحقة بعدين (الحساب نفسه مش هنا).
          */
@@ -5166,7 +5213,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     )
 
     /**
-     * مجاميع فترة (يوم القاهرة). البيع موجب دايمًا والمرتجع سطر لوحده، والصافي = البيع - المرتجعات
+     * مجاميع فترة (يوم القاهرة). البيع موجب دايمًا والمرتجع سطر لوحده، والصافي = البيع − المرتجعات
      * (قاعدة مينا: «الصافي بعد المرجعات»). المستند المكرر (`kept = 0`) مش بيتحسب.
      */
     fun totals(fromDay: String, toDay: String): Totals {
@@ -5577,7 +5624,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         listOf(productId),
     ).map { QtyTier((it[0] as? Number)?.toDouble() ?: 0.0, (it[1] as? Number)?.toDouble() ?: 0.0) }
 
-    /** سعر الشريحة المطبقة على كمية **بالوحدة الصغرى**. مفيش شريحة مطبقة يبقى `null` (السعر العادي). */
+    /** سعر الشريحة المطبقة على كمية **بالوحدة الصغرى**. مفيش شريحة مطبقة ⇒ `null` (السعر العادي). */
     fun tierPrice(productId: String, baseQty: Double): Double? =
         QtyTiers.priceFor(qtyTiers(productId).map { QtyTiers.Tier(it.minQty, it.price) }, baseQty)
 
@@ -5946,76 +5993,6 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         )
     }
 
-    /** صف في **السجل العام** (#183): مين عمل إيه على أنهي مستند وامتى. */
-    data class LogRow(
-        val docId: String,
-        val docType: String,
-        val action: String,
-        val field: String,
-        val oldValue: String?,
-        val newValue: String?,
-        val atIso: String,
-        val who: String,
-    )
-
-    /**
-     * **السجل العام بفلاتر** (#183): الأحدث الأول. النوع والفترة والشخص اختياريين — الفاضي معناه
-     * «الكل». قراءة بس: ما بتحسبش ولا بتغيّر أي رقم.
-     */
-    fun logPage(
-        offset: Int,
-        limit: Int,
-        docType: String? = null,
-        fromMs: Long? = null,
-        toMs: Long? = null,
-        who: String? = null,
-    ): List<LogRow> {
-        val where = ArrayList<String>()
-        val args = ArrayList<Any?>()
-        if (!docType.isNullOrBlank()) {
-            where.add("doc_type = ?")
-            args.add(docType)
-        }
-        if (fromMs != null) {
-            where.add("COALESCE(at_ms,0) >= ?")
-            args.add(fromMs)
-        }
-        if (toMs != null) {
-            where.add("COALESCE(at_ms,0) <= ?")
-            args.add(toMs)
-        }
-        if (!who.isNullOrBlank()) {
-            where.add("who = ?")
-            args.add(who)
-        }
-        val clause = if (where.isEmpty()) "1=1" else where.joinToString(" AND ")
-        args.add(limit)
-        args.add(offset)
-        return sql.query(
-            "SELECT COALESCE(doc_id,''), COALESCE(doc_type,''), COALESCE(action,''), COALESCE(field,''), " +
-                "old_value, new_value, COALESCE(at_iso,''), COALESCE(who,'') FROM activity_log " +
-                "WHERE " + clause + " ORDER BY at_ms DESC, id DESC LIMIT ? OFFSET ?",
-            args,
-        ).map {
-            LogRow(
-                docId = it[0] as? String ?: "",
-                docType = it[1] as? String ?: "",
-                action = it[2] as? String ?: "",
-                field = it[3] as? String ?: "",
-                oldValue = it[4] as? String,
-                newValue = it[5] as? String,
-                atIso = it[6] as? String ?: "",
-                who = it[7] as? String ?: "",
-            )
-        }
-    }
-
-    /** الأسماء اللي كتبت في السجل — لقايمة فلتر «مين». */
-    fun logWho(): List<String> = sql.query(
-        "SELECT DISTINCT who FROM activity_log WHERE COALESCE(who,'') <> '' ORDER BY who",
-        emptyList<String>(),
-    ).mapNotNull { it[0] as? String }
-
     fun countLog(): Int =
         (sql.query("SELECT COUNT(*) FROM activity_log", emptyList<String>()).firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
 
@@ -6205,7 +6182,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
 
     /**
      * **ربح الأصناف بمنطق الويب بالحرف** (`documentProfit` في accounting.ts):
-     * ربح السطر = (إجمالي السطر - الكمية × التكلفة المسجّلة) + نصيبه من (الإضافات - خصم الفاتورة - الضريبة)،
+     * ربح السطر = (إجمالي السطر − الكمية × التكلفة المسجّلة) + نصيبه من (الإضافات − خصم الفاتورة − الضريبة)،
      * والنصيب بنسبة إجمالي السطر لإجمالي بنود الفاتورة. البند اللي من غير تكلفة مسجّلة **ما بيتحسبش ربح**
      * وبيتعدّ في «من غير تكلفة».
      *
@@ -6218,7 +6195,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      * بند في الرام و٨١٨ مللي.
      *
      * الخطوات: (١) صفحة صفحة على فواتير الفترة، ولكل فاتورة بنحسب نصيبها من
-     * (الإضافات - الخصم - الضريبة) ومجموع بنودها، وبنكتبهم في جدول مؤقت.
+     * (الإضافات − الخصم − الضريبة) ومجموع بنودها، وبنكتبهم في جدول مؤقت.
      * (٢) استعلام واحد بيجمّع على مستوى الصنف. الذاكرة محدودة بعدد الأصناف، مش بعدد البنود.
      */
     /**
@@ -6245,7 +6222,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     fun itemProfitReport(fromDay: String, toDay: String, limit: Int = 200): ItemProfitReport {
         sql.exec("CREATE TEMP TABLE IF NOT EXISTS adj (invoice_id TEXT PRIMARY KEY, adjust REAL, lines_total REAL, sign REAL)")
         sql.exec("DELETE FROM temp.adj")
-        // **استعلام واحد**: لكل فاتورة في الفترة، نصيبها من (الإضافات - الخصم) ومجموع بنودها
+        // **استعلام واحد**: لكل فاتورة في الفترة، نصيبها من (الإضافات − الخصم) ومجموع بنودها
         // (محسوب مسبقًا في `lines_sum`) وإشارتها. المرتجع بياخد نصيبه من خصم أصله لو الأصل
         // في نفس الفترة — نفس شرط الحساب القديم بالحرف.
         sql.exec(

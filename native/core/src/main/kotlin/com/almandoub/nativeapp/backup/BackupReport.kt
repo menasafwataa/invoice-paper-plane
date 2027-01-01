@@ -45,6 +45,23 @@ object BackupReport {
         "user_permissions" to "صلاحيات المستخدمين",
         "notification_private" to "إشعارات خاصة",
         "supervisor_reps" to "مشرفين ومناديب",
+        // **اللي كان بيطلع إنجليزي على شاشة النسخة** (٢ يناير ٢٠٢٧): `roles: 8` و`companies: 1`
+        // كانوا بيرجعوا باسم الجدول الخام لأنهم مش في الخريطة. أي جدول بيتعدّ في النسخة لازم
+        // يكون هنا — و`BackupReportLabelsTest` بيفشل لو واحد ناقص.
+        "companies" to "شركات",
+        "roles" to "أدوار",
+        "members" to "أعضاء",
+        "permissions" to "صلاحيات",
+        "scheduled_messages" to "رسائل مجدولة",
+        "reps" to "مناديب",
+        "parties" to "أطراف",
+        "product_qty_offers" to "عروض كميات",
+        "product_qty_tiers" to "شرائح كميات",
+        "settings" to "إعدادات",
+        "item_chunk" to "فهرس الأصناف",
+        "chunks" to "تشنكات البيانات",
+        "invoice_raw" to "بنود خام",
+        "meta" to "بيانات وصفية",
     )
 
     private val COLUMN_LABELS = mapOf(

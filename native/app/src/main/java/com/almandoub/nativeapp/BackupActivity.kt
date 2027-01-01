@@ -34,10 +34,6 @@ class BackupActivity : ChildActivity() {
     private lateinit var status: TextView
     private lateinit var body: LinearLayout
     private lateinit var col: LinearLayout
-    private lateinit var actions: LinearLayout
-
-    /** **التبويب المفتوح**: `export` (نسخة احتياطية) أو `import` (استرجاع) — من البلاطة اللي على الرئيسية. */
-    private var tab = "export"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,8 +43,6 @@ class BackupActivity : ChildActivity() {
             setContentView(TextView(this).apply { text = it; textSize = 16f; setPadding(24, 48, 24, 24) })
             return
         }
-        // **البلاطتين على الرئيسية بيفتحوا نفس الشاشة على تبويبها**: `mode=export` أو `mode=import`.
-        tab = if (intent?.getStringExtra("mode") == "import") "import" else "export"
         try {
             db = AndroidDb.get(this)
             build()
@@ -69,21 +63,20 @@ class BackupActivity : ChildActivity() {
         top.addView(title("النسخة الاحتياطية"))
         status = small("النسخة بتطلع ملف واحد فيه كل حاجة، والأرقام بتتكتب جواه.")
         top.addView(status)
-        // **تبويبين**: «نسخة احتياطية» و«استرجاع». كل بلاطة على الرئيسية بتفتح الشاشة على تبويبها،
-        // والاتنين فاضلين في متناول الإيد من جوه الشاشة — التصدير والاسترجاع حاجتين مختلفتين.
-        top.addView(Tokens.action(this, "نسخة احتياطية", primary = tab == "export").apply {
-            setOnClickListener { if (tab != "export") { tab = "export"; build() } }
-        })
-        top.addView(Tokens.action(this, "استرجاع", primary = tab == "import").apply {
-            setOnClickListener { if (tab != "import") { tab = "import"; build() } }
-        })
-        actions = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-        }
-        top.addView(actions)
+        val make = Tokens.action(this, "اعمل نسخة احتياطية", primary = true)
+        make.setOnClickListener { askWhereToSave() }
+        top.addView(make)
+        val restore = Tokens.action(this, "استرجع من ملف")
+        restore.setOnClickListener { askWhichFile() }
+        top.addView(restore)
+
+        // **«استورد من برنامج تاني»** (٢ يناير ٢٠٢٧): اسم برنامج منافس كان مكتوب على الزرار،
+        // ومينا طلب اسم عام — الاستيراد بيقبل ملف من أي برنامج حسابات، مش من برنامج واحد.
+        // الاستيراد بيكتب فوق اللي على الجهاز، فبنأكد قبل ما نبدأ، وبناخد نسخة أمان الأول.
+        val hafez = Tokens.action(this, "استورد من برنامج تاني")
+        hafez.setOnClickListener { confirmHafez() }
+        top.addView(hafez)
         col.addView(top)
-        renderActions()
 
         val data = card()
         data.addView(title("اللي على الجهاز دلوقتي"))
@@ -105,26 +98,6 @@ class BackupActivity : ChildActivity() {
         col.addView(body)
 
         setContentView(scroll)
-    }
-
-    /** أزرار التبويب الحالي: التصدير لوحده، والاسترجاع واستيراد «احفظ الفواتير» في التاني. */
-    private fun renderActions() {
-        actions.removeAllViews()
-        if (tab == "export") {
-            val make = Tokens.action(this, "اعمل نسخة احتياطية", primary = true)
-            make.setOnClickListener { askWhereToSave() }
-            actions.addView(make)
-            return
-        }
-        val restore = Tokens.action(this, "استرجع من ملف", primary = true)
-        restore.setOnClickListener { askWhichFile() }
-        actions.addView(restore)
-        // **«احفظ الفواتير»**: البرنامج اللي مينا جاي منه. الكود كان جاهز ومتست بس مش موصول
-        // بأي زرار — فالمستخدم ما كانش يقدر يستورد بياناته. الاستيراد بيكتب فوق اللي على
-        // الجهاز، فبنأكد قبل ما نبدأ، وبناخد نسخة أمان الأول.
-        val hafez = Tokens.action(this, "استورد من احفظ الفواتير")
-        hafez.setOnClickListener { confirmHafez() }
-        actions.addView(hafez)
     }
 
     // ---------- نسخة ----------
@@ -188,7 +161,7 @@ class BackupActivity : ChildActivity() {
         val now = if (before == null) "الجهاز فاضي حاليًا." else
             "اللي على الجهاز دلوقتي: " + BackupReport.count(before.totalRows) + " صف."
         Tokens.dialog(this)
-            .setTitle("استيراد من احفظ الفواتير")
+            .setTitle("استيراد من برنامج تاني")
             .setMessage(
                 "ده هيستبدل البيانات اللي على الجهاز. نسخة أمان بتتاخد الأول. تكمل؟\n\n" + now,
             )
@@ -231,7 +204,7 @@ class BackupActivity : ChildActivity() {
                 runOnUiThread { status.text = "بيستورد…" }
 
                 if (!isSqlite) {
-                    // ملف نسخة احتياطية مندوب إلى نفس مسار الاستعادة بالتحقق الكامل.
+                    // ملف نسخة احتياطية مندوب → نفس مسار الاستعادة بالتحقق الكامل.
                     runOnUiThread { status.text = "الملف ده نسخة احتياطية — بيروح لمسار الاستعادة" }
                     try { src.delete() } catch (ignored: Throwable) {}
                     restoreFrom(uri)
@@ -256,7 +229,7 @@ class BackupActivity : ChildActivity() {
                         show("الاستيراد ما جابش بيانات — رجّعت اللي كان على الجهاز", lines)
                         return@Thread
                     }
-                    show("✓ استيراد احفظ الفواتير تم", lines)
+                    show("✓ الاستيراد من برنامج تاني تم", lines)
                 }
                 build()
             } catch (e: Throwable) {

@@ -111,6 +111,64 @@ object Tokens {
     fun tile(context: Context, fill: Int = surfaceAlt, edge: Int = accentDark): android.graphics.drawable.Drawable =
         plate(context, fill, edge)
 
+    /** **ارتفاع البلاطة** — نفس مقاس بلاطات الرئيسية. */
+    const val tileHeightDp = 96
+
+    /**
+     * **بلاطة زي بلاطات الرئيسية بالحرف** (٢ يناير ٢٠٢٧): نفس المقاس ونفس الشريحة ونفس الخط —
+     * عشان شاشة الإعدادات تبقى شبكة زي الرئيسية مش قايمة أزرار. الألوان بتيجي من النداء،
+     * فمفيش لون بيتغيّر هنا.
+     */
+    fun tileButton(
+        context: Context,
+        label: String,
+        iconRes: Int,
+        fill: Int,
+        edge: Int,
+        onClick: () -> Unit,
+    ): View {
+        val d = context.resources.displayMetrics.density
+        fun px(v: Int) = (v * d).toInt()
+        val tile = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER
+            background = tile(context, fill, edge)
+            setPadding(px(6), px(10), px(6), px(12))
+            isClickable = true
+            isFocusable = true
+            minimumHeight = px(tileHeightDp)
+            setOnClickListener { onClick() }
+        }
+        val chip = LinearLayout(context).apply {
+            gravity = android.view.Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 11 * d
+                setColor(surface)
+            }
+        }
+        chip.addView(
+            android.widget.ImageView(context).apply {
+                setImageResource(iconRes)
+                setColorFilter(fill)
+                contentDescription = label
+            },
+            LinearLayout.LayoutParams(px(18), px(18)),
+        )
+        tile.addView(chip, LinearLayout.LayoutParams(px(30), px(30)))
+        tile.addView(
+            TextView(context).apply {
+                text = label
+                textSize = 12f
+                gravity = android.view.Gravity.CENTER
+                setTextColor(surface)
+                setTypeface(Fonts.weight(context, Fonts.BOLD))
+                setPadding(0, px(6), 0, 0)
+            },
+        )
+        return tile
+    }
+
     /** ظل ناعم واحد للعمق — الظل الحاد هو اللي بيعمل الشكل. */
     fun softShadow(view: View, color: Int = textPrimary, radiusDp: Float = 8f) {
         val d = view.resources.displayMetrics.density

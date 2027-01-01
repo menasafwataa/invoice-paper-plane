@@ -77,7 +77,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // **استرداد الملكية لمرة واحدة** لصاحب الترخيص الموقّع (قرار مينا):
-        // جهاز عليه ترخيص سليم ومفيش رقم سري ودوره مش مالك يبقى يبقى مالك، والتاريخ بيتسجل.
+        // جهاز عليه ترخيص سليم ومفيش رقم سري ودوره مش مالك ⇒ يبقى مالك، والتاريخ بيتسجل.
         StoreInfo.applyOwnershipRecovery(this)
         // **أول فتح**: اسم المحل والتليفون إلزامي، وبعد كده الشاشة العادية.
         if (!StoreInfo.firstOpenDone(this)) {
@@ -397,13 +397,12 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
         ))
 
-        val fab = android.widget.ImageView(this).apply {
-            // **أيقونة مش حرف**: «+» بحرف خط بيتغيّر شكله من جهاز لجهاز، والزائد المرسوم ثابت.
-            setImageResource(R.drawable.ic_plus)
-            setColorFilter(Tokens.surface)
-            scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
-            val inset = (17 * d).toInt()
-            setPadding(inset, inset, inset, inset)
+        val fab = TextView(this).apply {
+            text = "+"
+            textSize = 26f
+            gravity = Gravity.CENTER
+            setTypeface(Fonts.weight(this@MainActivity, Fonts.BLACK))
+            setTextColor(Tokens.surface)
             background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.OVAL
                 setColor(Tokens.accent)
@@ -511,23 +510,11 @@ class MainActivity : Activity() {
         val box = tilesBox ?: return
         box.removeAllViews()
         val barViews = ArrayList<View>()
-        if (StoreInfo.can(this, "backup")) {
-            // **التبويب من البلاطة**: الاستيراد بيفتح على تبويبه، والنسخة على تبويبها.
-            barViews.add(actionTile("استورد نسخة", R.drawable.ic_import, Tokens.info, Tokens.skyDark) {
-                startActivity(Intent(this, BackupActivity::class.java).putExtra("mode", "import"))
-            })
-            barViews.add(actionTile("نسخة احتياطية", R.drawable.ic_backup, Tokens.negative, Tokens.coralDark) {
-                startActivity(Intent(this, BackupActivity::class.java).putExtra("mode", "export"))
-            })
-            // **استيراد إكسل**: عملاء وموردين أو أصناف — نفس بوابة النسخة الاحتياطية.
-            barViews.add(actionTile("استيراد إكسل", R.drawable.ic_sheet, Tokens.info, Tokens.skyDark) {
-                startActivity(Intent(this, ImportActivity::class.java))
-            })
-        }
-        barViews.add(actionTile("فاتورة جديدة", R.drawable.ic_plus, Tokens.accent, Tokens.accentDark) {
-            startActivity(Intent(this, NewInvoiceActivity::class.java))
-        })
-        // **أنواع الفواتير**: ٦ بلاطات ورا «فاتورة جديدة» — ٢١ بلاطة = ٧ صفوف كاملة × ٣.
+        // **الاستيراد والتصدير والنسخ انتقلوا لشاشة الإعدادات** (قرار مينا، ٢ يناير ٢٠٢٧):
+        // الرئيسية بقت للشغل اليومي، والبلاطات دي بقت جوّه الإعدادات بنفس الشكل.
+        // **«فاتورة جديدة» اتشالت** (قرار مينا، ٢ يناير ٢٠٢٧): هي هي «فاتورة بيع» — والزرار
+        // العايم بيفتح فاتورة جديدة برضه، فمفيش داعي لبلاطة تالتة بنفس الوظيفة.
+        // **أنواع الفواتير**: ٦ بلاطات (شراء · بيع · بيع سريع · عرض سعر · مرتجع شراء · مرتجع بيع).
         barViews.add(actionTile("فاتورة شراء", R.drawable.ic_purchase, Tokens.purchase, Tokens.violetDark) {
             startActivity(Intent(this, NewInvoiceActivity::class.java).putExtra("type", "purchase"))
         })
@@ -566,12 +553,12 @@ class MainActivity : Activity() {
             startActivity(Intent(this, InventoryActivity::class.java))
         })
         if (StoreInfo.can(this, "orders")) {
-            barViews.add(actionTile("الطلبيات", R.drawable.ic_cart, Tokens.docOrder, Tokens.docOrderDark) {
+            barViews.add(actionTile("الطلبيات", R.drawable.ic_orders, Tokens.docOrder, Tokens.docOrderDark) {
                 startActivity(Intent(this, DocumentsActivity::class.java).putExtra("kind", DocKind.ORDER.table))
             })
         }
         if (StoreInfo.can(this, "price_lists")) {
-            barViews.add(actionTile("عروض الأسعار", R.drawable.ic_quote_list, Tokens.docQuote, Tokens.docQuoteDark) {
+            barViews.add(actionTile("عروض الأسعار", R.drawable.ic_quote, Tokens.docQuote, Tokens.docQuoteDark) {
                 startActivity(Intent(this, DocumentsActivity::class.java).putExtra("kind", DocKind.QUOTE.table))
             })
         }
@@ -601,23 +588,12 @@ class MainActivity : Activity() {
                 startActivity(Intent(this, ReportsActivity::class.java))
             })
         }
-        // **سجل النشاط**: كل حركة على القاعدة (إضافة/تعديل/حذف) بفلاتر النوع والفترة ومين عملها.
-        if (StoreInfo.can(this, "reports") || StoreInfo.can(this, "settings")) {
-            barViews.add(actionTile("سجل النشاط", R.drawable.ic_activity, Tokens.navy1, Tokens.navy2) {
-                startActivity(Intent(this, ActivityLogActivity::class.java))
-            })
-        }
-        // **العملاء والموردين**: نفس شاشة الأطراف بنوعها.
-        if (StoreInfo.can(this, "customers")) {
-            barViews.add(actionTile("العملاء", R.drawable.ic_employee, Tokens.purchase, Tokens.violetDark) {
-                startActivity(Intent(this, PartiesActivity::class.java).putExtra("kind", "customer"))
-            })
-            barViews.add(actionTile("الموردين", R.drawable.ic_supplier, Tokens.docOrder, Tokens.docOrderDark) {
-                startActivity(Intent(this, PartiesActivity::class.java).putExtra("kind", "supplier"))
-            })
-        }
+        // **سجل النشاط انتقل لشاشة الإعدادات** (قرار مينا، ٢ يناير ٢٠٢٧): بلاطة جوّه شبكة
+        // الإعدادات، مش على الرئيسية — الرئيسية للشغل اليومي.
+        // **بلاطة واحدة للحسابات** (قرار مينا، ٢ يناير ٢٠٢٧): العملاء والموردين جوّاها
+        // بتبديل النوع — مش بلاطتين على الرئيسية. «الحسابات» فوق بتفتح نفس الشاشة.
         // **الأصناف**: كتالوج (كود · اسم · وحدة · قسم) — مش المخزون.
-        barViews.add(actionTile("الأصناف", R.drawable.ic_items, Tokens.warning, Tokens.mangoDark) {
+        barViews.add(actionTile("الأصناف", R.drawable.ic_inventory, Tokens.warning, Tokens.mangoDark) {
             startActivity(Intent(this, ItemsCatalogActivity::class.java))
         })
         // **بحث الأصناف**: نفس الشاشة بالظبط، بس المؤشر جوه الخانة والكيبورد مفتوح.
@@ -625,7 +601,7 @@ class MainActivity : Activity() {
             startActivity(Intent(this, ItemsCatalogActivity::class.java).putExtra("search", true))
         })
         // **حركة الصنف**: نفس كارت الصنف، بس بيبدأ بمنتقي صنف.
-        barViews.add(actionTile("حركة الصنف", R.drawable.ic_movement, Tokens.purchase, Tokens.violetDark) {
+        barViews.add(actionTile("حركة الصنف", R.drawable.ic_activity, Tokens.purchase, Tokens.violetDark) {
             startActivity(Intent(this, ItemActivity::class.java))
         })
         // **المصروفات**: شاشة المصروفات الموجودة.
@@ -634,12 +610,12 @@ class MainActivity : Activity() {
         })
         // **زيارات اليوم**: نفس شاشة الزيارات بفلتر «النهاردة» (today=true).
         if (StoreInfo.can(this, "visits")) {
-            barViews.add(actionTile("زيارات اليوم", R.drawable.ic_calendar, Tokens.info, Tokens.skyDark) {
+            barViews.add(actionTile("زيارات اليوم", R.drawable.ic_visits, Tokens.info, Tokens.skyDark) {
                 startActivity(Intent(this, VisitsActivity::class.java).putExtra("today", true))
             })
         }
         if (StoreInfo.can(this, "settings")) {
-            barViews.add(actionTile("الإعدادات", R.drawable.ic_settings, Tokens.accent, Tokens.accentDark) {
+            barViews.add(actionTile("الإعدادات", R.drawable.ic_settings, Tokens.textSecondary, Tokens.textPrimary) {
                 startActivity(Intent(this, SettingsActivity::class.java))
             })
         }
@@ -649,12 +625,20 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 layoutDirection = View.LAYOUT_DIRECTION_RTL
             }
-            for (j in i until minOf(i + 3, barViews.size)) {
+            val last = minOf(i + 3, barViews.size)
+            for (j in i until last) {
                 // **ارتفاع ثابت لكل بلاطة**: كل البلاطات بنفس المقاس على أي شاشة، ومفيش
                 // سطر بيتقاس بالمساحة الفاضلة فيطلع «pill» من غير نص.
                 val lp = LinearLayout.LayoutParams(0, dp(TILE_HEIGHT_DP), 1f)
                 lp.setMargins(dp(4), dp(4), dp(4), dp(4))
                 row.addView(barViews[j], lp)
+            }
+            // **السطر الناقص بيتكمّل بفراغات**: بلاطة واحدة في سطر بتتمدد بعرض الشاشة وتكسر
+            // قاعدة «كل البلاطات بنفس المقاس» — الفراغ بياخد نفس الوزن بدلها.
+            for (k in (last - i) until 3) {
+                val lp = LinearLayout.LayoutParams(0, dp(TILE_HEIGHT_DP), 1f)
+                lp.setMargins(dp(4), dp(4), dp(4), dp(4))
+                row.addView(View(this), lp)
             }
             box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             i += 3
@@ -1424,7 +1408,7 @@ class MainActivity : Activity() {
                         resetList()
                         val secs = (SystemClock.uptimeMillis() - importStart) / 1000
                         stats.setTextColor(Tokens.textFaint)
-                        stats.text = "استوردت $fileName (من برنامج تاني): ${s.invoices} فاتورة · ${s.items} بند · ${s.payments} سند · $secs ثانية"
+                        stats.text = "استوردت $fileName (احفظ الفواتير): ${s.invoices} فاتورة · ${s.items} بند · ${s.payments} سند · $secs ثانية"
                         loadPage()
                     }
                     return@Thread

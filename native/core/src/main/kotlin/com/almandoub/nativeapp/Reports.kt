@@ -157,18 +157,18 @@ object Reports {
     /**
      * **تقرير المبيعات والأرباح** (طلب مينا من صور MicroPOS):
      * إجمالي التكلفة · إجمالي المبيعات · الكمية المباعة · إجمالي الأرباح · تكلفة/كمية/ربح المرتجع ·
-     * الخصم · المصروفات · **صافي الربح = إجمالي الأرباح - ربح المرتجع - الخصم - المصروفات**.
+     * الخصم · المصروفات · **صافي الربح = إجمالي الأرباح − ربح المرتجع − الخصم − المصروفات**.
      *
      * الحساب اليدوي اللي التقرير لازم يطابقه بالقرش (نفسه في `ProfitReportTest`):
-     * مبيعات ١٬٠٠٠ تكلفتها ٦٠٠ يبقى أرباح ٤٠٠. مرتجع ٢٠٠ تكلفته ١٢٠ يبقى ربح مرتجع ٨٠.
-     * خصم ٥٠، مصروفات ٣٠ يبقى ٤٠٠ - ٨٠ - ٥٠ - ٣٠ = ٢٤٠.
+     * مبيعات ١٬٠٠٠ تكلفتها ٦٠٠ ⇒ أرباح ٤٠٠. مرتجع ٢٠٠ تكلفته ١٢٠ ⇒ ربح مرتجع ٨٠.
+     * خصم ٥٠، مصروفات ٣٠ ⇒ ٤٠٠ − ٨٠ − ٥٠ − ٣٠ = ٢٤٠.
      */
     fun profit(
         db: BackupStore,
         from: String,
         to: String,
         now: Instant = Instant.now(),
-        /** **البوابة**: الأرباح مدفوعة، ومفيش تصريح يبقى مفيش رقم. */
+        /** **البوابة**: الأرباح مدفوعة، ومفيش تصريح ⇒ مفيش رقم. */
         grant: PaidEntitlement,
     ): Sheet {
         require(grant.covers(PaidFeature.PROFIT)) { "تقرير الأرباح محتاج تصريح مدفوع للميزة دي." }
@@ -219,7 +219,7 @@ object Reports {
             ),
         )
         val notes = StringBuilder()
-        notes.append("صافي الربح = إجمالي الأرباح - ربح المرتجع - الخصم - المصروفات. ")
+        notes.append("صافي الربح = إجمالي الأرباح − ربح المرتجع − الخصم − المصروفات. ")
         notes.append("المبيعات مجموع البنود قبل الخصم، والخصم سطر لوحده. الضريبة مش داخلة في الربح (ليها تقريرها). ")
         if (sale.uncostedLines > 0 || ret.uncostedLines > 0) {
             notes.append(
@@ -383,7 +383,7 @@ object Reports {
         Granularity.WEEK -> try {
             // أسبوع يبدأ السبت — عُرف المحل في مصر.
             val d = LocalDate.parse(day)
-            val back = (d.dayOfWeek.value % 7 + 1) % 7  // SAT=6 يبقى 0 رجوع
+            val back = (d.dayOfWeek.value % 7 + 1) % 7  // SAT=6 ⇒ 0 رجوع
             d.minusDays(back.toLong()).toString()
         } catch (e: Throwable) {
             day
@@ -400,7 +400,7 @@ object Reports {
     }
 
     private fun products(db: BackupStore, from: String, to: String, g: Granularity, now: Instant): Sheet {
-        val rows = if (db.dailyProductsReady()) db.dailyProductRows(from, to) else db.reportRows(
+        val rows = if (db.dailyProductsReady() && !db.dailyProductStale(from, to)) db.dailyProductRows(from, to) else db.reportRows(
             """SELECT i.cairo_day, COALESCE(t.product_id,''),
                       COALESCE(MAX(p.name), MAX(t.product_name), ''),
                       COALESCE(SUM(CASE WHEN i.type IN ('cash_sale','credit_sale')
@@ -513,7 +513,7 @@ object Reports {
                 Block("المجاميع بالمدة", listOf("المدة", "كمية", "مبيعات", "تكلفة", "ربح"), bucketRows, null),
                 Block("أعلى ٣٠ صنف", listOf("الصنف", "كمية", "مبيعات", "تكلفة", "ربح"), top, "المرتجع بينزل من الكمية والبيع والتكلفة — الصافي هو اللي معروض."),
             ),
-            "المبيعات والكمية والتكلفة من بنود المستندات، والربح = البيع - التكلفة المسجّلة على البند.",
+            "المبيعات والكمية والتكلفة من بنود المستندات، والربح = البيع − التكلفة المسجّلة على البند.",
         )
     }
 
@@ -631,7 +631,7 @@ object Reports {
     // ------------------------------------------------------------------ الضريبة
 
     /**
-     * **تقرير الضريبة**: ضريبة البيع - ضريبة المرتجع - ضريبة المشتريات.
+     * **تقرير الضريبة**: ضريبة البيع − ضريبة المرتجع − ضريبة المشتريات.
      * الضريبة بتتقرا من سطور الإضافات المسماة «ضريبة» أو «tax» في كل مستند — نفس `taxOnInvoice`.
      */
     fun tax(db: BackupStore, from: String, to: String, now: Instant = Instant.now()): Sheet {
@@ -708,7 +708,7 @@ object Reports {
     /**
      * **أعمار الديون**: الفلوس اللي لسه على العملاء (والموردين) متقسّمة على عمر المستند —
      * ٣٠ · ٦٠ · ٩٠ · أكتر. المتبقي على المستند هو `remaining` اللي الأرصدة بتقراه، ولو مش محسوب
-     * بنقرا `الإجمالي - المدفوع`. المرتجع مش دين، فمش داخل.
+     * بنقرا `الإجمالي − المدفوع`. المرتجع مش دين، فمش داخل.
      */
     /**
      * **العملاء اللي عليهم فلوس** (#120): كل عميل رصيده أكبر من صفر، الأكبر الأول.
@@ -740,7 +740,7 @@ object Reports {
         return Sheet(
             Kind.DEBTORS, Kind.DEBTORS.title, from, to, stamp(now), summary,
             listOf(Block("العملاء اللي عليهم فلوس", listOf("العميل", "المستحق", "التليفون"), rows, null)),
-            "الرصيد = كل مستندات العميل - كل سنداته، من نفس حساب شاشة الأطراف. " +
+            "الرصيد = كل مستندات العميل − كل سنداته، من نفس حساب شاشة الأطراف. " +
                 "العملاء اللي رصيدهم صفر أو ليهم فلوس مش في القايمة.",
         )
     }
@@ -765,6 +765,7 @@ object Reports {
         }
 
         fun table(types: List<String>): List<List<String>> = if (db.partyDayReady() &&
+            !db.partyDayStale(from, to) &&
             (types == listOf("cash_sale", "credit_sale") || types == listOf("purchase"))
         ) {
             derivedRows(if (types == listOf("purchase")) "supplier" else "customer").mapNotNull { r ->
