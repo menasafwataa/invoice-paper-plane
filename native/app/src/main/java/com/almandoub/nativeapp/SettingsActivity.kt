@@ -224,7 +224,8 @@ class SettingsActivity : ChildActivity() {
         val codeResult = TextView(this).apply { textSize = 14f; setPadding(8, 8, 8, 8) }
         saveCode.setOnClickListener {
             val fp = StoreInfo.deviceFingerprint(this)
-            when (val r = License.verify(codeField.text.toString(), fp, LicenseStore.today(this))) {
+            // **بيوم الحساب**: ساعة رجعت لورا ما بتقبلش كود خلص تاريخه.
+            when (val r = License.verify(codeField.text.toString(), fp, LicenseStore.billableToday(this))) {
                 is License.Result.Ok -> {
                     // الترخيص بيتحفظ بالبصمة اللي اتوقّع عليها، مش ببصمة تتغيّر مع تحديث البرنامج
                     StoreInfo.saveLicense(this, r.license.code, r.license.expires, r.license.phone, r.license.device)

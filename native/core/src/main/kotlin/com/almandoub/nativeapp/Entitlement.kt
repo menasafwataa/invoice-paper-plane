@@ -59,6 +59,16 @@ object Entitlements {
         0L
     }
 
+    /**
+     * **اليوم اللي بنحاسب بيه** (١ يناير ٢٠٢٧): الأحدث بين ساعة التليفون وآخر يوم شفناه الجهاز.
+     *
+     * `stored.lastSeenDay` بيسدّ رجوع الساعة للترخيص الموقّع، بس **الترخيص القديم** (المخزّن نص
+     * عادي قبل التشفير) مالوش `lastSeenDay` أصلًا — فكان رجوع الساعة بيمدّده. عشان كده البرنامج
+     * بيحفظ اليوم في مكان تاني (`license_seen`، مشفّر) وبيمرره هنا، فالحساب واحد في الحالتين.
+     */
+    fun billableDay(todayIso: String, seenDay: String): String =
+        if (seenDay.length == 10 && todayIso < seenDay) seenDay else todayIso
+
     /** اليوم اللي بنحاسب بيه: الأحدث بين يوم النهاردة وآخر يوم اتشاف (الساعة ما بترجعش). */
     fun effectiveDay(stored: StoredLicense, todayIso: String): String =
         if (stored.lastSeenDay.length == 10 && todayIso < stored.lastSeenDay) stored.lastSeenDay else todayIso

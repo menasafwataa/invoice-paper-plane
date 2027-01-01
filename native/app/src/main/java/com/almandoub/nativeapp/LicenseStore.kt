@@ -54,6 +54,27 @@ object LicenseStore {
         cached = null
     }
 
+    /**
+     * **آخر يوم شفنا فيه الجهاز** (١ يناير ٢٠٢٧) — محفوظ مشفّر، ومستقل عن الترخيص نفسه.
+     *
+     * ليه: الترخيص القديم (نص عادي قبل التشفير) مالوش `lastSeenDay`، فرجوع ساعة التليفون كان
+     * بيمدّد ترخيص خلص. اليوم بيتحفظ هنا مع أي قراءة، والحساب بيمشي على الأحدث منه ومن ساعة الجهاز.
+     */
+    private const val SEEN_KEY = "license_seen"
+
+    private fun seenDay(ctx: Context): String = secureGet(ctx, SEEN_KEY) ?: ""
+
+    /** اليوم اللي بنحاسب بيه — للشاشات اللي بتتحقق من كود جديد كمان. */
+    fun billableToday(ctx: Context): String = Entitlements.billableDay(today(ctx), seenDay(ctx))
+
+    /** بيسجّل اليوم، وبيتقدّم بس (الساعة ما بترجعش). */
+    private fun rememberSeen(ctx: Context, day: String) {
+        if (day.length != 10) return
+        val current = seenDay(ctx)
+        if (current.length == 10 && day <= current) return
+        securePut(ctx, SEEN_KEY, day)
+    }
+
     private const val LEGACY_CODE = "activation_code"
     private const val LEGACY_EXPIRES = "license_expires"
     private const val LEGACY_PHONE = "license_phone"
@@ -142,7 +163,13 @@ object LicenseStore {
             legacy = true,
         )
         // محاولة ترحيل: لو الكود موقّع صح، بيتحول للشكل الجديد ويتمسح القديم.
-        val (migrated, _) = Entitlements.migrate(legacy, today(ctx), StoreInfo.deviceFingerprint(ctx), verifier)
+        // **بيوم الحساب مش بساعة التليفون**: كود قديم خلص ما بيترحّلش لو الساعة رجعت لورا.
+        val (migrated, _) = Entitlements.migrate(
+            legacy,
+            billableToday(ctx),
+            StoreInfo.deviceFingerprint(ctx),
+            verifier,
+        )
         if (migrated != null && save(ctx, migrated)) return migrated
         return legacy
     }
@@ -155,7 +182,7 @@ object LicenseStore {
             expires = license.expires,
             phone = license.phone,
             device = license.device,
-            lastSeenDay = today(ctx),
+            lastSeenDay = billableToday(ctx),
             legacy = false,
         ),
     )
@@ -191,7 +218,7 @@ object LicenseStore {
             if (lastKeystoreTimedOut) "مش قادر أقرا الترخيص دلوقتي — اقفل البرنامج وافتحه تاني. بياناتك زي ما هي."
             else "النسخة مش مفعّلة.",
         )
-        val today = today(ctx)
+        val today = billableToday(ctx)
         val device = StoreInfo.deviceFingerprint(ctx)
         // **دالة التحقق جزء من المفتاح**: أي حقن تحقق مختلف (اختبارات) ⇒ تحقق جديد، مش نتيجة
         // محفوظة من دالة تانية.
@@ -204,6 +231,8 @@ object LicenseStore {
         if (!stored.legacy && next != stored.lastSeenDay) {
             save(ctx, stored.copy(lastSeenDay = next))
         }
+        // **حتى الترخيص القديم**: اليوم بيتحفظ مشفّر مع أي قراءة، فالساعة لو رجعت ما بتمدّدش ترخيص خلص.
+        rememberSeen(ctx, today)
         cached = CachedStatus(key, result)
         return result
     }
