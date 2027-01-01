@@ -538,6 +538,28 @@ class PrintingSettingsActivity : ChildActivity() {
         )
         card.addView(Tokens.captionView(this, "لو الطابعة بتطلع الورقة مقلوبة، شغّل ده — مش بيأثر على أي حاجة تانية."))
 
+        // درج الكاش: مفتاح لكل بروفايل، مقفول افتراضيًا — الأمر بيتبعت بس لما المندوب يطلبه.
+        if (PrintPayload.honoursDrawer(config.language)) {
+            card.addView(
+                Tokens.action(
+                    this,
+                    if (config.cashDrawer) "✓ فتح درج الكاش مع الفاتورة" else "فتح درج الكاش مع الفاتورة",
+                    primary = config.cashDrawer,
+                ).apply {
+                    setOnClickListener {
+                        PrinterStore.update(this@PrintingSettingsActivity) { it.copy(cashDrawer = !it.cashDrawer) }
+                        build()
+                    }
+                }
+            )
+            card.addView(
+                Tokens.captionView(
+                    this,
+                    "مقفول افتراضيًا. شغّله بس لو الدرج موصول بالطابعة — الأمر (ESC p 0 25 250) بيتبعت مع كل فاتورة.",
+                )
+            )
+        }
+
         // النسخ واللوجو والعربي
         card.addView(Tokens.labelView(this, "عدد النسخ").apply { setPadding(0, 10, 0, 0) })
         val copies = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }

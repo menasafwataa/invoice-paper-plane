@@ -62,6 +62,11 @@ data class PrinterConfig(
     val density: PrintDensity = PrintDensity.DEFAULT,
     /** اقلب الصورة ١٨٠° — للطابعات اللي بتطلع الورقة مقلوبة. */
     val upsideDown: Boolean = false,
+    /**
+     * **فتح درج الكاش مع الفاتورة** (`ESC p 0 25 250`). مقفول افتراضيًا: أكتر الطابعات مش موصولة
+     * بدرج، والأمر لازم يكون اختيار المندوب لكل بروفايل على حدة.
+     */
+    val cashDrawer: Boolean = false,
     /** نوع الطابعة: حرارية للإيصالات، أو ورق A4/A5. */
     val device: DeviceClass = DeviceClass.THERMAL,
     val sheetSize: SheetSize = SheetSize.A4,

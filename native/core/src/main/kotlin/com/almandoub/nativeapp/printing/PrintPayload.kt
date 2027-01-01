@@ -64,6 +64,12 @@ object PrintPayload {
         PrinterLanguage.ESC_POS, PrinterLanguage.BROTHER -> false
     }
 
+    /**
+     * **درج الكاش**: أمر `ESC p` موجود في ESC/POS بس. ستار وZPL وCPCL وبراذر مالهمش نفس الأمر،
+     * فالمفتاح بيتشال من الشاشة للغات دي بدل ما يتحفظ من غير أثر.
+     */
+    fun honoursDrawer(language: PrinterLanguage): Boolean = language == PrinterLanguage.ESC_POS
+
     /** **الكثافة**: ESC/POS (أمر التسخين) وZPL وCPCL بس — ستار وبراذر مابيقراوهاش. */
     fun honoursDensity(language: PrinterLanguage): Boolean = when (language) {
         PrinterLanguage.ESC_POS, PrinterLanguage.ZPL, PrinterLanguage.CPCL -> true
@@ -83,7 +89,13 @@ object PrintPayload {
                 config.encoding,
                 config.colsSafe,
             )
-            if (text.unsupported == null) return Job(Mode.TEXT, listOf(text.bytes), null, PrinterLanguage.ESC_POS)
+            if (text.unsupported == null) {
+                // درج الكاش في وضع النص: النبضة بعد القص — بعض الطابعات بتقبلها هنا، واللي مايقبلهاش بتتجاهلها.
+                val parts = ArrayList<ByteArray>()
+                parts.add(text.bytes)
+                if (config.cashDrawer) parts.add(EscPos.drawerPulse())
+                return Job(Mode.TEXT, parts, null, PrinterLanguage.ESC_POS)
+            }
             if (rasterizer == null) throw IllegalStateException(text.unsupported)
             return escposRaster(doc, config, rasterizer, text.unsupported, dots)
         }
@@ -106,8 +118,12 @@ object PrintPayload {
         for (copy in 0 until config.copiesSafe) {
             chunks.addAll(bands)
             chunks.add(EscPos.feed(4))
+            // **درج الكاش**: النبضة قبل القص على آخر نسخة…
+            if (config.cashDrawer && copy == config.copiesSafe - 1) chunks.add(EscPos.drawerPulse())
             chunks.add(EscPos.cut())
         }
+        // …وواحدة كمان بعد القص، للطابعات اللي بتقبل أوامر بعد القطع.
+        if (config.cashDrawer) chunks.add(EscPos.drawerPulse())
         return Job(Mode.RASTER, chunks, note, PrinterLanguage.ESC_POS)
     }
 

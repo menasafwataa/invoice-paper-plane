@@ -34,6 +34,14 @@ object EscPos {
     /** `GS V A 0` — قص جزئي (بيقطع الورق ويسيب حتة ماسكة). */
     fun cut(): ByteArray = byteArrayOf(0x1D, 0x56, 0x41, 0x00)
 
+    /**
+     * `ESC p m t1 t2` — **نبضة فتح درج الكاش**: المنفذ ٠ (م=0)، ٢٥ × ٢ ملي ثانية (25 · 250).
+     *
+     * الأمر ده بيتبعت بس لما المندوب يفعّل «فتح درج الكاش» في بروفايل الطابعة (افتراضيًا مقفول):
+     * طابعة مش موصولة بدرج بتتجاهله، لكن إحنا ما بنبعتوش من غير ما هو يطلبه.
+     */
+    fun drawerPulse(): ByteArray = byteArrayOf(0x1B, 0x70, 0x00, 0x19, 0xFA.toByte())
+
     /** `ESC t n` — اختيار صفحة الحروف. */
     fun codePage(page: Int): ByteArray = byteArrayOf(0x1B, 0x74, (page and 0xFF).toByte())
 
