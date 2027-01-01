@@ -573,7 +573,7 @@ describe("an edit that pays more than the invoice", () => {
         return echo(invoice, items);
       },
     );
-    expect(updates).toEqual([{ id: "inv-60649", paid: 21000 }]);
+    expect(updates).toEqual([{ id: "inv-10649", paid: 21000 }]);
     expect(payments).toEqual([]);
     expect(r.updated).toBe(1);
     expect(r.remaining).toBe(0);
