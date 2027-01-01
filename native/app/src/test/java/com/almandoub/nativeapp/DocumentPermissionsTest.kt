@@ -31,6 +31,9 @@ import org.robolectric.annotation.Config
 @Config(sdk = [33])
 class DocumentPermissionsTest {
 
+    /** **قاعدة الاختبار عادية مش مشفّرة**: SQLCipher مش بتتحمّل على الـJVM — الإنتاج مش متأثر. */
+    init { EncryptedDb.forcePlainForTests = true }
+
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
 
     private fun person(role: Role) = Person("u-${role.key}", role.label, role)
@@ -134,8 +137,12 @@ class DocumentPermissionsTest {
         assertNull(StoreInfo.refusalFor(ctx, DocAction.INVOICE_EDIT))
 
         // وبعد ما الدور يبقى مندوب: التعديل والنسخ فاضلين، والحذف والرصيد الافتتاحي مقفولين
-        assertNull(StoreInfo.setRolePin(ctx, "2468"))
-        assertNull(StoreInfo.changeRole(ctx, Role.REP, "2468"))
+        // **٦ أرقام**: قاعدة الأمان (١ يناير ٢٠٢٧) بترفض أي رقم أقصر — `RoleSwitch.PIN_MIN = 6`.
+        // الرقم هنا ٦ أرقام ومش متكرر، فبينجح في `pinProblem` وبيعدّي.
+        val pin = "135790"
+        assertEquals(RoleSwitch.PIN_MIN, pin.length)
+        assertNull(StoreInfo.setRolePin(ctx, pin))
+        assertNull(StoreInfo.changeRole(ctx, Role.REP, pin))
         assertEquals(Role.REP, StoreInfo.roleOf(ctx))
         assertTrue(StoreInfo.canEditInvoice(ctx))
         assertTrue(StoreInfo.canEditVoucher(ctx))

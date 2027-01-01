@@ -2,6 +2,8 @@ package com.almandoub.nativeapp
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -45,7 +47,9 @@ class RolesTest {
         assertFalse(permissionDefault(Role.SUPERVISOR, "suppliers"))
         assertFalse(permissionDefault(Role.SUPERVISOR, "purchase_cost"))
         assertFalse(permissionDefault(Role.SUPERVISOR, "profits"))
-        assertFalse(permissionDefault(Role.SUPERVISOR, "invoice_edit_delete"))
+        // **التعديل والنسخ مفتوحين للمشرف على شغله، والحذف مقفول** (قرار مينا ١ يناير ٢٠٢٧)
+        assertTrue(permissionDefault(Role.SUPERVISOR, "invoice_edit_delete"))
+        assertFalse(permissionDefault(Role.SUPERVISOR, "invoice_delete"))
     }
 
     @Test
@@ -131,5 +135,116 @@ class RolesTest {
         // والمالك والمدير من غير فلتر في الحالتين
         assertFalse(currentRepScope(Role.OWNER, "u-1", localOnly = false).filtering)
         assertFalse(currentRepScope(Role.MANAGER, "u-1", localOnly = false).filtering)
+    }
+
+    /** **الوظايف السبع** (١ يناير ٢٠٢٧): كل واحدة ليها مفاتيحها، والمالك هو اللي بيوزّعها. */
+    @Test
+    fun the_seven_jobs_have_their_own_defaults() {
+        // أمين المخزن: مخزون وجرد وتحويل ومشتريات، ومفيش فلوس
+        assertTrue(permissionDefault(Role.STOREKEEPER, "stock_adjust"))
+        assertTrue(permissionDefault(Role.STOREKEEPER, "stock_transfer"))
+        assertTrue(permissionDefault(Role.STOREKEEPER, "purchase_invoices"))
+        assertFalse(permissionDefault(Role.STOREKEEPER, "collections"))
+        assertFalse(permissionDefault(Role.STOREKEEPER, "invoice_create"))
+        // أمين الخزنة: خزنة وقبض وصرف وشيكات
+        assertTrue(permissionDefault(Role.CASHIER, "cashbox_move"))
+        assertTrue(permissionDefault(Role.CASHIER, "cheques"))
+        assertTrue(permissionDefault(Role.CASHIER, "collections"))
+        assertFalse(permissionDefault(Role.CASHIER, "stock_adjust"))
+        // المحاسب: أرباح وتكلفة وأرصدة
+        assertTrue(permissionDefault(Role.ACCOUNTANT, "profits"))
+        assertTrue(permissionDefault(Role.ACCOUNTANT, "purchase_cost"))
+        assertTrue(permissionDefault(Role.ACCOUNTANT, "party_balances"))
+        assertFalse(permissionDefault(Role.ACCOUNTANT, "invoice_create"))
+        // المراجع: بيشوف بس
+        assertTrue(permissionDefault(Role.AUDITOR, "audit"))
+        assertTrue(permissionDefault(Role.AUDITOR, "profits"))
+        assertFalse(permissionDefault(Role.AUDITOR, "cashbox_move"))
+        assertFalse(permissionDefault(Role.AUDITOR, "stock_adjust"))
+        assertFalse(permissionDefault(Role.AUDITOR, "invoice_delete"))
+        // المالك بيوزّع السبعة كلهم، وغيره ما بيوزّعش
+        for (r in Role.assignable) assertTrue(r.label, canChangeRole(Role.OWNER, Role.REP, r))
+        assertFalse(canChangeRole(Role.MANAGER, Role.REP, Role.CASHIER))
+        assertFalse(canChangeRole(Role.OWNER, Role.REP, Role.OWNER))
+        assertEquals(7, Role.assignable.size)
+    }
+
+    /**
+     * **الوظايف الوظيفية بره السلسلة الإدارية** (قرار مينا ١ يناير ٢٠٢٧): المحاسب بياخد
+     * الأرباح والمناديب لأ، فما ينفعش يتقفل عليه حاجة المناديب مفتقدينها.
+     */
+    @Test
+    fun the_function_roles_are_outside_the_management_chain() {
+        val managerClosed = PermissionRows(roles = mapOf("manager:stock" to false))
+        // السلسلة شغالة جواها: المشرف والمناديب بيتقفلوا لأن اللي فوقهم مقفول
+        assertFalse(allowedFor(managerClosed, person(Role.SUPERVISOR), "stock"))
+        assertFalse(allowedFor(managerClosed, person(Role.REP), "stock"))
+        // والوظايف الوظيفية ما بتتأثرش — بره السلسلة
+        assertTrue(allowedFor(managerClosed, person(Role.STOREKEEPER), "stock"))
+        val repClosed = PermissionRows(roles = mapOf("rep:profits" to false, "supervisor:profits" to false))
+        assertTrue(allowedFor(repClosed, person(Role.ACCOUNTANT), "profits"))
+        assertFalse(allowedFor(repClosed, person(Role.REP), "profits"))
+    }
+
+    /** **كل مفتاح ليه سطر في المصفوفة**، ومفتاح مش معروف = مقفول. */
+    @Test
+    fun every_key_has_a_default_and_an_unknown_key_is_closed() {
+        for (k in PERMISSION_KEYS) {
+            assertTrue(k.key, permissionDefault(Role.OWNER, k.key))
+            assertTrue(k.key, permissionDefault(Role.MANAGER, k.key))
+        }
+        assertFalse(permissionDefault(Role.REP, "مفتاح_مش_موجود"))
+        assertFalse(permissionDefault(Role.AUDITOR, "مفتاح_مش_موجود"))
+        assertEquals(PERMISSION_KEYS.size, PERMISSION_KEYS.map { it.key }.toSet().size)
+    }
+
+    /** **القفل من فوق**: المالك يعرف إن مفتاح الوظيفة مقفول لأن اللي فوقها مقفول. */
+    @Test
+    fun a_key_closed_up_the_chain_says_so() {
+        val rows = PermissionRows(roles = mapOf("manager:stock" to false))
+        assertTrue(blockedByChain(rows, Role.REP, "stock"))
+        assertTrue(blockedByChain(rows, Role.SUPERVISOR, "stock"))
+        assertFalse(blockedByChain(rows, Role.MANAGER, "stock"))
+        // الوظايف الوظيفية بره السلسلة: مفيش قفل من فوق
+        assertFalse(blockedByChain(rows, Role.STOREKEEPER, "stock"))
+    }
+
+    /** **الوظيفة الجديدة** (١ يناير ٢٠٢٧): تبدأ كله مقفول، والمالك والمدير بس بيضيفوها. */
+    @Test
+    fun a_new_role_starts_closed_and_only_owner_or_manager_adds_it() {
+        // مفتاح مش من السبعة = مفيش افتراضي مفتوح (ما بيورثش افتراضي المندوب)
+        for (k in PERMISSION_KEYS) assertFalse(k.key, permissionDefault("custom-1", k.key))
+        assertTrue(permissionDefault("owner", "profits"))
+
+        val built = listOf(RoleInfo("owner", "المالك", true, 0), RoleInfo("rep", "مندوب", true, 1))
+        assertNull(newRoleRefusal(Role.OWNER, "مسؤول تسويق", built))
+        assertNull(newRoleRefusal(Role.MANAGER, "مسؤول تسويق", built))
+        assertNotNull(newRoleRefusal(Role.REP, "مسؤول تسويق", built))
+        assertEquals("فيه وظيفة بالاسم ده.", newRoleRefusal(Role.OWNER, " مندوب ", built))
+        assertNotNull(newRoleRefusal(Role.OWNER, "   ", built))
+
+        // الحذف: الأساسية ما بتتشالش، واللي عليها أعضاء كمان
+        assertEquals(
+            "الوظايف الأساسية ما بتتشالش.",
+            removeRoleRefusal(Role.OWNER, RoleInfo("rep", "مندوب", true, 1), 0),
+        )
+        val custom = RoleInfo("custom-1", "مسؤول تسويق", false, 9)
+        assertNotNull(removeRoleRefusal(Role.OWNER, custom, 3))
+        assertNull(removeRoleRefusal(Role.MANAGER, custom, 0))
+
+        // تغيير دور عضو لمفتاح جديد
+        val known = setOf("rep", "custom-1", "owner")
+        assertTrue(canChangeRoleKey(Role.OWNER, "rep", "custom-1", known))
+        assertFalse(canChangeRoleKey(Role.OWNER, "rep", "ghost", known))
+        assertFalse(canChangeRoleKey(Role.MANAGER, "rep", "custom-1", known))
+        assertFalse(canChangeRoleKey(Role.OWNER, "custom-1", "owner", known))
+    }
+
+    /** **الوظيفة الجديدة بره السلسلة**: ما بتتقفلش بحاجة اللي فوقها في الإدارة. */
+    @Test
+    fun a_custom_role_is_outside_the_chain() {
+        val rows = PermissionRows(roles = mapOf("manager:stock" to false))
+        assertTrue(blockedByChainKey(rows, "rep", "stock"))
+        assertFalse(blockedByChainKey(rows, "custom-1", "stock"))
     }
 }

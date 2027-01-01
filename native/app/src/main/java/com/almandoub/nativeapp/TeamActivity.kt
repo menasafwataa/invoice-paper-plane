@@ -23,6 +23,12 @@ class TeamActivity : ChildActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // **البوابة** (١ يناير ٢٠٢٧): الفريق والأدوار مقفولين على غير صاحب الحساب (`users`)،
+        // والبلاطة كانت بتفتح من الرئيسية لأي دور.
+        StoreInfo.refusalForPermission(this, "users")?.let {
+            setContentView(TextView(this).apply { text = it; textSize = 16f; setPadding(24, 48, 24, 24) })
+            return
+        }
         try { buildUi() } catch (e: Throwable) {
             setContentView(TextView(this).apply { text = "خطأ: ${e.message}"; setPadding(24, 48, 24, 24) })
         }
@@ -63,11 +69,56 @@ class TeamActivity : ChildActivity() {
         } else {
             card.addView(small("التغيير محتاج الرقم السري بتاع صاحب الحساب."))
         }
-        for (r in listOf(Role.MANAGER, Role.SUPERVISOR, Role.REP)) {
+        // **الوظايف السبع** من مكان واحد (`Role.assignable`)، مش قايمة مكتوبة هنا.
+        for (r in Role.assignable) {
             if (r == me) continue
             val b = Tokens.action(this, "خلّي الدور: ${r.label}")
             b.setOnClickListener { askPinThenChange(r) }
             card.addView(b)
+        }
+        return card
+    }
+
+    /**
+     * **مين ماسك الجهاز ده** (١ يناير ٢٠٢٧) — الربط ده هو اللي بيخلي فلتر المستندات يشتغل:
+     * من غيره الجهاز ما يعرفش هو مين، و`StoreInfo.canSee` بتعرض كل حاجة.
+     *
+     * المالك بس: لو أي حد يقدر يربط الجهاز بعضو تاني، يقدر يشوف شغل غيره.
+     * والدور فوق بيفضل زي ما هو — الربط بيقول «شغل مين ده»، مش «إيه صلاحياتي».
+     */
+    private fun deviceMemberCard(me: Role): LinearLayout? {
+        if (!capabilities(me).manageTeam) return null
+        val card = Tokens.card(this)
+        card.addView(title("مين ماسك الجهاز ده؟"))
+        val current = StoreInfo.deviceMemberId(this)
+        val members = db.members()
+        val linked = members.firstOrNull { it.id == current }
+        card.addView(
+            small(
+                when {
+                    linked != null -> "الجهاز مربوط بـ: ${linked.name} (${linked.role.label}). شغله هو اللي بيتعرض."
+                    members.isEmpty() -> "مفيش أعضاء لسه — ضيف عضو الأول، وبعدها اربط الجهاز بيه."
+                    else -> "الجهاز مش مربوط بعضو — كل المستندات بتتعرض للكل على الجهاز ده."
+                }
+            )
+        )
+        if (linked != null) card.addView(small("دور الجهاز فوق بيفضل زي ما هو — الربط ده بيحدد شغل مين، مش صلاحياتك."))
+        for (m in members) {
+            if (m.id == current) continue
+            card.addView(Tokens.action(this, "خلّي الجهاز: ${m.name}").apply {
+                setOnClickListener {
+                    StoreInfo.setDeviceMemberId(this@TeamActivity, m.id)
+                    render()
+                }
+            })
+        }
+        if (current != null) {
+            card.addView(Tokens.action(this, "افصل الجهاز عن العضو").apply {
+                setOnClickListener {
+                    StoreInfo.clearDeviceMemberId(this@TeamActivity)
+                    render()
+                }
+            })
         }
         return card
     }
@@ -144,8 +195,20 @@ class TeamActivity : ChildActivity() {
         col.addView(title("الفريق"))
         col.addView(small("دورك: ${me.label}. ${if (me == Role.OWNER) "أنت اللي بتضيف وتغيّر الأدوار." else "تغيير الأدوار لصاحب الحساب بس."}"))
 
+        // **شاشة الصلاحيات**: صاحب الحساب بس — ٣٨ مفتاح × ٧ وظايف + تخصيص بالاسم.
+        if (capabilities(me).manageTeam) {
+            col.addView(Tokens.action(this, "الصلاحيات", primary = true).apply {
+                setOnClickListener {
+                    startActivity(android.content.Intent(this@TeamActivity, PermissionsActivity::class.java))
+                }
+            })
+        }
+
         // ——— دور الجهاز: تغييره برقم سري، وصاحب الحساب بس ———
         col.addView(deviceRoleCard(me))
+
+        // ——— مين ماسك الجهاز ده: بيقفل فلتر المستندات على شغله هو ———
+        deviceMemberCard(me)?.let { col.addView(it) }
 
         val members = db.members()
         if (members.isEmpty()) col.addView(small("مفيش أعضاء لسه — التطبيق شغال بمستخدم واحد."))
@@ -199,12 +262,13 @@ class TeamActivity : ChildActivity() {
 
     private fun pickRole(m: BackupStore.Member) {
         val me = StoreInfo.roleOf(this)
-        val labels = arrayOf(Role.MANAGER.label, Role.SUPERVISOR.label, Role.REP.label)
+        // **الوظايف من القاعدة** مش قايمة مكتوبة: الثمانية + اللي المالك عمله.
+        val all = try { db.roles() } catch (e: Throwable) { emptyList() }.filter { it.key != Role.OWNER.key }
+        if (all.isEmpty()) { say("مفيش وظايف — افتح البرنامج تاني عشان الجداول تتزرع."); return }
         Tokens.dialog(this)
-            .setTitle("دور ${m.name}")
-            .setItems(labels) { _, which ->
-                val next = listOf(Role.MANAGER, Role.SUPERVISOR, Role.REP)[which]
-                val err = db.setMemberRole(me, m.id, next)
+            .setTitle("وظيفة ${m.name}")
+            .setItems(all.map { it.name }.toTypedArray()) { _, which ->
+                val err = db.setMemberRoleKey(me, m.id, all[which].key)
                 if (err == null) render() else say(err)
             }
             .setNegativeButton("إلغاء", null)
