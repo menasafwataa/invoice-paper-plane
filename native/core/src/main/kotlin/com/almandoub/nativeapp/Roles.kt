@@ -58,6 +58,29 @@ fun canChangeRole(actor: Role, target: Role, next: Role): Boolean {
 
 fun canRemoveMember(actor: Role, isSelf: Boolean): Boolean = actor == Role.OWNER && !isSelf
 
+/** الأفعال اللي بتتاخد على عضو في الفريق. */
+enum class TeamAction(val label: String) {
+    ADD("إضافة عضو"),
+    REMOVE("حذف عضو"),
+    SET_ROLE("تغيير دور"),
+    LOCK("قفل عضو"),
+}
+
+/**
+ * **قاعدة الفريق في مكان واحد**: كل فعل على عضو بيمر من هنا — إضافة، حذف، تغيير دور، قفل.
+ *
+ * - الفريق والأدوار **لصاحب الحساب بس** (`manageTeam`)، فمندوب ما بيضيفش عضو ولا يعمل نفسه مدير.
+ * - **صاحب الحساب محمي**: ما بيتقفلش، ما بيتشالش، ودوره ما بيتغيّرش من هنا.
+ *
+ * قبل كده القفل (`setMemberLocked`) والإضافة (`saveMember`) كانوا من غير أي فحص — أي حد يقدر
+ * يقفل زميله لو وصل للشاشة.
+ */
+fun teamRefusal(actor: Role, action: TeamAction, targetRole: Role? = null): String? {
+    if (!capabilities(actor).manageTeam) return "${action.label} لصاحب الحساب بس."
+    if (targetRole == Role.OWNER) return "صاحب الحساب ما بيتقفلش ولا بيتشالش ولا دوره بيتغيّر."
+    return null
+}
+
 /** سبب الرفض بالعربي، أو null لو مسموح — الشاشة بتقول السبب بدل ما الزرار ما يعملش حاجة. */
 fun roleChangeRefusal(actor: Role, target: Role, next: Role): String? {
     if (canChangeRole(actor, target, next)) return null

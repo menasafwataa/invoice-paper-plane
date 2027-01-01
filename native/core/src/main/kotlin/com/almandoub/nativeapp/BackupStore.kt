@@ -2934,7 +2934,18 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         )
     }
 
-    fun saveMember(name: String, phone: String, role: Role, id: String = java.util.UUID.randomUUID().toString()): String {
+    /**
+     * **إضافة عضو** — صاحب الحساب بس ([teamRefusal]). ما بترجعش معرّف لو مرفوض؛ بترجّع سبب.
+     * الأعضاء بيتضافوا **مندوب** دايمًا؛ الترقية من `setMemberRole` وبرضه لصاحب الحساب.
+     */
+    fun addMember(actor: Role, name: String, phone: String, role: Role = Role.REP): Pair<String?, String?> {
+        teamRefusal(actor, TeamAction.ADD)?.let { return null to it }
+        if (name.isBlank()) return null to "اكتب اسم العضو."
+        return saveMember(name, phone, role) to null
+    }
+
+    /** الكتابة الخام — **مش للشاشات**: استخدم [addMember] اللي بتفحص الصلاحية. */
+    internal fun saveMember(name: String, phone: String, role: Role, id: String = java.util.UUID.randomUUID().toString()): String {
         sql.exec(
             "INSERT OR REPLACE INTO members(id, name, phone, role, locked, created_ms) VALUES(?,?,?,?,COALESCE((SELECT locked FROM members WHERE id = ?),0),?)",
             listOf(id, name.trim(), phone.trim(), role.key, id, System.currentTimeMillis()),
@@ -2950,13 +2961,19 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         return null
     }
 
-    fun setMemberLocked(id: String, locked: Boolean) {
+    /** **قفل/فتح عضو** — صاحب الحساب بس، وعضو المالك ما بيتقفلش. بترجّع سبب الرفض. */
+    fun setMemberLocked(actor: Role, id: String, locked: Boolean): String? {
+        val target = members().firstOrNull { it.id == id } ?: return "العضو مش موجود."
+        teamRefusal(actor, TeamAction.LOCK, target.role)?.let { return it }
         sql.exec("UPDATE members SET locked = ? WHERE id = ?", listOf(if (locked) 1 else 0, id))
+        return null
     }
 
     /** إزالة عضو — المالك بس، وما بيشيلش نفسه. */
     fun removeMember(actor: Role, id: String, isSelf: Boolean): String? {
         if (!canRemoveMember(actor, isSelf)) return "إزالة الأعضاء لصاحب الحساب بس، وما بيشيلش نفسه."
+        val target = members().firstOrNull { it.id == id } ?: return "العضو مش موجود."
+        teamRefusal(actor, TeamAction.REMOVE, target.role)?.let { return it }
         sql.exec("DELETE FROM members WHERE id = ?", listOf(id))
         return null
     }
