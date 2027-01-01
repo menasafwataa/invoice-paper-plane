@@ -26,6 +26,9 @@ class PartiesActivity : ChildActivity() {
     private lateinit var suppliersBtn: Button
     private lateinit var adapter: ArrayAdapter<String>
 
+    /** **خانة البحث** — محفوظة عشان الإضافة تقدر تفضّيها (٢ يناير ٢٠٢٧). */
+    private var searchField: android.widget.EditText? = null
+
     private val lines = ArrayList<String>()
     private val ids = ArrayList<String>()
     private var offset = 0
@@ -83,6 +86,7 @@ class PartiesActivity : ChildActivity() {
             setPadding(16, 8, 16, 8)
         }
         root.addView(search)
+        searchField = search
 
         // **كشف كل الحسابات** (#73): ورقة واحدة فيها كل الأطراف وأرصدتها — طباعة أو PDF.
         // قاعدة الويب (`parties.tsx:935`): الورق بيطبع **الصفوف المعروضة**، وبيطبع معاها إجمالي
@@ -221,9 +225,33 @@ class PartiesActivity : ChildActivity() {
 
     /** إضافة طرف من نفس الشاشة. */
     private fun addParty() {
-        startActivity(
-            android.content.Intent(this, PartyEditActivity::class.java).putExtra("kind", kind)
+        startActivityForResult(
+            android.content.Intent(this, PartyEditActivity::class.java).putExtra("kind", kind),
+            REQ_ADD_PARTY,
         )
+    }
+
+    /**
+     * **الطرف الجديد يبان بعد الحفظ** (٢ يناير ٢٠٢٧): القايمة بتخفي رصيد الصفر افتراضيًا، والطرف
+     * الجديد رصيده صفر — فكان بيتحفظ فعلًا ويختفي، والمستخدم يفتكر إن الحفظ ضاع.
+     * هنا: بنشيل «بدون رصيد صفر» **للجلسة دي بس** (من غير ما نثبّتها في الإعدادات)، بنفضّي البحث،
+     * وبننزل على صف الطرف الجديد.
+     */
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_ADD_PARTY) return
+        val savedId = data?.getStringExtra(PartyEditActivity.EXTRA_SAVED_PARTY_ID)
+        // **الف فلتر بيتثبت**: `saveFilter()` مش بتتنادى هنا بقصد — الإعداد المحفوظ زي ما هو.
+        partyFilter = partyFilter.copy(hideZero = false)
+        searchField?.let { if (it.text.isNotEmpty()) it.setText("") }
+        query = null
+        scrollToId = savedId
+        updateFilterChip()
+        reload()
+    }
+
+    private companion object {
+        const val REQ_ADD_PARTY = 4711
     }
 
     private fun switchKind(k: String) {
@@ -231,6 +259,9 @@ class PartiesActivity : ChildActivity() {
         kind = k
         reload()
     }
+
+    /** **صف الطرف الجديد اللي بننزل عليه** بعد الإضافة (٢ يناير ٢٠٢٧). */
+    private var scrollToId: String? = null
 
     private var firstResume = true
     private var pendingReload = false
@@ -458,7 +489,27 @@ class PartiesActivity : ChildActivity() {
                 val label = if (k == "customer") "عملاء" else "موردين"
                 stats.text = "$label: ${totals.second} · إجمالي الأرصدة ${Tokens.money(totals.first)}"
                 if (lines.isEmpty()) {
-                    empty.text = if (allCount == 0) "مفيش $label لسه" else "مفيش نتايج للفلتر أو البحث ده"
+                    // **الفرق بين «مفيش ولا واحد» و«الفلتر مخفي اللي رصيدهم صفر»** (٢ يناير ٢٠٢٧):
+                    // الشاشة الفاضية كانت بتقول «مفيش نتايج للفلتر» في الحالتين، فالمستخدم ما
+                    // يعرفش إن فيه ناس موجودة ومخفيين.
+                    empty.text = when {
+                        allCount == 0 -> "مفيش $label لسه"
+                        partyFilter.hideZero && q == null ->
+                            "مفيش $label برصيد غير صفر — فيه أطراف رصيدها صفر مخفية. غيّر الفلتر من فوق."
+                        else -> "مفيش نتايج للفلتر أو البحث ده"
+                    }
+                }
+                // **النزول على الطرف الجديد**: بندوّر عليه في الصفحات المحمّلة، ولو لسه ما
+                // وصلش بنكمّل تحميل لحد ما يظهر أو الصفحات تخلص.
+                val want = scrollToId
+                if (want != null) {
+                    val idx = ids.indexOf(want)
+                    if (idx >= 0) {
+                        list.setSelection(idx)
+                        scrollToId = null
+                    } else if (!exhausted && page.isNotEmpty()) {
+                        loadPage()
+                    }
                 }
             }
         }.start()

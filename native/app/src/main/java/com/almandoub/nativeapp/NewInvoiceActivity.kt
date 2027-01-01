@@ -11,6 +11,7 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.Button
 import android.widget.ScrollView
 import android.widget.TextView
 
@@ -37,6 +38,8 @@ class NewInvoiceActivity : ChildActivity() {
     private lateinit var notes: EditText
     private lateinit var footerNote: EditText
 
+    /** **بنود تتحط في فاتورة جديدة** (`copyLines`) — نفس فكرة `copy` بس للبنود لوحدها. */
+    private var copyLinesJson: String? = null
     /** **النسخ من فاتورة** — لازم يفضل متاح لـ`openDb` بعد ما الـcallback طلع بره `onCreate`. */
     private var copyFrom: String? = null
     /**
@@ -51,7 +54,24 @@ class NewInvoiceActivity : ChildActivity() {
     private var dbErrorText: TextView? = null
     private lateinit var linesBox: LinearLayout
     private lateinit var totalView: TextView
+    /** **شريط الفاتورة السفلي** (القطع · الإجمالي · أدوات · استيراد · صوت · باركود · دفع). */
+    private lateinit var bottomBar: InvoiceBottomBar
+    /** السكرول بتاع الصفحة — الشريط ثابت تحته، و«دفع»/«ملاحظة» بيوصلوا لخاناتهم بيه. */
+    private lateinit var pageScroll: android.widget.ScrollView
     private lateinit var typeRow: LinearLayout
+    /** عنوان الشاشة («فاتورة بيع» …) — بيتغيّر مع نوع المستند. */
+    private lateinit var titleView: TextView
+    /** صف الطرف — مخفي في «بيع سريع بدون عميل» وظاهر في «فاتورة باسم عميل». */
+    private lateinit var partyRowView: LinearLayout
+    /** الشريحتين: «بيع سريع بدون عميل» و«فاتورة باسم عميل». */
+    private lateinit var quickChip: Button
+    private lateinit var namedChip: Button
+    /** صف الإضافة السريع: الصنف · الكمية · السعر. */
+    private lateinit var inlineItem: EditText
+    private lateinit var inlineQty: EditText
+    private lateinit var inlinePrice: EditText
+    /** نص «ضيف أصنافًا للفاتورة» — بيبان بس والجدول فاضي. */
+    private lateinit var emptyHint: TextView
     private var partyId: String? = null
     /** **المندوب على الفاتورة** — نسبته ومبلغه الثابت بيتجمّدوا مع المستند وقت الحفظ. */
     private var repId: String? = null
@@ -265,6 +285,8 @@ class NewInvoiceActivity : ChildActivity() {
         quickSale = invoiceId == null && intent.getBooleanExtra("quick", false)
         // **نسخ فاتورة**: نفس البنود والطرف، بس مستند جديد — من غير رقم ولا إجمالي ولا تاريخ محفوظ.
         copyFrom = if (invoiceId == null) intent.getStringExtra("copy") else null
+        // **نسخ البنود لفاتورة جديدة** (أدوات ← «نسخ لفاتورة»): بنود المستند الحالي بتوصل هنا.
+        copyLinesJson = if (invoiceId == null) intent.getStringExtra("copyLines") else null
         // **الشاشة الأول، والقاعدة بعدين** (١ يناير ٢٠٢٧): قبل كده كان `AndroidDb.get` بيتنادى
         // على الـmain thread قبل ما أي حاجة تترسم — ولما القاعدة تحتاج `migrate()` كامل
         // (٦.٣ ثانية على ١٠ آلاف فاتورة) البرنامج كان بيتجمّد قبل ما الشاشة تظهر أصلًا.
@@ -305,6 +327,12 @@ class NewInvoiceActivity : ChildActivity() {
                     // **بيع سريع**: القاعدة جاهزة — نفتح منتقي الصنف على طول.
                     if (quickSale) pickProduct()
                     invoiceId?.let { load(it) }
+                    // **بنود منسوخة**: بتتحط بنفس `addRow` (نفس مسار الإضافة) — الكمية والسعر
+                    // اللي كانوا في المستند الأصلي، والسعر المكتوب هو اللي بيمشي.
+                    copyLinesJson?.let { json ->
+                        copyLinesJson = null
+                        applyCopiedLines(json)
+                    }
                     // **نسخ فاتورة**: بنحمّل البنود والطرف من المستند الأصلي، وبعدين بنمسح كل حاجة
                     // بتخليه «تعديل»: الرقم، الإجمالي المحفوظ، الضريبة المحفوظة، الأصل، والتاريخ.
                     val from = copyFrom
@@ -537,6 +565,215 @@ class NewInvoiceActivity : ChildActivity() {
         )
     }
 
+    /**
+     * **لوحة الأدوات** (شكل مينا): ٦ خانات ٣×٢ — PDF · طباعة · حاسبة · نسخ لفاتورة ·
+     * استعلام سعر · ملاحظة.
+     *
+     * اللي ليه سلوك موجود في الشاشة بيتوصل بيه (الحاسبة · الملاحظة). واللي لسه مش موجود
+     * (PDF · طباعة · نسخ لفاتورة · استعلام سعر) بيقول «لسه» بدل ما يخمّن.
+     */
+    private fun showToolsPanel() {
+        val notYet = { what: String ->
+            android.widget.Toast.makeText(this, "$what لسه مش متاح في النسخة دي", android.widget.Toast.LENGTH_SHORT).show()
+        }
+        val tools = ArrayList<InvoiceBottomBar.Tool>()
+        tools.add(InvoiceBottomBar.Tool("PDF", R.drawable.ic_down) { sharePdf() })
+        tools.add(InvoiceBottomBar.Tool("طباعة", R.drawable.ic_vouchers) { printCurrent() })
+        tools.add(InvoiceBottomBar.Tool("حاسبة", R.drawable.ic_percent) { openCalculatorStandalone() })
+        // **«نسخ لفاتورة» مخفي على المرتجعات** (زي القديم: `copyLines` في new-invoice.tsx) —
+        // نسخ بنود مرتجع لفاتورة بيع بيقلب معنى الأرقام.
+        if (!isReturn(type)) {
+            tools.add(InvoiceBottomBar.Tool("نسخ لفاتورة", R.drawable.ic_orders) { copyLines() })
+        }
+        tools.add(InvoiceBottomBar.Tool("استعلام سعر", R.drawable.ic_scan_camera) { priceQueryPick() })
+        tools.add(InvoiceBottomBar.Tool("ملاحظة", R.drawable.ic_quote) {
+            if (::footerNote.isInitialized) {
+                scrollToView(footerNote)
+                footerNote.requestFocus()
+            }
+        })
+        bottomBar.showTools(tools)
+    }
+
+    /**
+     * **الفاتورة المحفوظة** اللي الأدوات بتشتغل عليها — `null` لو الشاشة فاتورة جديدة لسه
+     * ما اتحفظتش. الطباعة والـPDF والنسخ كلهم بيشتغلوا على مستند محفوظ برقمه.
+     */
+    private fun savedDetail(): BackupStore.InvoiceDetail? {
+        val id = invoiceId ?: return null
+        return try {
+            db.invoiceDetail(id)
+        } catch (e: Throwable) {
+            null
+        }
+    }
+
+    /** **مشاركة PDF**: نفس ورقة الطباعة (`Paper.printHtml`) بنفس مسار `PdfShare` بتاع شاشة الفاتورة. */
+    private fun sharePdf() {
+        val detail = savedDetail()
+        if (detail == null) {
+            android.widget.Toast.makeText(this, "احفظ الفاتورة الأول — الـPDF بيطلع من مستند محفوظ", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        PdfShare.share(this, Paper.printHtml(detail, PaperSettings.ctx(this)), "invoice-" + detail.number, "مشاركة PDF")
+    }
+
+    /** **طباعة**: نفس مسار شاشة الفاتورة — طابعة المندوب (حراري) بنفس `PrintAction`. */
+    private fun printCurrent() {
+        val detail = savedDetail()
+        if (detail == null) {
+            android.widget.Toast.makeText(this, "احفظ الفاتورة الأول — الطباعة من مستند محفوظ", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val config = com.almandoub.nativeapp.printing.PrinterStore.config(this)
+        com.almandoub.nativeapp.printing.PrintAction.print(
+            this,
+            com.almandoub.nativeapp.printing.Receipts.invoice(detail, StoreInfo.name(this), StoreInfo.phone(this), config.logo),
+        )
+    }
+
+    /**
+     * **نسخ لفاتورة**: في القديم (`src/.../new-invoice.tsx:6483-6507` — `copyLines`) معناها
+     * **نسخ بنود الفاتورة دي لفاتورة جديدة**، مش نسخ المستند كله.
+     *
+     * الـnative فيه نسخ **المستند** كله بس (extra `"copy"`)، ومفيش ميكانيزم لنسخ البنود لوحدها —
+     * فمش هخمّن: الزرار بيقول كده لحد ما نضيف extra `copyLines` بنفس فكرة `copy`.
+     */
+    private fun copyLines() {
+        if (rows.isEmpty()) {
+            android.widget.Toast.makeText(this, "مفيش بنود تتنسخ", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        startActivity(
+            Intent(this, NewInvoiceActivity::class.java)
+                .putExtra("type", type)
+                .putExtra("copyLines", currentLinesJson()),
+        )
+    }
+
+    /** **استعلام سعر**: اختار صنف من القايمة وشوف كل مرة اشتريته فيها (`PriceQuery`). */
+    private fun priceQueryPick() {
+        if (!dbReadyForPicker()) return
+        val page = try {
+            db.itemsPage(0, 60, null)
+        } catch (e: Throwable) {
+            emptyList<BackupStore.ItemRow>()
+        }
+        if (page.isEmpty()) {
+            android.widget.Toast.makeText(this, "مفيش أصناف مسجلة", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        Tokens.dialog(this).setTitle("استعلام سعر — اختار صنف")
+            .setItems(page.map { it.name }.toTypedArray()) { _, which ->
+                val item = page[which]
+                PriceQuery.show(this, db, item.id, item.name)
+            }.show()
+    }
+
+    /**
+     * **إضافة من الصف السريع**: بيحلّ النص لصنف (باركود ← كود/اسم بالظبط ← نتيجة وحيدة)،
+     * والسعر التلقائي **نفس سطر المنتقي بالحرف** (`suggestedPrice ?: salePrice`)،
+     * والكمية اللي في الخانة (افتراضي ١). لو فيه أكتر من احتمال بيفتح المنتقي بالنص.
+     */
+    private fun addFromInlineRow() {
+        if (!dbReadyForPicker()) return
+        val text = inlineItem.text.toString().trim()
+        if (text.isEmpty()) {
+            android.widget.Toast.makeText(this, "اكتب اسم الصنف أو كوده", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val item = resolveItem(text)
+        if (item == null) {
+            pickProduct(text)
+            return
+        }
+        val qty = Tokens.parseNumber(inlineQty.text.toString()) ?: 1.0
+        if (qty <= 0.0) {
+            android.widget.Toast.makeText(this, "الكمية لازم تكون أكبر من صفر", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        // **نفس سطر المنتقي**: السعر من محرك التسعير، والمكتوب بإيد المستخدم بيمشي.
+        val suggested = db.suggestedPrice(partyId, item.id) ?: db.salePrice(item.id)
+        val typed = Tokens.parseNumber(inlinePrice.text.toString()) ?: 0.0
+        val price = if (typed > 0.0) typed else suggested
+        val cost = db.lineUnitCost(type, item.id, qty, price, null)
+        addRow(
+            item.id,
+            item.name,
+            item.unit,
+            price,
+            unitCost = cost,
+            qty = qty,
+            onHand = item.onHand,
+            code = item.code,
+        )
+        inlineItem.setText("")
+        inlineQty.setText("1")
+        inlinePrice.setText("")
+        recalc()
+    }
+
+    /** **حلّ النص لصنف واحد**: الباركود الأول، وبعدين كود/اسم مطابق بالظبط، وبعدين نتيجة وحيدة. */
+    private fun resolveItem(text: String): BackupStore.ItemRow? {
+        try {
+            db.byBarcode(text)?.let { return it }
+        } catch (ignored: Throwable) {
+        }
+        val hits = try {
+            db.itemsPage(0, 6, text)
+        } catch (e: Throwable) {
+            emptyList<BackupStore.ItemRow>()
+        }
+        hits.firstOrNull { it.name.trim() == text || it.code?.trim() == text }?.let { return it }
+        return hits.singleOrNull()
+    }
+
+    /** **بنود منسوخة من فاتورة تانية** (`copyLines`): بترجع تتضاف بنفس `addRow`. */
+    private fun applyCopiedLines(json: String) {
+        try {
+            val arr = org.json.JSONArray(json)
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val name = o.optString("name")
+                if (name.isBlank()) continue
+                addRow(
+                    o.optString("productId").takeIf { it.isNotBlank() },
+                    name,
+                    o.optString("unit").takeIf { it.isNotBlank() },
+                    o.optDouble("price", 0.0),
+                    factor = o.optDouble("factor", 1.0),
+                    qty = o.optDouble("qty", 1.0),
+                    manual = true,
+                    code = o.optString("code").takeIf { it.isNotBlank() },
+                )
+            }
+        } catch (ignored: Throwable) {
+        }
+        recalc()
+    }
+
+    /** **بنود الفاتورة الحالية كـJSON** — للـ`copyLines` في «أدوات ← نسخ لفاتورة». */
+    private fun currentLinesJson(): String {
+        val arr = org.json.JSONArray()
+        for (r in rows) {
+            val o = org.json.JSONObject()
+            o.put("productId", r.productId ?: "")
+            o.put("name", r.name)
+            o.put("unit", r.unit ?: "")
+            o.put("factor", r.factor)
+            o.put("qty", Tokens.parseNumber(r.qty.text.toString()) ?: 0.0)
+            o.put("price", Tokens.parseNumber(r.price.text.toString()) ?: 0.0)
+            arr.put(o)
+        }
+        return arr.toString()
+    }
+
+    /** **يوصّل السكرول لخانة** — عشان أزرار الشريط توصّل لخاناتها بدل ما تعمل حاجة تانية. */
+    private fun scrollToView(target: View) {
+        if (!::pageScroll.isInitialized) return
+        pageScroll.post { pageScroll.smoothScrollTo(0, target.top) }
+    }
+
     /** حاسبة مستقلة من جنب الملاحظة: مفيش خانة هدف، فمفيش كتابة نتيجة على أي خانة. */
     private fun openCalculatorStandalone() {
         startActivityForResult(
@@ -565,13 +802,28 @@ class NewInvoiceActivity : ChildActivity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setPadding(dp(16), dp(16), dp(16), dp(16))
         }
-        val title = TextView(this).apply {
-            text = if (invoiceId == null) "فاتورة جديدة" else "تعديل فاتورة"
+        // **العنوان زي الصورة**: اسم نوع المستند («فاتورة بيع») وسهم رجوع على الشمال.
+        val titleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(10))
+        }
+        titleRow.addView(TextView(this).apply {
+            text = "›"
+            textSize = 26f
+            setTextColor(Tokens.textPrimary)
+            setPadding(dp(10), 0, dp(10), 0)
+            setOnClickListener { finish() }
+        })
+        titleView = TextView(this).apply {
+            text = Paper.typeLabel(type)
             textSize = 20f
             setTextColor(Tokens.textPrimary)
-            setPadding(0, 0, 0, dp(8))
+            setTypeface(Fonts.weight(this@NewInvoiceActivity, Fonts.BOLD))
         }
-        root.addView(title)
+        titleRow.addView(titleView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(titleRow)
 
         // **فشل فتح القاعدة** (٢ يناير ٢٠٢٧): بيتعرض بس لو الفتح فشل — وفيه زرار إعادة محاولة.
         dbErrorBox = LinearLayout(this).apply {
@@ -605,15 +857,121 @@ class NewInvoiceActivity : ChildActivity() {
         }
         root.addView(typeRow)
 
+        // **شريحتين زي الصورة**: «بيع سريع بدون عميل» (مليانة = المختارة) و«فاتورة باسم عميل».
+        // «بيع سريع» بيخبّي خانة الطرف ويفتح منتقي الصنف على طول؛ «باسم عميل» بيوري الخانة ويفتح المنتقي.
+        val modeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(0, dp(2), 0, dp(6))
+        }
+        quickChip = Tokens.action(this, "بيع سريع بدون عميل", primary = true)
+        namedChip = Tokens.action(this, "فاتورة باسم عميل", primary = false)
+        modeRow.addView(quickChip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
+        modeRow.addView(namedChip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(modeRow)
+
+        // **التاريخ** فوق زي الصورة: عنوان + خانة بأيقونة تقويم.
+        root.addView(TextView(this).apply { text = "التاريخ"; textSize = 13f; setTextColor(Tokens.textSecondary); setPadding(0, dp(6), 0, dp(2)) })
+        val dateRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            background = Tokens.plate(this@NewInvoiceActivity, Tokens.surface, Tokens.border)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            isClickable = true
+            setOnClickListener { pickInvoiceDate() }
+        }
+        dateView = TextView(this).apply {
+            text = dateLabel()
+            textSize = 14f
+            setTextColor(Tokens.textPrimary)
+        }
+        dateRow.addView(dateView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        dateRow.addView(android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.ic_calendar)
+            setColorFilter(Tokens.textSecondary)
+            contentDescription = "التاريخ"
+        }, LinearLayout.LayoutParams(dp(18), dp(18)))
+        root.addView(dateRow)
+
         // الطرف
-        val partyRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        partyRowView = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            visibility = View.GONE
+        }
         partyName = Tokens.field(this).apply { hint = "اسم العميل أو المورد"; textSize = 14f }
-        partyRow.addView(partyName, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        partyRow.addView(Tokens.action(this, "اختر").apply {
+        partyRowView.addView(partyName, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        partyRowView.addView(Tokens.action(this, "اختر").apply {
             text = "اختر"
             setOnClickListener { pickParty() }
         })
-        root.addView(partyRow)
+        root.addView(partyRowView)
+
+        // **الشريحتين**: «بيع سريع» = بدون طرف + منتقي الصنف، و«باسم عميل» = خانة الطرف + منتقيها.
+        quickChip.setOnClickListener {
+            quickChip.background = Tokens.plate(this, Tokens.accent, Tokens.accentDark)
+            quickChip.setTextColor(Tokens.surface)
+            namedChip.background = Tokens.plate(this, Tokens.surface, Tokens.border)
+            namedChip.setTextColor(Tokens.textPrimary)
+            partyRowView.visibility = View.GONE
+            pickProduct()
+        }
+        namedChip.setOnClickListener {
+            namedChip.background = Tokens.plate(this, Tokens.accent, Tokens.accentDark)
+            namedChip.setTextColor(Tokens.surface)
+            quickChip.background = Tokens.plate(this, Tokens.surface, Tokens.border)
+            quickChip.setTextColor(Tokens.textPrimary)
+            partyRowView.visibility = View.VISIBLE
+            pickParty()
+        }
+
+        // **صف الإضافة السريع** (شكل مينا، ٢ يناير ٢٠٢٧): الصنف · الكمية · السعر · «+ ضيف».
+        // اختيار الصنف بالبحث/الباركود زي ما هو (`pickProduct`) — الصف ده طريقة إضافة تانية.
+        root.addView(TextView(this).apply { text = "الصنف"; textSize = 13f; setTextColor(Tokens.textSecondary); setPadding(0, dp(8), 0, dp(2)) })
+        inlineItem = Tokens.field(this).apply {
+            hint = "اسم الصنف أو الكود أو امسح الباركود"
+            textSize = 14f
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) { addFromInlineRow(); true } else false
+            }
+        }
+        root.addView(inlineItem)
+
+        val inlineLabels = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(0, dp(6), 0, dp(2))
+        }
+        inlineLabels.addView(TextView(this).apply { text = ""; textSize = 12f }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f))
+        inlineLabels.addView(TextView(this).apply { text = "الكمية"; textSize = 12f; setTextColor(Tokens.textSecondary); gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        inlineLabels.addView(TextView(this).apply { text = "السعر"; textSize = 12f; setTextColor(Tokens.textSecondary); gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(inlineLabels)
+
+        val inlineRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        inlineQty = Tokens.field(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setText("1")
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setOnEditorActionListener { _, _, _ -> addFromInlineRow(); true }
+        }
+        inlinePrice = Tokens.field(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            hint = "سعر"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setOnEditorActionListener { _, _, _ -> addFromInlineRow(); true }
+        }
+        inlineRow.addView(Tokens.action(this, "+ ضيف", primary = true).apply {
+            setOnClickListener { addFromInlineRow() }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f).apply { marginEnd = dp(4) })
+        inlineRow.addView(inlineQty, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
+        inlineRow.addView(inlinePrice, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(inlineRow)
 
         // **المندوب** (اختياري): بيتحدد على الفاتورة، وعمولته بتتحسب وتتجمّد وقت الحفظ.
         val repRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -646,6 +1004,15 @@ class NewInvoiceActivity : ChildActivity() {
         }, LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(head)
         linesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        // **حالة فاضية**: «ضيف أصنافًا للفاتورة» — بتختفي أول ما يتحط أول صنف.
+        emptyHint = TextView(this).apply {
+            text = "ضيف أصنافًا للفاتورة"
+            textSize = 14f
+            setTextColor(Tokens.textFaint)
+            gravity = android.view.Gravity.CENTER
+            setPadding(0, dp(18), 0, dp(18))
+        }
+        linesBox.addView(emptyHint)
         root.addView(linesBox)
         // **المسح جوّه خانة البحث**: الأيقونة في الخانة نفسها (شوف `pickProduct`)،
         // مفيش زرار مسح لوحده جنبها.
@@ -714,16 +1081,7 @@ class NewInvoiceActivity : ChildActivity() {
         })
         root.addView(refRow)
         notes = Tokens.field(this).apply { hint = "ملاحظات"; textSize = 14f }
-        // **تاريخ الفاتورة**: بيتغير من هنا، والافتراضي النهاردة في القاهرة. الفاتورة القديمة
-        // بتتفتح بتاريخها هي — مش بتاريخ النهاردة (كان التعديل بينقل الفاتورة لليوم).
-        dateView = TextView(this).apply {
-            text = dateLabel()
-            textSize = 14f
-            setPadding(0, dp(10), 0, dp(4))
-            setTextColor(Tokens.textPrimary)
-            setOnClickListener { pickInvoiceDate() }
-        }
-        root.addView(dateView)
+        // **تاريخ الفاتورة** بقى فوق الشاشة (زي الصورة) — الشاشة بتقراه من `dateView`.
         root.addView(notes)
         footerNote = Tokens.field(this).apply {
             hint = "ملاحظة أسفل الفاتورة"
@@ -762,7 +1120,39 @@ class NewInvoiceActivity : ChildActivity() {
             setOnClickListener { save() }
         })
 
-        setContentView(ScrollView(this).apply { addView(root) })
+        // **شريط الفاتورة السفلي** (شكل مينا، ٢ يناير ٢٠٢٧): الشريط ثابت تحت، والصفحة بتسكرول
+        // فوقه. الأزرار اللي ليها سلوك موجود بتتنادى زي ما هو؛ واللي لسه مش موجود بيقول كده
+        // بدل ما يعمل حاجة مش متوقعة.
+        bottomBar = InvoiceBottomBar(this).apply {
+            onTools = { showToolsPanel() }
+            onImport = {
+                val purchase = type == "purchase" || type == "purchase_return"
+                ImportActivity.startForInvoice(this@NewInvoiceActivity, IMPORT_REQUEST, if (purchase) "purchase" else "sale")
+            }
+            onBarcode = { scanBarcodeInto { code -> pickProduct(code) } }
+            onVoice = {
+                android.widget.Toast.makeText(
+                    this@NewInvoiceActivity,
+                    "الإدخال بالصوت لسه مش متاح في النسخة دي",
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            }
+            onPay = {
+                // **دفع**: بيوصل لخانة المدفوع وطرقها — نفس اللي على الشاشة، مفيش نافذة جديدة.
+                if (::paid.isInitialized) {
+                    scrollToView(paid)
+                    paid.requestFocus()
+                }
+            }
+        }
+        pageScroll = ScrollView(this).apply { addView(root) }
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            addView(pageScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(bottomBar.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        setContentView(page)
         // **الرسم كله من غير قاعدة**: `recalc()` و`refreshAvailable()` بيقروا القاعدة،
         // فبيتنادوا في `getAsync` بعد ما القاعدة تجهز — مش هنا.
         paintTypes()
@@ -797,6 +1187,7 @@ class NewInvoiceActivity : ChildActivity() {
         refundRow?.visibility = if (ret) View.VISIBLE else View.GONE
         (refView.parent as? View)?.visibility = if (ret) View.VISIBLE else View.GONE
         for (r in rows) paintExpiry(r)
+        if (::titleView.isInitialized) titleView.text = Paper.typeLabel(type)
         for (i in 0 until typeRow.childCount) {
             val key = types[i].first
             typeRow.removeViewAt(i)
@@ -1046,6 +1437,14 @@ class NewInvoiceActivity : ChildActivity() {
         }
         val commission = d.commission
 
+        // **أرقام الشريط من نفس مصدر الورق**: القطع بنفس قاعدة `Paper.totalQty` (البنود الموجبة
+        // بس) وبنفس تنسيق `Paper.qtyText`، والإجمالي بنفس `Paper.money` بتاع الطباعة.
+        if (::emptyHint.isInitialized) emptyHint.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
+        if (::bottomBar.isInitialized) {
+            val qty = Money.round2(d.lines.sumOf { if (it.qty > 0) it.qty else 0.0 })
+            bottomBar.setQty(Paper.qtyText(qty))
+            bottomBar.setTotal(Paper.money(d.total))
+        }
         totalView.text = "الإجمالي: ${Paper.money(d.total)}" +
             // **سطر الضريبة في شاشة الإدخال**: بيتقال قبل الحفظ، وما يظهرش خالص لو النسبة صفر.
             (if (d.tax != 0.0) "  ·  ضريبة القيمة المضافة ${Paper.money(d.tax)} (" + taxRateText(d.taxRate) + "٪)" else "") +
@@ -1648,6 +2047,8 @@ class NewInvoiceActivity : ChildActivity() {
     /** يفضّي سطور الشاشة — لما المرتجع بياخد بنود الفاتورة الأصلية. */
     private fun clearRows() {
         linesBox.removeAllViews()
+        // **الحالة الفاضية بترجع** بعد أي تفريغ للسطور.
+        if (::emptyHint.isInitialized) linesBox.addView(emptyHint)
         rows.clear()
         linesDirty = true
     }

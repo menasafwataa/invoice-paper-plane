@@ -4595,8 +4595,11 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             "creditor" -> where.add("COALESCE(balance,0) < -0.004")
             "settled" -> where.add("ABS(COALESCE(balance,0)) <= 0.004")
         }
-        if (f.hideZero) where.add("ABS(COALESCE(balance,0)) > 0.004")
         val q = f.query?.trim().orEmpty()
+        // **«بدون رصيد صفر» للقايمة بس، مش للبحث** (٢ يناير ٢٠٢٧): طرف جديد رصيده صفر كان
+        // بيختفي حتى وهو مكتوب بالاسم في البحث، فالمستخدم يحفظ ويفتكر إن الحفظ ضاع.
+        // لما فيه بحث بنسيب شرط الصفر — البحث بيلاقيه.
+        if (f.hideZero && q.isEmpty()) where.add("ABS(COALESCE(balance,0)) > 0.004")
         if (q.isNotEmpty()) {
             // **نفس مسار منتقي الطرف**: الأرقام بتتقارن بأشكالها (المخزّن `+20…` والمكتوب
             // `010…`)، والاسم بيدور في فهرس البحث المطبَّع — «احمد» بيلاقي «أحمد».

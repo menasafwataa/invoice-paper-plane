@@ -257,6 +257,13 @@ class PartyEditActivity : ChildActivity() {
             runOnUiThread {
                 saving = false
                 if (error == null) {
+                    // **معرّف الطرف المحفوظ بيرجع للقايمة** (٢ يناير ٢٠٢٧): الطرف الجديد رصيده
+                    // صفر، والقايمة بتحتاج تعرف مين الجديد عشان تبيّنه وتنزل عليه — قبل كده
+                    // كانت بترجع من غير أي نتيجة فالصف الجديد يفضل مخفي.
+                    setResult(
+                        RESULT_OK,
+                        android.content.Intent().putExtra(EXTRA_SAVED_PARTY_ID, id ?: newId),
+                    )
                     // **إعلان التخطي** بعد ما الحفظ نجح (المجانية بس) — وبعدين الشاشة بتقفل.
                     AdsInterstitial.afterSave(this, adsScreen) { finish() }
                 } else {
@@ -365,6 +372,9 @@ class PartyEditActivity : ChildActivity() {
     }
 
     companion object {
+        /** معرّف الطرف اللي اتحفظ — بترجعه الشاشة في `setResult` للقايمة. */
+        const val EXTRA_SAVED_PARTY_ID = "saved_party_id"
+
         private const val REQUEST_READ_CONTACTS = 8101
         private const val PICK_CONTACT = 8102
     }
