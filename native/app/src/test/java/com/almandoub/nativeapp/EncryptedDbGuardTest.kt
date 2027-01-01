@@ -1,6 +1,7 @@
 package com.almandoub.nativeapp
 
 import android.content.Context
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -77,5 +78,36 @@ class EncryptedDbGuardTest {
 
         // **وما ولّدش مفتاح**: لو ولّد، كان هيبقى مكتوب في التخزين المشفّر.
         assertNull("مفيش مفتاح جديد اتولّد", SecureStore.get(ctx, "db_passphrase_v1"))
+    }
+
+    /**
+     * **مفتاح القاعدة بيتقرا بره الـmain thread** (١ يناير ٢٠٢٧).
+     *
+     * الـKeystore (قراءة/توليد/كتابة المفتاح) كان بيشتغل على الخيط الرئيسي مع `AndroidDb.get`
+     * من الشاشات — تعليق في أول فتحة. دلوقتي الشغل بيروح خيط واحد مخصص، والـmain thread بيستنى
+     * النتيجة بمهلة.
+     */
+    @Test
+    fun the_database_key_is_read_off_the_main_thread() {
+        EncryptedDb.forcePlainForTests = false
+        val name = "off-main-key-probe.db"
+        val file = ctx.getDatabasePath(name)
+        file.parentFile?.mkdirs()
+        file.writeBytes(ByteArray(64) { 7 })            // ملف مشفّر من ناحية الفحص
+        SecureStore.put(ctx, "db_passphrase_v1", "k".repeat(64)) // مفتاح موجود ⇒ الفحص يعدّي
+        EncryptedDb.lastKeyThread = null
+        try {
+            // الفتح بيكمّل لحد مكتبة التشفير ويفشل هناك (مش موجودة في بيئة الاختبار) —
+            // بس المفتاح يكون اتقرا الأول، على خيط تاني.
+            try {
+                EncryptedDb.open(ctx, name, AndroidDb.DB_VERSION).close()
+            } catch (t: Throwable) {
+                // متوقع: UnsatisfiedLinkError من SQLCipher
+            }
+        } finally {
+            try { file.delete() } catch (ignored: Throwable) {}
+            SecureStore.remove(ctx, "db_passphrase_v1")
+        }
+        assertEquals("المفتاح اشتغل على خيط المفتاح", "almandoub-db-key", EncryptedDb.lastKeyThread)
     }
 }

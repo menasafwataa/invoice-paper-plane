@@ -99,7 +99,57 @@ object EncryptedDb {
      * **مفتاح القاعدة**: بيتولّد أول مرة ويفضل هو هو. لو الـKeystore مش متاح، بيرمي استثناء —
      * وممنوع نكمل بمفتاح جنب البيانات (ده بيبقى تشفير على الورق بس).
      */
+    /** خيط واحد لكل عمليات مفتاح القاعدة — الـKeystore كله بره الـmain thread. */
+    private val keyThread: java.util.concurrent.ExecutorService =
+        java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, KEY_THREAD_NAME).apply { isDaemon = true }
+        }
+
+    private const val KEY_THREAD_NAME = "almandoub-db-key"
+
+    /** للتست بس: اسم الخيط اللي اشتغل عليه المفتاح آخر مرة. */
+    @androidx.annotation.VisibleForTesting
+    @Volatile
+    internal var lastKeyThread: String? = null
+
+    /**
+     * **مفتاح القاعدة من غير Keystore على الـmain thread** (١ يناير ٢٠٢٧).
+     *
+     * توليد/قراءة/كتابة مفتاح الـKeystore عملية بطيئة على التليفونات الضعيفة، و`AndroidDb.get`
+     * بتتنادى من شاشات كتير على الخيط الرئيسي. هنا: لو إحنا على الخيط الرئيسي، الشغل كله بيروح
+     * خيط واحد مخصص، والـmain thread بيستنى النتيجة بمهلة (مفيش تعليق مفتوح).
+     *
+     * **مفيش قفل متبادل**: الخيط المخصص مش بينادي `open` ولا بياخد `OPEN_LOCK`، فانتظار الـmain
+     * thread ليه ما بيعملش deadlock. ولو الطلب جه من خيط خلفي أصلًا (التحميل المسبق في
+     * [AlmandoubApp]) بننفّذ على طول.
+     */
+    private fun passphraseAwayFromMain(context: Context): String {
+        val app = context.applicationContext
+        val onMain = try {
+            android.os.Looper.myLooper() != null &&
+                android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+        } catch (e: Throwable) {
+            false
+        }
+        if (!onMain) return passphrase(app)
+        val future = keyThread.submit(java.util.concurrent.Callable { passphrase(app) })
+        return try {
+            future.get(KEY_TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (e: java.util.concurrent.TimeoutException) {
+            future.cancel(true)
+            throw IllegalStateException(
+                "مفتاح تشفير القاعدة اتأخر عن $KEY_TIMEOUT_SECONDS ثانية — اقفل البرنامج وافتحه تاني. البيانات زي ما هي.",
+            )
+        } catch (e: java.util.concurrent.ExecutionException) {
+            throw (e.cause as? Throwable) ?: e
+        }
+    }
+
+    /** أقصى انتظار للمفتاح قبل ما نقول للمستخدم إنه اتأخر. */
+    private const val KEY_TIMEOUT_SECONDS = 20L
+
     fun passphrase(context: Context): String {
+        lastKeyThread = Thread.currentThread().name
         val app = context.applicationContext
         SecureStore.get(app, PASS_KEY)?.let { if (it.isNotBlank()) return it }
         val fresh = newPassphrase()
@@ -173,7 +223,7 @@ object EncryptedDb {
             }
         }
 
-        val pass = passphrase(app)
+        val pass = passphraseAwayFromMain(app)
         if (file.exists() && !isEncrypted(file)) {
             upgradePlain(file, pass)
         }
@@ -210,20 +260,20 @@ object EncryptedDb {
     /** فتح قاعدة معيّنة للقراءة فقط (نفس مفتاح الجهاز) — للفحص بعد الاستعادة. */
     fun openReadOnly(context: Context, file: File): CipherDb {
         loadLibraries(context)
-        return CipherDb.openDatabase(file.path, passphrase(context), null, CipherDb.OPEN_READONLY)
+        return CipherDb.openDatabase(file.path, passphraseAwayFromMain(context), null, CipherDb.OPEN_READONLY)
     }
 
     /** فتح قاعدة معيّنة للقراءة والكتابة (نفس مفتاح الجهاز) — نسخة القياس في [SpeedHarness]. */
     fun openReadWrite(context: Context, file: File): CipherDb {
         loadLibraries(context)
-        return CipherDb.openDatabase(file.path, passphrase(context), null, CipherDb.OPEN_READWRITE)
+        return CipherDb.openDatabase(file.path, passphraseAwayFromMain(context), null, CipherDb.OPEN_READWRITE)
     }
 
     /** فتح قاعدة مرحلة (ملف جديد) مشفّرة — مسار الاستيراد/الاستعادة. */
     fun openOrCreate(context: Context, file: File): CipherDb {
         loadLibraries(context)
         file.parentFile?.mkdirs()
-        return CipherDb.openOrCreateDatabase(file, passphrase(context), null)
+        return CipherDb.openOrCreateDatabase(file, passphraseAwayFromMain(context), null)
     }
 
     /**
