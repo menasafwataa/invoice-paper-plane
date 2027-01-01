@@ -110,7 +110,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             ensureColumns()
             if (!hadChunks && legacyRows) convertLegacyRows()
             if (chunkCount() > 0) rebuildProjectionsFromChunks()
-            computeDerived()
+            // الترقية بتحصل مع أول فتحة: على قاعدة كبيرة الحساب الكامل بيموت رام، فبيدخل بالدفعات.
+            derivedSafe()
             syncSideProjections()
             markSchemaReady()
         }
@@ -688,7 +689,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 sql.exec("UPDATE parties SET opening_balance = ? WHERE id = ?", listOf(opening, pid))
                 out.add(OpeningAdjustment(pid, r[1] as? String ?: "", Math.abs(diff), if (diff < 0) "out" else "in"))
             }
-            computeDerived()
+            derivedSafe()
             writeImportCheck()
             for (a in out) {
                 logAdd(
@@ -800,7 +801,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             }
             putMeta("table_order", JSONArray(order).toString())
             restoreSettings()
-            computeDerived()
+            derivedSafe()
             // الأطراف اتغيّرت كلها: الفهرس يتبني من جديد (بيتبني أول بحث).
             putMeta("party_index", "")
             // إحصائيات جديدة بعد استيراد كبير — الفلترة والترتيب بيعتمدوا عليها.
@@ -2710,6 +2711,13 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         return (System.nanoTime() - t) / 1_000_000
     }
 
+    /** **لقياس السرعة بس**: وقت الحساب الكامل بالدفعات (المسار اللي بيمشي على القواعد الكبيرة). */
+    fun derivedChunkedMs(): Long {
+        val t = System.nanoTime()
+        recomputeAllChunked()
+        return (System.nanoTime() - t) / 1_000_000
+    }
+
     /**
      * **المخزون من مكان واحد** — نفس المعادلات بتخدم المسارين:
      * - `invoiceId = null`: كل الأصناف (استيراد، عمليات هيكلية، زر «أعد الحساب»).
@@ -2763,7 +2771,36 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         )
     }
 
+    /** **حد الأمان**: فوق عدد المستندات ده الحساب الكامل ما يشتغلش — يرمي استثناء واضح بدل OOM. */
+    var derivedMaxInvoices: Int = 50_000
+
+    /** **الرسالة اللي بتظهر للمستخدم** لما البيانات كبيرة والحساب بيمشي على مراحل. */
+    val BIG_DATA_NOTICE = "البيانات كبيرة — بيتم الحساب على مراحل، ده بياخد شوية دقايق مرة واحدة."
+
+    /** الشاشة بتحط هنا اللي يعرض الرسالة (توست/سطر تقدّم). مش إلزامي. */
+    var onBigDataNotice: ((String) -> Unit)? = null
+
+    /** الحساب الكامل اتوقف لأنه كبير: المستندات عدّت حد الأمان. */
+    class DerivedTooLarge(val invoices: Int, val limit: Int) : RuntimeException(
+        "الحساب الكامل اتوقف: $invoices مستند أكبر من حد الأمان ($limit). " +
+            "البيانات كبيرة — بيتم الحساب بالدفعات على مراحل، ده بياخد شوية دقايق مرة واحدة.",
+    )
+
+    /** **المسار الآمن**: صغير → حساب كامل · كبير → حساب بالدفعات. كل مسار غير الحفظ بيمر من هنا. */
+    private fun derivedSafe(onProgress: (Int, Int) -> Unit = { _, _ -> }) {
+        val n = countInvoices()
+        if (n > derivedMaxInvoices) {
+            // المستخدم لازم يعرف إن البرنامج شغال مش واقف.
+            onBigDataNotice?.invoke(BIG_DATA_NOTICE)
+            recomputeAllChunked(onProgress)
+        } else {
+            computeDerived()
+        }
+    }
+
     private fun computeDerived() {
+        val n = countInvoices()
+        if (n > derivedMaxInvoices) throw DerivedTooLarge(n, derivedMaxInvoices)
         sql.exec("UPDATE invoices SET party_key = party_id")
         sql.exec("UPDATE payments SET party_key = party_id")
 
@@ -2976,7 +3013,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             listOf(invoiceId),
         ).firstOrNull()
         if (head == null) {
-            computeDerived()
+            derivedSafe()
             return
         }
         val party = (head[0] as? String)?.ifBlank { null }
@@ -2991,7 +3028,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
 
     /** **إعادة الحساب الكاملة** — للاستيراد والعمليات اللي بتغيّر الهيكل، وللزرار اليدوي. */
     fun recomputeAll() {
-        sql.transaction { computeDerived() }
+        sql.transaction { derivedSafe() }
     }
 
     /**

@@ -30,6 +30,27 @@ fun main(args: Array<String>) {
     }
 
     val conn = DriverManager.getConnection("jdbc:sqlite:$path")
+    if (args.contains("--guard")) {
+        // **اختبار الحارس من غير أندرويد**: قاعدة فاضية، الحد -١، ولازم يرمي ويبلّغ المستخدم.
+        val tmp = File.createTempFile("guard", ".db").also { it.delete() }
+        val c2 = DriverManager.getConnection("jdbc:sqlite:${tmp.path}")
+        val s2 = BackupStore(JdbcSql(c2)) { 0L }
+        s2.createSchema()
+        s2.markSchemaReady()
+        s2.derivedMaxInvoices = -1
+        var notice: String? = null
+        s2.onBigDataNotice = { notice = it }
+        var msg: String? = null
+        val threw = try { s2.derivedPassMs(); false } catch (e: BackupStore.DerivedTooLarge) { msg = e.message; true }
+        var fell = false
+        try { s2.recomputeAll(); fell = true } catch (e: Throwable) { msg = (msg ?: "") + " / أعد الحساب وقع: " + e.message }
+        println("GUARD thrown=$threw fallbackOk=$fell notice=$notice")
+        println("GUARD msg=$msg")
+        println(if (threw && fell && notice != null) "GUARD PASS" else "GUARD FAIL")
+        c2.close()
+        tmp.delete()
+        return
+    }
     if (args.contains("--init")) {
         val st0 = BackupStore(JdbcSql(conn)) { File(path).length() }
         st0.createSchema()
@@ -44,6 +65,15 @@ fun main(args: Array<String>) {
         st.execute("PRAGMA cache_size=-64000")
     }
     val store = BackupStore(JdbcSql(conn)) { File(path).length() }
+    // حد الأمان قابل للتغيير من بره عشان نقيس الحساب الكامل على قاعدة كبيرة برضه.
+    args.firstOrNull { it.startsWith("--derived-limit=") }?.let { store.derivedMaxInvoices = it.substringAfter('=').toInt() }
+    if (args.contains("--migrate")) {
+        val tm = System.nanoTime()
+        store.migrate()
+        println("MIGRATED ${(System.nanoTime() - tm) / 1_000_000} ms  $path")
+        conn.close()
+        return
+    }
     val rt = Runtime.getRuntime()
     var peak = 0L
     fun used(): Long = (rt.totalMemory() - rt.freeMemory()).also { peak = maxOf(peak, it) }
@@ -118,14 +148,30 @@ fun main(args: Array<String>) {
             store.saveInvoice(draft())
             lines.appendLine("| حفظ فاتورة (مرة واحدة) | ${(System.nanoTime() - t) / 1_000_000} | — | — | — | | | |")
             used()
+            val pAfterSave = peak
             val t2 = System.nanoTime()
-            store.derivedPassMs()
-            lines.appendLine("| إعادة حساب القاعدة (مرة واحدة) | ${(System.nanoTime() - t2) / 1_000_000} | — | — | — | | | |")
+            try {
+                store.derivedPassMs()
+                lines.appendLine("| إعادة حساب القاعدة (مرة واحدة) | ${(System.nanoTime() - t2) / 1_000_000} | — | — | — | | | |")
+            } catch (e: BackupStore.DerivedTooLarge) {
+                lines.appendLine("| إعادة حساب القاعدة (مرة واحدة) | **اتوقفت بالحارس** | — | — | — | | | ${e.message} |")
+            }
             used()
+            val pAfterFull = peak
+            val t3 = System.nanoTime()
+            store.derivedChunkedMs()
+            lines.appendLine("| إعادة حساب القاعدة بالدفعات (مرة واحدة) | ${(System.nanoTime() - t3) / 1_000_000} | — | — | — | | | |")
+            used()
+            lines.appendLine()
+            lines.appendLine("**رام:** بعد الحفظ ${mb(pAfterSave)} · بعد الحساب الكامل ${mb(pAfterFull)} · بعد الدفعات ${mb(peak)} ميجا")
         } else {
             row("حفظ فاتورة", three("save") { store.saveInvoice(draft()).length }.map { it.first })
             used()
-            row("منها: إعادة حساب القاعدة كلها", three("derived") { store.derivedPassMs() }.map { it.first })
+            try {
+                row("منها: إعادة حساب القاعدة كلها", three("derived") { store.derivedPassMs() }.map { it.first })
+            } catch (e: BackupStore.DerivedTooLarge) {
+                lines.appendLine("| إعادة حساب القاعدة كلها | **اتوقفت بالحارس** | — | — | — | | | ${e.message} |")
+            }
             used()
         }
     }
