@@ -34,9 +34,18 @@ class VoucherActivity : ChildActivity() {
     private lateinit var amount: EditText
     private lateinit var method: EditText
     private lateinit var invoiceView: TextView
+    private lateinit var balanceView: TextView
+    private lateinit var dateView: TextView
+    /** **تاريخ السند** — محفوظ مع السند: التعديل ما بينقلوش للنهاردة. */
+    private var createdAt: String = java.time.Instant.now().toString()
+    /** أثر السند الأصلي على رصيد طرفه — بيتشال من «قبل» وانت بتعدّل. */
+    private var originalEffect: Double = 0.0
+    private var originalPartyId: String? = null
     private lateinit var typeRow: LinearLayout
     private lateinit var dirRow: LinearLayout
     private var saving = false
+    /** **السند للعرض بس؟** — سند موجود والدور ما لوش صلاحية تعديل السندات. */
+    private var editable = true
     private val newId = java.util.UUID.randomUUID().toString()
 
     private val methods = listOf("نقدي", "إنستاباي", "محفظة", "تحويل", "شيك")
@@ -45,6 +54,9 @@ class VoucherActivity : ChildActivity() {
         super.onCreate(savedInstanceState)
         db = AndroidDb.get(this)
         voucherId = intent.getStringExtra("id")
+        // **سند موجود + مفيش صلاحية «تعديل وحذف السندات» ⇒ الشاشة للعرض بس** (١ يناير ٢٠٢٧):
+        // قبل كده السند كان بيتعدّل ويتمسح من أي دور، ورصيد الطرف بيتغيّر من غير أي مفتاح.
+        editable = voucherId == null || StoreInfo.canEditVoucher(this)
         try {
             buildUi()
             voucherId?.let { load(it) }
@@ -65,7 +77,7 @@ class VoucherActivity : ChildActivity() {
             setPadding(dp(16), dp(16), dp(16), dp(16))
         }
         root.addView(TextView(this).apply {
-            text = if (voucherId == null) "سند جديد" else "تعديل سند"
+            text = if (voucherId == null) "سند جديد" else if (editable) "تعديل سند" else "سند"
             textSize = 20f
             setTextColor(Tokens.textPrimary)
             setPadding(0, 0, 0, dp(8))
@@ -77,7 +89,7 @@ class VoucherActivity : ChildActivity() {
             typeRow.addView(Tokens.action(this, "").apply {
                 text = label
                 textSize = 13f
-                setOnClickListener { partyType = key; paint() }
+                setOnClickListener { if (editable) setPartyType(key) }
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
         root.addView(typeRow)
@@ -88,7 +100,7 @@ class VoucherActivity : ChildActivity() {
             dirRow.addView(Tokens.action(this, "").apply {
                 text = label
                 textSize = 13f
-                setOnClickListener { direction = key; paint() }
+                setOnClickListener { if (editable) { direction = key; paint() } }
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
         root.addView(dirRow)
@@ -98,7 +110,7 @@ class VoucherActivity : ChildActivity() {
         partyRow.addView(partyName, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         partyRow.addView(Tokens.action(this, "").apply {
             text = "اختر"
-            setOnClickListener { pickParty() }
+            setOnClickListener { if (editable) pickParty() }
         })
         root.addView(partyRow)
 
@@ -108,6 +120,11 @@ class VoucherActivity : ChildActivity() {
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
         }
         root.addView(amount)
+        amount.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(s: android.text.Editable?) = refreshBalance()
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
 
         root.addView(TextView(this).apply { text = "الطريقة"; textSize = 13f; setPadding(0, dp(8), 0, 0) })
         method = Tokens.field(this).apply { textSize = 14f; setText("نقدي") }
@@ -117,25 +134,54 @@ class VoucherActivity : ChildActivity() {
             methodRow.addView(Tokens.action(this, "").apply {
                 text = m
                 textSize = 10f
-                setOnClickListener { method.setText(m) }
+                setOnClickListener { if (editable) method.setText(m) }
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
         root.addView(methodRow)
+        // **حقول السند مقفولة في وضع العرض**: ما يتكتبش فيها حاجة ما ينفعش تتحفظ.
+        if (!editable) {
+            partyName.isEnabled = false
+            amount.isEnabled = false
+            method.isEnabled = false
+        }
 
         val invRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         invoiceView = TextView(this).apply { text = "مربوط بفاتورة: —"; textSize = 14f }
         invRow.addView(invoiceView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         invRow.addView(Tokens.action(this, "").apply {
             text = "اختر"
-            setOnClickListener { pickInvoice() }
+            setOnClickListener { if (editable) pickInvoice() }
         })
         root.addView(invRow)
+
+        // **تاريخ السند** (قرار مينا ٢٤ ديسمبر): بيتشاف وبيتغيّر من الشاشة — التعديل ما بينقلوش
+        // للنهاردة، وإلا مكان السند في الكشف وتقرير الشهر بيتغيّروا لوحدهما.
+        val dateRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        dateView = TextView(this).apply { textSize = 14f; setTextColor(Tokens.textPrimary) }
+        dateRow.addView(dateView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        dateRow.addView(Tokens.action(this, "").apply {
+            text = "التاريخ"
+            setOnClickListener { if (editable) pickDate() }
+        })
+        root.addView(dateRow)
+
+        // **الحساب قبل وبعد العملية وانت بتكتب** (قرار مينا ١٠ ديسمبر ١٧:٣٣): «السند مش بيبان
+        // ليه فيه حساب قبل وبعد العملية أثناء كتابة العملية». الرصيد من `partyById`، والأثر من
+        // `voucherEffect` — نفس اللي سلسلة الحساب بتحسبه، مش حساب تاني هنا.
+        balanceView = TextView(this).apply {
+            textSize = 14f
+            setTextColor(Tokens.textSecondary)
+            setPadding(0, dp(8), 0, 0)
+        }
+        root.addView(balanceView)
 
         // **طباعة السند**: نفس قالب الفاتورة (لوجو · اسم المحل · العنوان والتليفون · التوقيع).
         if (voucherId != null) {
             root.addView(Tokens.action(this, "طباعة السند").apply { setOnClickListener { printVoucher() } })
         }
-        root.addView(Tokens.action(this, "احفظ", primary = true).apply { setOnClickListener { save() } })
+        if (editable) {
+            root.addView(Tokens.action(this, "احفظ", primary = true).apply { setOnClickListener { save() } })
+        }
         if (voucherId != null) {
             root.addView(Tokens.action(this, "ورقة A4").apply {
                 setOnClickListener {
@@ -163,14 +209,30 @@ class VoucherActivity : ChildActivity() {
                     )
                 }
             })
-            root.addView(Tokens.action(this, "").apply {
-                text = "احذف السند"
-                setOnClickListener { confirmDelete() }
+            // **حذف السند مفتاح لوحده** (قرار مينا ١ يناير ٢٠٢٧) — التعديل مفتوح لصاحب الشغل،
+            // والحذف بيمسح فلوس من حساب الطرف.
+            if (StoreInfo.canDeleteVoucher(this)) {
+                root.addView(Tokens.action(this, "").apply {
+                    text = "احذف السند"
+                    setOnClickListener { confirmDelete() }
+                })
+            }
+        }
+        // **سبب القفل مكتوب على الشاشة**: المستخدم يعرف ليه مفيش حفظ ولا حذف بدل ما يخمّن.
+        if (voucherId != null && !editable) {
+            root.addView(TextView(this).apply {
+                text = StoreInfo.refusalFor(this@VoucherActivity, DocAction.VOUCHER_EDIT) ?: "السند ده للعرض بس."
+                textSize = 13f
+                setTextColor(Tokens.textMuted)
+                setPadding(0, dp(10), 0, 0)
             })
         }
         voucherId?.let { vid -> ActivityLogView.build(this, vid)?.let { root.addView(it) } }
         setContentView(ScrollView(this).apply { addView(root) })
         paint()
+        // الحالة الأولى قبل أي تحميل: التاريخ النهاردة، والحساب بيقول «اختار الطرف».
+        updateDateLabel()
+        refreshBalance()
     }
 
     private fun paint() {
@@ -193,8 +255,14 @@ class VoucherActivity : ChildActivity() {
                     text = "${p.name} — ${Tokens.money(p.balance)}"
                     textSize = 13f
                     setOnClickListener {
+                        // **طرف تاني = فاتورة تانية**: ما ينفعش سند طرف يتربط بفاتورة غيره.
+                        if (p.id != partyId) {
+                            invoiceId = null
+                            invoiceView.text = "مربوط بفاتورة: —"
+                        }
                         partyId = p.id
                         partyName.setText(p.name)
+                        refreshBalance()
                         (scroll.parent as? android.app.Dialog)?.dismiss()
                     }
                 })
@@ -212,18 +280,26 @@ class VoucherActivity : ChildActivity() {
     }
 
     private fun pickInvoice() {
+        // **فواتير الطرف بس**: القايمة كانت بتعرض كل فواتير البرنامج، فسند عميل كان بيتربط
+        // بفاتورة شراء مورد — وباقي الفاتورة بيتخصم منه السند وحساب الطرف لأ.
+        val pid = partyId
+        if (pid.isNullOrBlank()) {
+            Tokens.dialog(this)
+                .setMessage("اختار الطرف الأول — السند بيتربط بفواتير الطرف ده بس.")
+                .setPositiveButton("تمام", null).show()
+            return
+        }
         val input = Tokens.field(this).apply { hint = "رقم الفاتورة" }
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { addView(list) }
         fun fill(q: String?) {
             list.removeAllViews()
-            for (inv in db.pageInvoices(0, 15, q)) {
+            for (inv in db.pageInvoicesFiltered(0, 15, BackupStore.InvoiceFilter(query = q, partyId = pid))) {
                 list.addView(Tokens.action(this, "").apply {
                     text = "${Tokens.ltr(inv.number)} · ${inv.partyName} · ${Tokens.money(inv.total)}"
                     textSize = 13f
                     setOnClickListener {
                         invoiceId = inv.id
-                        partyId = partyId ?: null
                         invoiceView.text = "مربوط بفاتورة: ${Tokens.ltr(inv.number)}"
                         (scroll.parent as? android.app.Dialog)?.dismiss()
                     }
@@ -255,6 +331,8 @@ class VoucherActivity : ChildActivity() {
                 invoiceView.text = "مربوط بفاتورة: " + Tokens.ltr(db.invoiceNumber(inv) ?: inv)
             }
             paint()
+            updateDateLabel()
+            refreshBalance()
         } catch (ignored: Throwable) {
             // تعبئة اختيارية: أي حاجة ناقصة والمستخدم بيكمّل بإيده.
         }
@@ -269,9 +347,15 @@ class VoucherActivity : ChildActivity() {
         amount.setText(Tokens.editNumber(v.amount))
         method.setText(v.method ?: "نقدي")
         invoiceId = v.invoiceId
+        // **التاريخ زي ما هو**: تعديل المبلغ ما بينقلش السند لليوم.
+        createdAt = v.createdAt
+        originalPartyId = v.partyId
+        originalEffect = voucherEffect(v.partyType, v.direction, v.amount)
+        updateDateLabel()
         val linked = v.invoiceId
         if (linked != null) invoiceView.text = "مربوط بفاتورة: " + Tokens.ltr(db.invoiceNumber(linked) ?: linked)
         paint()
+        refreshBalance()
     }
 
     private fun draft() = BackupStore.VoucherDraft(
@@ -280,12 +364,19 @@ class VoucherActivity : ChildActivity() {
         amount = Tokens.parseNumber(amount.text) ?: 0.0,
         method = method.text.toString().trim().ifEmpty { "نقدي" },
         direction = direction,
-        createdAt = java.time.Instant.now().toString(),
+        createdAt = createdAt,
         invoiceId = invoiceId,
     )
 
     private fun save() {
         if (saving) return
+        // **حفظ سند موجود = تعديل** — الصلاحية بتتفحص عند الحفظ كمان، مش عند رسم الزرار بس.
+        if (voucherId != null && !StoreInfo.canEditVoucher(this)) {
+            Tokens.dialog(this)
+                .setMessage(StoreInfo.refusalFor(this, DocAction.VOUCHER_EDIT))
+                .setPositiveButton("تمام", null).show()
+            return
+        }
         val d = draft()
         if (d.partyId.isEmpty()) {
             Tokens.dialog(this).setMessage("اختار الطرف الأول").setPositiveButton("تمام", null).show()
@@ -309,7 +400,12 @@ class VoucherActivity : ChildActivity() {
                 val progress = android.app.ProgressDialog.show(this, "", "بيحفظ…", true, false)
                 Thread {
                     val error = try {
-                        if (id == null) db.saveVoucher(d, newId) else db.updateVoucher(id, d)
+                        if (id == null) {
+                            db.saveVoucher(d, newId)
+                        } else if (!db.updateVoucher(id, d)) {
+                            // **مش بيسكت**: لو السند اتشال من شاشة تانية، الشاشة ما تقفلش كأنها حفظت.
+                            throw IllegalStateException("السند مش موجود — يمكن اتشال من شاشة تانية.")
+                        }
                         null
                     } catch (e: Throwable) {
                         e
@@ -325,6 +421,68 @@ class VoucherActivity : ChildActivity() {
                 }.start()
             }
             .show()
+    }
+
+    /** **تغيير نوع الطرف**: بيمسح الطرف والفاتورة المختارين — سند مورد بمعرّف عميل بيكسر الحساب. */
+    private fun setPartyType(next: String) {
+        if (next == partyType) return
+        partyType = next
+        partyId = null
+        partyName.setText("")
+        invoiceId = null
+        invoiceView.text = "مربوط بفاتورة: —"
+        paint()
+        refreshBalance()
+    }
+
+    /** **سطر «قبل» و«بعد»** — بيتحدّث مع كل رقم بيتكتب، قبل الحفظ. */
+    private fun refreshBalance() {
+        if (!::balanceView.isInitialized) return
+        val id = partyId
+        if (id.isNullOrBlank()) {
+            balanceView.text = "الحساب: اختار الطرف عشان يبان قبل وبعد."
+            return
+        }
+        val row = try {
+            db.partyById(id)
+        } catch (e: Throwable) {
+            null
+        }
+        if (row == null) {
+            balanceView.text = "الحساب: مش قادر أقرا رصيد الطرف."
+            return
+        }
+        val amountNow = Tokens.parseNumber(amount.text) ?: 0.0
+        // لو بنعدّل سند موجود على نفس طرفه، رصيده المخزّن فيه أثر السند ده — بيتشال الأول.
+        val before = if (voucherId != null && originalPartyId == id) row.balance - originalEffect else row.balance
+        val after = before + voucherEffect(partyType, direction, amountNow)
+        balanceView.text = "قبل السند: ${Tokens.money(before)}\nبعد السند: ${Tokens.money(after)}"
+    }
+
+    private fun updateDateLabel() {
+        if (!::dateView.isInitialized) return
+        dateView.text = "التاريخ: " + dateText(createdAt)
+    }
+
+    /** **اختيار التاريخ** — يوم من التقويم، والوقت اللي على السند بيفضل زي ما هو. */
+    private fun pickDate() {
+        val zone = BackupStore.CAIRO
+        val now = try {
+            java.time.Instant.parse(createdAt).atZone(zone)
+        } catch (e: Throwable) {
+            java.time.Instant.now().atZone(zone)
+        }
+        android.app.DatePickerDialog(
+            this,
+            { _, y, m, d ->
+                val local = java.time.LocalDate.of(y, m + 1, d).atTime(now.toLocalTime())
+                createdAt = local.atZone(zone).toInstant().toString()
+                updateDateLabel()
+            },
+            now.year,
+            now.monthValue - 1,
+            now.dayOfMonth,
+        ).show()
     }
 
     /** **السند على الطابعة مباشرة**: نفس أرقام الشاشة، ومن غير شاشة طباعة أندرويد. */
@@ -348,6 +506,13 @@ class VoucherActivity : ChildActivity() {
 
     private fun confirmDelete() {
         val id = voucherId ?: return
+        // **الحذف بيسأل قبل ما يمسح** — السند بيحرّك رصيد الطرف، والحذف مش بيتصلح لوحده.
+        if (!StoreInfo.canDeleteVoucher(this)) {
+            Tokens.dialog(this)
+                .setMessage(StoreInfo.refusalFor(this, DocAction.VOUCHER_DELETE))
+                .setPositiveButton("تمام", null).show()
+            return
+        }
         Tokens.dialog(this)
             .setMessage("هيتشال السند ويتعدّل رصيد الطرف. متأكد؟")
             .setNegativeButton("رجوع", null)

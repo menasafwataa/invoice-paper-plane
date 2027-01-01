@@ -59,9 +59,73 @@ object StoreInfo {
         // **الصفوف من القاعدة مش فاضية**: قبل كده كان الحكم على افتراضي الدور بس، فأي تخصيص
         // بيعمله المالك بالاسم ما كانش بيتنفّذ أصلًا. لو القاعدة لسه ما فتحتش، بنرجع للافتراضي
         // (ونفس اللي كان بيحصل قبل كده) بدل ما نفتحها على الـmain thread.
-        val rows = try { AndroidDb.peek()?.permissionRows() } catch (e: Throwable) { null } ?: PermissionRows()
-        return allowedFor(rows, Person("local", "local", roleOf(ctx)), key)
+        val store = try { AndroidDb.peek() } catch (e: Throwable) { null }
+        val rows = try { store?.permissionRows() } catch (e: Throwable) { null } ?: PermissionRows()
+        // **الهوية الحقيقية**: التخصيص بالاسم بيتحسب على معرّف العضو اللي ماسك الجهاز — قبل كده
+        // كان `"local"`، و`user:<id>:<key>` عمره ما طابق حد، فكل تخصيص بالاسم كان بلا أثر.
+        val me = deviceMemberId(ctx)
+        if (me != null) syncStoreUser(store, me)
+        return allowedFor(rows, Person(me ?: "local", "local", roleOf(ctx)), key)
     }
+
+    /**
+     * **معرّف العضو اللي ماسك الجهاز** — بيتحفظ على الجهاز، وهو اللي بيخلي:
+     * التخصيص بالاسم يشتغل (`Person.userId`)، وفلتر المستندات يعرف شغل مين، و`created_by`
+     * يتختم على كل مستند جديد.
+     */
+    fun deviceMemberId(ctx: Context): String? =
+        prefs(ctx).getString("member_id", "")?.trim()?.takeIf { it.isNotBlank() }
+
+    fun setDeviceMemberId(ctx: Context, memberId: String) {
+        val clean = memberId.trim()
+        prefs(ctx).edit().putString("member_id", clean).apply()
+        syncStoreUser(try { AndroidDb.peek() } catch (e: Throwable) { null }, clean)
+    }
+
+    fun clearDeviceMemberId(ctx: Context) {
+        prefs(ctx).edit().remove("member_id").apply()
+        syncStoreUser(try { AndroidDb.peek() } catch (e: Throwable) { null }, null)
+    }
+
+    /** **`currentUserId` بيتحط من هنا** — قبل كده ما كانش بيتحط في أي مكان، فـ`created_by` فاضي. */
+    private fun syncStoreUser(store: BackupStore?, memberId: String?) {
+        if (store == null) return
+        try {
+            store.currentUserId = memberId
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    /** **تعديل ونسخ الفاتورة** — الحذف مفتاح تاني (تحت). */
+    fun canEditInvoice(ctx: Context): Boolean = can(ctx, DocAction.INVOICE_EDIT.key)
+
+    /** **حذف الفاتورة** — لوحده: بيمسح معاه فلوس ومخزون. */
+    fun canDeleteInvoice(ctx: Context): Boolean = can(ctx, DocAction.INVOICE_DELETE.key)
+
+    /** **تعديل السند** — مفتاح لوحده، عشان السند بيحرّك رصيد الطرف بالظبط زي الفاتورة. */
+    fun canEditVoucher(ctx: Context): Boolean = can(ctx, DocAction.VOUCHER_EDIT.key)
+
+    /** **حذف السند** — لوحده، زي حذف الفاتورة. */
+    fun canDeleteVoucher(ctx: Context): Boolean = can(ctx, DocAction.VOUCHER_DELETE.key)
+
+    /** **الرصيد الافتتاحي** — مالك ومدير بس، ومن غير فاتورة ولا سند. */
+    fun canEditOpeningBalance(ctx: Context): Boolean = can(ctx, DocAction.PARTY_OPENING.key)
+
+    /** سبب الرفض بنفس الجملة على كل شاشة، أو `null` لو مسموح. */
+    fun refusalFor(ctx: Context, action: DocAction): String? =
+        docRefusal(PermissionRows(), Person("local", "local", roleOf(ctx)), action)
+
+    /** سبب رفض شاشة كاملة بمفتاحها (إعدادات · نسخة احتياطية · فريق). */
+    fun refusalForPermission(ctx: Context, key: String): String? =
+        permissionRefusal(PermissionRows(), Person("local", "local", roleOf(ctx)), key)
+
+    /**
+     * **المستند ده بيتعرض للمستخدم الحالي؟** — النطاق والهوية من مكان واحد.
+     * المندوب بيشوف مستنداته هو بس، والمالك والمدير بيشوفوا الكل (والفلتر مقفول في وضع
+     * المستخدم الواحد). القاعدة كلها في `docVisibleToRep`.
+     */
+    fun canSee(ctx: Context, ownerId: String?): Boolean =
+        docVisibleToRep(ownerId, repScope(ctx), deviceMemberId(ctx))
 
     /**
      * **وضع الشركة ذات المستخدم الواحد** — نفس `isLocalOnly()` في الويب: مفيش فريق، فمفيش
@@ -75,7 +139,7 @@ object StoreInfo {
 
     /** نطاق المستندات للدور الحالي — بيقفل الفلتر في وضع المستخدم الواحد زي الويب بالحرف. */
     fun repScope(ctx: Context): RepScope =
-        currentRepScope(roleOf(ctx), "local", isLocalOnly(ctx))
+        currentRepScope(roleOf(ctx), deviceMemberId(ctx), isLocalOnly(ctx))
 
     /**
      * **الدور من التخزين المشفّر** (مفتاح من Android Keystore). الجهاز اللي عليه دور قديم

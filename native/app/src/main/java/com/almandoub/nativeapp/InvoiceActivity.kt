@@ -78,10 +78,34 @@ class InvoiceActivity : ChildActivity() {
 
 
     private fun fillInvoice(col: LinearLayout, detail: BackupStore.InvoiceDetail) {
+        // **الفاتورة مش بتاعة المستخدم الحالي** (١ يناير ٢٠٢٧): المندوب بيشوف مستنداته هو بس.
+        // قبل كده أي حد عنده المعرّف كان بيفتح أي فاتورة ويشوف أرقامها وزراراتها — يعني شغل زميله.
+        if (!StoreInfo.canSee(this, detail.repId)) {
+            col.addView(title("فاتورة " + (if (detail.number.isBlank()) detail.id.take(8) else Tokens.ltr(detail.number))))
+            col.addView(warn("الفاتورة دي مش على حسابك — المندوب بيشوف فواتيره هو بس."))
+            return
+        }
         col.addView(title("فاتورة " + (if (detail.number.isBlank()) "بدون رقم · " + detail.id.take(8) else Tokens.ltr(detail.number))))
-        if (detail.kept && StoreInfo.canDelete(this)) {
+        // **بوابة واحدة للتلاتة** (١ يناير ٢٠٢٧): التعديل والحذف والنسخ على مفتاح
+        // `invoice_edit_delete`، ومقفول على المندوب والمشرف افتراضيًا (تسلسل ٢٦ ديسمبر) —
+        // صاحب الحساب يفتحه من شاشة الصلاحيات. قبل كده الحذف بس هو اللي كان بيتفحص.
+        val mayEdit = StoreInfo.canEditInvoice(this)
+        // **الحذف مفتاح تاني** (قرار مينا ١ يناير ٢٠٢٧): المندوب يصلّح غلطه في شغله، وما يمسحش.
+        val mayDelete = StoreInfo.canDeleteInvoice(this)
+        if (detail.kept) {
+            if (!mayEdit) StoreInfo.refusalFor(this, DocAction.INVOICE_EDIT)?.let { col.addView(small(it)) }
+            if (!mayDelete) StoreInfo.refusalFor(this, DocAction.INVOICE_DELETE)?.let { col.addView(small(it)) }
+        }
+        if (detail.kept && mayDelete) {
             col.addView(Tokens.action(this, "احذف الفاتورة").apply {
                 setOnClickListener {
+                    // فحص تاني عند الدوس: الزرار ممكن يكون ظاهر من قبل ما الدور يتغيّر.
+                    if (!StoreInfo.canDeleteInvoice(this@InvoiceActivity)) {
+                        Tokens.dialog(this@InvoiceActivity)
+                            .setMessage(StoreInfo.refusalFor(this@InvoiceActivity, DocAction.INVOICE_DELETE))
+                            .setPositiveButton("تمام", null).show()
+                        return@setOnClickListener
+                    }
                     Tokens.dialog(this@InvoiceActivity)
                         .setMessage("هتتشال الفاتورة ويتعدّل رصيد الطرف والمخزون. متأكد؟")
                         .setNegativeButton("رجوع", null)
@@ -94,10 +118,16 @@ class InvoiceActivity : ChildActivity() {
                 }
             })
         }
-        if (detail.kept) {
+        if (detail.kept && mayEdit) {
             col.addView(
                 Tokens.action(this, "تعديل الفاتورة", primary = true).apply {
                     setOnClickListener {
+                        if (!StoreInfo.canEditInvoice(this@InvoiceActivity)) {
+                            Tokens.dialog(this@InvoiceActivity)
+                                .setMessage(StoreInfo.refusalFor(this@InvoiceActivity, DocAction.INVOICE_EDIT))
+                                .setPositiveButton("تمام", null).show()
+                            return@setOnClickListener
+                        }
                         startActivity(
                             android.content.Intent(this@InvoiceActivity, NewInvoiceActivity::class.java)
                                 .putExtra("id", detail.id)
@@ -236,12 +266,13 @@ class InvoiceActivity : ChildActivity() {
         // **إجمالي الكمية**: مجموع كميات البنود، مش مستنتج من الفلوس.
         val tq = Paper.totalQty(detail)
         if (tq > 0) col.addView(row("إجمالي الكمية", Paper.qtyText(tq)))
-        // المقارنة مع **إجمالي الفاتورة قبل الضريبة** نفسه (مش مع المجموع قبل الخصم)، لأن الخصم
-        // والإضافات بيخلوا الإجمالي رقم تالت. والضريبة سطر لوحدها فوق الإجمالي، فما تدخلش المقارنة.
+        // المقارنة مع **إجمالي الفاتورة** نفسه (مش مع المجموع قبل الخصم)، لأن الخصم والإضافات
+        // بيخلوا الإجمالي رقم تالت. `goodsTotal` لسه بيشيل ضريبة الفواتير القديمة لو كانت موجودة،
+        // فمابنطلعش فرق وهمي على فاتورة قديمة — والكلام على الشاشة مافيهوش سيرة ضريبة (اتشالت).
         if (detail.lines.isNotEmpty() && Math.abs(detail.linesTotal - detail.goodsTotal) > 0.01) {
             col.addView(
                 warn(
-                    "مجموع البنود ${money(detail.linesTotal)} · إجمالي الفاتورة قبل الضريبة ${money(detail.goodsTotal)}" +
+                    "مجموع البنود ${money(detail.linesTotal)} · إجمالي الفاتورة ${money(detail.goodsTotal)}" +
                         " — فرق ${money(detail.goodsTotal - detail.linesTotal)} موجود في الملف، والإجمالي هو المعتمد"
                 )
             )
@@ -268,8 +299,7 @@ class InvoiceActivity : ChildActivity() {
             PdfShare.share(
                 this,
                 // **القالب من `PaperSettings.ctx`**: نفس ورقة «ورقة A4» بالحرف — اللوجو والعنوان
-                // وترتيب السطور اللي المستخدم ظبطهم. الـoverload القديم كان بيبني `Ctx` افتراضي،
-                // فالعميل كان بياخد ورقة بلا لوجو وبلا عنوان وبالترتيب الافتراضي.
+                // وترتيب السطور اللي المستخدم ظبطهم.
                 Paper.printHtml(detail, PaperSettings.ctx(this)),
                 "فاتورة-" + detail.number,
             )
@@ -295,11 +325,18 @@ class InvoiceActivity : ChildActivity() {
         }
         val copy = Tokens.action(this, "نسخ الفاتورة")
         copy.setOnClickListener {
+            if (!StoreInfo.canEditInvoice(this@InvoiceActivity)) {
+                Tokens.dialog(this@InvoiceActivity)
+                    .setMessage(StoreInfo.refusalFor(this@InvoiceActivity, DocAction.INVOICE_COPY))
+                    .setPositiveButton("تمام", null).show()
+                return@setOnClickListener
+            }
             startActivity(
                 android.content.Intent(this, NewInvoiceActivity::class.java).putExtra("copy", detail.id)
             )
         }
-        actions2.addView(pay); actions2.addView(copy)
+        actions2.addView(pay)
+        if (mayEdit) actions2.addView(copy)
         col.addView(actions2)
 
         ActivityLogView.build(this, detail.id)?.let { col.addView(it) }

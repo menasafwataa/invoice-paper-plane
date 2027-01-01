@@ -29,6 +29,10 @@ class PartyEditActivity : ChildActivity() {
     private lateinit var opening: EditText
     private lateinit var kindRow: LinearLayout
     private var saving = false
+    /** **الرصيد الافتتاحي مقفول؟** — بيتفتح لصاحب الحساب والمدير بس (مفتاح `party_opening_balance`). */
+    private var openingLocked = false
+    /** الرصيد الافتتاحي المخزّن — هو اللي بيتحفظ لو الخانة مقفولة، عشان الحفظ ما يصفّرش الرصيد. */
+    private var openingBefore = 0.0
     private val newId = java.util.UUID.randomUUID().toString()
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
@@ -81,6 +85,9 @@ class PartyEditActivity : ChildActivity() {
             setOnClickListener { requestContactPermission() }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(phoneRow)
+        // **الرصيد الافتتاحي بيحرّك فلوس الطرف من غير فاتورة ولا سند** — أخطر باب في الحساب،
+        // فمقفول على صاحب الحساب والمدير (١ يناير ٢٠٢٧). قبل كده أي دور كان بيعدّله بلا فحص.
+        openingLocked = !StoreInfo.canEditOpeningBalance(this)
         root.addView(TextView(this).apply {
             text = "الرصيد الافتتاحي (سيبه ٠ لو مفيش)"
             textSize = 13f
@@ -91,8 +98,18 @@ class PartyEditActivity : ChildActivity() {
             textSize = 14f
             setText("0")
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
+            isEnabled = !openingLocked
         }
         root.addView(opening)
+        if (openingLocked) {
+            root.addView(TextView(this).apply {
+                text = StoreInfo.refusalFor(this@PartyEditActivity, DocAction.PARTY_OPENING)
+                    ?: "الرصيد الافتتاحي لصاحب الحساب والمدير بس."
+                textSize = 13f
+                setTextColor(Tokens.textMuted)
+                setPadding(0, dp(6), 0, 0)
+            })
+        }
 
         root.addView(Tokens.action(this, "احفظ", primary = true).apply { setOnClickListener { save() } })
         if (partyId != null && StoreInfo.canDelete(this)) {
@@ -119,6 +136,7 @@ class PartyEditActivity : ChildActivity() {
         kind = row.kind
         name.setText(row.name)
         phone.setText(PhoneNumbers.normalize(row.phone))
+        openingBefore = row.opening
         opening.setText(Tokens.editNumber(row.opening))
         paint()
     }
@@ -127,11 +145,25 @@ class PartyEditActivity : ChildActivity() {
         kind = kind,
         name = name.text.toString().trim(),
         phone = PhoneNumbers.normalize(phone.text.toString()).ifEmpty { null },
-        openingBalance = Tokens.parseNumber(opening.text) ?: 0.0,
+        // **المقفول بيتحفظ بقيمته المخزّنة** — مش صفر: الخانة المعطّلة ما تصفّرش رصيد الطرف.
+        openingBalance = if (openingLocked) openingBefore else (Tokens.parseNumber(opening.text) ?: 0.0),
     )
 
     private fun save() {
         if (saving) return
+        // **فحص تاني عند الحفظ**: الخانة مقفولة في الشاشة، ولو حد فتحها، الرصيد ما بيتغيّرش من غير مفتاحه.
+        if (openingLocked) {
+            val asked = Tokens.parseNumber(opening.text) ?: 0.0
+            if (Math.abs(asked - openingBefore) > 0.004) {
+                Tokens.dialog(this)
+                    .setMessage(
+                        StoreInfo.refusalFor(this, DocAction.PARTY_OPENING)
+                            ?: "الرصيد الافتتاحي لصاحب الحساب والمدير بس."
+                    )
+                    .setPositiveButton("تمام", null).show()
+                return
+            }
+        }
         val d = draft()
         if (d.name.isEmpty()) {
             Tokens.dialog(this).setMessage("اكتب اسم الطرف").setPositiveButton("تمام", null).show()
@@ -166,6 +198,18 @@ class PartyEditActivity : ChildActivity() {
         Thread {
             val error = try {
                 if (id == null) db.saveParty(d, newId) else db.updateParty(id, d)
+                // **السجل بالفرق**: الرصيد الافتتاحي بيتغيّر من غير فاتورة ولا سند، فلازم يبان
+                // مين غيّره ومن كام لكام — `updateParty` نفسه ما بيسجّلش أي سطر.
+                val before = if (id == null) 0.0 else openingBefore
+                if (Math.abs(d.openingBalance - before) > 0.004) {
+                    PartyOpeningLog.record(
+                        db,
+                        id ?: newId,
+                        before = if (id == null) null else before,
+                        after = d.openingBalance,
+                        action = if (id == null) "إنشاء" else "تعديل",
+                    )
+                }
                 null
             } catch (e: Throwable) {
                 e
@@ -279,4 +323,34 @@ class PartyEditActivity : ChildActivity() {
         private const val REQUEST_READ_CONTACTS = 8101
         private const val PICK_CONTACT = 8102
     }
+}
+
+/**
+ * **سطر السجل لما الرصيد الافتتاحي يتغيّر** (١ يناير ٢٠٢٧).
+ *
+ * الرصيد الافتتاحي بيحرّك فلوس الطرف من غير فاتورة ولا سند — يعني تعديله مش بيبان في أي مستند،
+ * فلازم يبان في سجل النشاط: مين، إمتى، من كام لكام.
+ *
+ * نفس شكل الصف اللي `BackupStore.logAdd` بيكتبه (الـinsert هناك `private`)، فالمكتوب هنا نسخة
+ * مطابقة بالحرف. لما يبقى فيه دالة عامة في `BackupStore`، الجسم ده بيتشال وبتنادي هي.
+ */
+object PartyOpeningLog {
+    const val FIELD = "الرصيد الافتتاحي"
+    const val DOC_TYPE = "party"
+
+    fun record(db: BackupStore, partyId: String, before: Double?, after: Double, action: String) {
+        db.sql.exec(
+            "INSERT INTO activity_log(id, doc_id, doc_type, action, field, old_value, new_value, at_iso, at_ms, who) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            listOf(
+                java.util.UUID.randomUUID().toString(), partyId, DOC_TYPE, action, FIELD,
+                before?.let { plain(it) }, plain(after),
+                java.time.Instant.now().toString(), System.currentTimeMillis(), "محلي",
+            ),
+        )
+    }
+
+    /** رقم مقروء في السجل: «1500» و«1500.50» — مش «1500.0». */
+    private fun plain(v: Double): String =
+        if (v == Math.floor(v) && !v.isInfinite()) v.toLong().toString()
+        else String.format(java.util.Locale.US, "%.2f", v)
 }

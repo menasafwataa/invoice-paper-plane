@@ -32,6 +32,15 @@ class VouchersActivity : ChildActivity() {
     private var filterRestored = false
     private val pageSize = 50
     private var loading = false
+    /**
+     * **جيل التحميل**: كل بحث/فلتر جديد بيزوّد الرقم، وكل نتيجة بترجع من ثريد قديم بتتشال.
+     * قبل كده: تكتب بحث والقايمة لسه بتحمّل ⇒ `load()` كانت بترجع على طول (loading = true)
+     * والبحث الجديد ما بيتنفّذش خالص، والقايمة تفضل قديمة لحد ما تعمل سكرول.
+     */
+    private var generation = 0
+    /** خلصت السندات كلها — مفيش صفحة تانية تتطلب. */
+    private var exhausted = false
+    private lateinit var empty: TextView
 
     override fun onResume() {
         super.onResume()
@@ -94,6 +103,16 @@ class VouchersActivity : ChildActivity() {
         }
         root.addView(add)
 
+        // **حالة فاضية**: سطر بيقول «مفيش سندات» أو «مفيش نتايج للبحث ده» بدل قايمة بيضا ساكتة.
+        empty = TextView(this).apply {
+            textSize = Tokens.body
+            setTextColor(Tokens.textMuted)
+            gravity = android.view.Gravity.CENTER
+            setPadding(24, 24, 24, 24)
+            visibility = View.GONE
+        }
+        root.addView(empty, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
         list = ListView(this).apply { setBackgroundColor(Tokens.bg); divider = null; dividerHeight = 0 }
         list.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_2, android.R.id.text1, lines) {
@@ -143,8 +162,10 @@ class VouchersActivity : ChildActivity() {
                 if (!loading && first + visible >= count - 5) load()
             }
         })
+        list.emptyView = empty
         root.addView(list)
         setContentView(root)
+        updateEmpty()
         load()
     }
 
@@ -208,14 +229,31 @@ class VouchersActivity : ChildActivity() {
     }
 
     private fun reset() {
+        generation++
         lines.clear(); ids.clear(); adapter.notifyDataSetChanged()
+        exhausted = false
+        loading = false
+        updateEmpty()
         load()
     }
 
+    /** نص الحالة الفاضية: مفيش سندات خالص، ولا مفيش نتايج للبحث/الفلتر اللي عليه. */
+    private fun updateEmpty() {
+        if (::empty.isInitialized.not()) return
+        empty.text = when {
+            ids.isNotEmpty() -> ""
+            query != null -> "مفيش نتايج للبحث «$query» — جرّب رقم سند أو اسم تاني."
+            voucherFilter.direction != null || voucherFilter.sort != "date_desc" ->
+                "مفيش سندات بالفلتر ده — جرّب «مسح الفلتر»."
+            else -> "مفيش سندات لسه — أول سند من «+ سند جديد»."
+        }
+    }
+
     private fun load() {
-        if (loading) return
+        if (loading || exhausted) return
         loading = true
         val offset = ids.size
+        val gen = generation
         Thread {
             if (!filterRestored) {
                 filterRestored = true
@@ -223,6 +261,8 @@ class VouchersActivity : ChildActivity() {
             }
             val rows = db.pageVouchersFiltered(offset, pageSize, voucherFilter.copy(query = query))
             runOnUiThread {
+                // **نتيجة من جيل قديم**: البحث اتغيّر وهي في السكة — ما تتحطش في القايمة.
+                if (gen != generation) return@runOnUiThread
                 for (r in rows) {
                     ids.add(r.id)
                     val label = if (r.number.isBlank()) "سند" else "سند ${Tokens.ltr(r.number)}"
@@ -230,8 +270,10 @@ class VouchersActivity : ChildActivity() {
                     val amount = Tokens.money(r.amount)
                     lines.add("$label · $party\u0001$amount\u0001${r.amount}\u0001${r.direction}\u0001${r.day}\u0001${r.delta}")
                 }
+                if (rows.size < pageSize) exhausted = true
                 adapter.notifyDataSetChanged()
                 updateFilterChip()
+                updateEmpty()
                 loading = false
             }
         }.start()
