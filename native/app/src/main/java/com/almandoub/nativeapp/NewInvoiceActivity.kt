@@ -171,16 +171,37 @@ class NewInvoiceActivity : ChildActivity() {
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
-        db = AndroidDb.get(this)
         invoiceId = intent.getStringExtra("id")
-        // **النسبة من إعداد الشركة** — مفيش ١٤ محفورة في الكود، والافتراضي صفر (مطفية).
-        taxRate = db.taxRate()
+        // **الشاشة الأول، والقاعدة بعدين** (١ يناير ٢٠٢٧): قبل كده كان `AndroidDb.get` بيتنادى
+        // على الـmain thread قبل ما أي حاجة تترسم — ولما القاعدة تحتاج `migrate()` كامل
+        // (٦.٣ ثانية على ١٠ آلاف فاتورة) البرنامج كان بيتجمّد قبل ما الشاشة تظهر أصلًا.
+        // دلوقتي بنرسم على طول، والقاعدة بتيجي في الخلفية وتملأ اللي ناقص.
         try {
             buildUi()
-            invoiceId?.let { load(it) }
         } catch (e: Throwable) {
             setContentView(TextView(this).apply { text = "خطأ: ${e.message}"; setPadding(24, 48, 24, 24) })
+            return
         }
+        AndroidDb.getAsync(this) { store ->
+            runOnUiThread {
+                db = store
+                try {
+                    // **النسبة من إعداد الشركة** — مفيش ١٤ محفورة في الكود، والافتراضي صفر.
+                    taxRate = db.taxRate()
+                    invoiceId?.let { load(it) }
+                    refreshAvailable()
+                    recalc()
+                } catch (ignored: Throwable) {
+                }
+            }
+        }
+    }
+
+    /** القاعدة لسه بتيجي؟ بنقول للمستخدم بدل ما نرمي استثناء. */
+    private fun dbReady(): Boolean {
+        if (::db.isInitialized) return true
+        android.widget.Toast.makeText(this, "لسه بيفتح… جرّب تاني بعد لحظة", android.widget.Toast.LENGTH_SHORT).show()
+        return false
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -318,10 +339,9 @@ class NewInvoiceActivity : ChildActivity() {
         })
 
         setContentView(ScrollView(this).apply { addView(root) })
+        // **الرسم كله من غير قاعدة**: `recalc()` و`refreshAvailable()` بيقروا القاعدة،
+        // فبيتنادوا في `getAsync` بعد ما القاعدة تجهز — مش هنا.
         paintTypes()
-        recalc()
-        // **«المتاح» من القاعدة دلوقتي** — مرة عند الفتح، مش مع كل حرف.
-        refreshAvailable()
     }
 
     private fun numberField(parent: LinearLayout, label: String, onEdit: (() -> Unit)? = null): EditText {
@@ -986,6 +1006,7 @@ class NewInvoiceActivity : ChildActivity() {
 
     /** اختيار طرف: بحث بالاسم، والقايمة بتتحدث مع الكتابة. */
     private fun pickParty() {
+        if (!dbReady()) return
         val kind = if (type == "purchase" || type == "purchase_return") "supplier" else "customer"
         val input = Tokens.field(this).apply { hint = "ابحث بالاسم"; setText(partyName.text) }
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -1032,6 +1053,7 @@ class NewInvoiceActivity : ChildActivity() {
      * `prefill` = نص ابتدائي (مثلاً باركود اتمسح قبل كده).
      */
     private fun pickProduct(prefill: String? = null) {
+        if (!dbReady()) return
         lateinit var search: Tokens.SearchBox
         search = Tokens.searchWithScan(this, "ابحث باسم الصنف أو الكود أو الباركود") {
             scanBarcodeInto { code ->
@@ -1348,6 +1370,7 @@ class NewInvoiceActivity : ChildActivity() {
     internal fun lineExpiryForTest(index: Int): String? = rows.getOrNull(index)?.expiry
 
     private fun save() {
+        if (!dbReady()) return
         // **النسبة الوقتية عند الحفظ**: فاتورة جديدة (مش تعديل ولا مرتجع) بتاخد نسبة الشركة
         // لحظة الحفظ، مش لحظة فتح الشاشة — لو المستخدم راح غيّرها في الإعدادات ورجع، المستند
         // لازم يتجمّد على اللي شافه وقت الحفظ. التعديل والمرتجع بيفضلوا على نسبتهم المحفوظة.

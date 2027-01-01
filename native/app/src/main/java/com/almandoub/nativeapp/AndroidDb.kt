@@ -249,6 +249,24 @@ object AndroidDb {
         }
     }
 
+    /**
+     * **فتح القاعدة بره الـmain thread** (١ يناير ٢٠٢٧): الشاشة بترسم فورًا، والقاعدة بتوصل
+     * لما تجهز. الفتح العادي بقى ١–٤ مللي، لكن أول فتحة بعد ترقية/استيراد قديم ممكن تكون
+     * `migrate()` كامل — وممنوع أي `await` على الـmain thread.
+     */
+    fun getAsync(context: Context, onReady: (BackupStore) -> Unit) {
+        store?.let { onReady(it); return }
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        Thread {
+            val s = try {
+                get(context)
+            } catch (e: Throwable) {
+                null
+            }
+            if (s != null) main.post { onReady(s) }
+        }.apply { name = "db-open" }.start()
+    }
+
     fun get(context: Context): BackupStore {
         store?.let { return it }
         synchronized(this) {
