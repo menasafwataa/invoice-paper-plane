@@ -594,6 +594,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         // بتترقّى، وتفضل ناقصة عمود (زي `created_by`) و**الحفظ يرمي استثناء** على بيانات المستخدم.
         // الدالة دي بتقرا `PRAGMA table_info` وبتضيف الناقص بس، فتكلفتها بسيطة وآمنة التكرار.
         ensureColumns()
+        // **الصفوف القديمة بتاخد شركة `main`** قبل أي فلتر مساواة مباشرة.
+        backfillCompanyIds()
         // **مرة واحدة لكل إصدار — مش كل فتحة** (١ يناير ٢٠٢٧): العلامة القديمة `schema_additions`
         // كانت بتتحط وقت `createSchema` فمكانت بتمنع أي حاجة، وكان كل فتح بيعمل ~٢٥ `CREATE INDEX`
         // + `ANALYZE` على القاعدة كلها (٥٦ مللي على ١٠ آلاف فاتورة، ودقايق على مليون).
@@ -2023,11 +2025,14 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     fun voucherPrefix(draft: VoucherDraft): String =
         if (draft.partyType != "supplier" && resolvedDirection(draft) == "in") "RC" else "PV"
 
-    /** الرقم الجاي: أكبر رقم مستخدم لنفس البادئة + ١ بخمس خانات. */
+    /**
+     * الرقم الجاي: أكبر رقم مستخدم لنفس البادئة **في الشركة النشطة** + ١ بخمس خانات.
+     * الترقيم لكل شركة لوحده زي الفواتير — أول سند في شركة جديدة يبدأ `RC-00001`.
+     */
     fun nextVoucherNumber(draft: VoucherDraft): String {
         val prefix = voucherPrefix(draft)
         var max = 0L
-        for (r in sql.query("SELECT number FROM payments WHERE number LIKE ?", listOf("$prefix-%"))) {
+        for (r in sql.query("SELECT number FROM payments WHERE number LIKE ? AND " + companyClause(), listOf("$prefix-%"))) {
             val tail = (r[0] as? String)?.substringAfterLast('-')?.toLongOrNull() ?: continue
             if (tail > max) max = tail
         }
@@ -4241,8 +4246,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         )
     }
 
+    /** **عدّاد الأطراف** — بنفس فلتر القايمة (الشركة)، وإلا العنوان بيعدّ الشركتين والصفوف واحدة. */
     fun countParties(kind: String): Int =
-        (sql.query("SELECT COUNT(*) FROM parties WHERE kind = ?", listOf(kind))
+        (sql.query("SELECT COUNT(*) FROM parties WHERE kind = ? AND " + companyClause(), listOf(kind))
             .firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
 
     /**
@@ -7726,7 +7732,34 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      */
     private fun companyClause(alias: String = ""): String {
         val col = if (alias.isEmpty()) "company_id" else alias + ".company_id"
-        return "COALESCE(" + col + ",'" + DEFAULT_COMPANY_ID + "') = '" + companyId().replace("'", "''") + "'"
+        // **مساواة مباشرة مش `COALESCE`** (مراجعة ١ يناير): الـ`COALESCE` على العمود بيلغي فهرس
+        // `i_inv_company`، فعدّ الفواتير راح من ٥ مللي لـ٦٥ مللي على ٣٠٠ ألف مستند (وعلى تليفون
+        // ممكن يعدّي الثانية في كل فتحة قايمة). الصفوف القديمة بتتعبّى في `backfillCompanyIds`.
+        return col + " = '" + companyId().replace("'", "''") + "'"
+    }
+
+    /**
+     * **تعبئة `company_id` الفاضي بشركة `main`** — مرة واحدة (علامة `company_backfill`).
+     * من غيرها الصفوف القديمة كانت هتختفي بعد ما الفلتر بقى مساواة مباشرة.
+     */
+    private fun backfillCompanyIds() {
+        if (meta("company_backfill") == "1") return
+        val tables = listOf(
+            "invoices", "invoice_items", "payments", "parties", "products", "price_lists",
+            "price_list_prices", "expenses", "cheques", "stock_movements", "activity_log", "vouchers",
+        )
+        for (tbl in tables) {
+            try {
+                val cols = sql.query("PRAGMA table_info(" + tbl + ")").mapNotNull { it.getOrNull(1) as? String }
+                if (!cols.contains("company_id")) continue
+                sql.exec(
+                    "UPDATE " + tbl + " SET company_id = ? WHERE company_id IS NULL OR TRIM(company_id) = ''",
+                    listOf(DEFAULT_COMPANY_ID),
+                )
+            } catch (ignored: Throwable) {
+            }
+        }
+        try { putMeta("company_backfill", "1") } catch (ignored: Throwable) {}
     }
 
     /** **ختم الشركة على صف اتكتب**: بيحترم `company_id` الجاي من الملف، وبيختم بالشركة النشطة
