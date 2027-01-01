@@ -502,6 +502,32 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      * فالإضافة بتتحط مرة واحدة (علامة في `meta`) وكل البيانات القديمة تفضل زي ما هي.
      */
     fun ensureAdditions() {
+        // **مرة واحدة لكل إصدار — مش كل فتحة** (١ يناير ٢٠٢٧): العلامة القديمة `schema_additions`
+        // كانت بتتحط وقت `createSchema` فمكانت بتمنع أي حاجة، وكان كل فتح بيعمل ~٢٥ `CREATE INDEX`
+        // + `ANALYZE` على القاعدة كلها (٥٦ مللي على ١٠ آلاف فاتورة، ودقايق على مليون).
+        // العلامة الجديدة `additions_verified` بتتحط بعد أول تنفيذ ناجح، والفتحات بعدها بتقرا صف واحد.
+        val verified = try {
+            sql.query("SELECT value FROM meta WHERE key = 'additions_verified'").firstOrNull()?.get(0) as? String
+        } catch (ignored: Throwable) {
+            null
+        }
+        if (verified == ADDITIONS) {
+            // **العلامة لوحدها مش كفاية**: قاعدة قديمة ممكن يكون فيها العلامة وناقصة عمود أو جدول
+            // (زي ما اختبار الترقية بيحاكي). قراءتين رخيصين بيثبتوا إن الشكل كامل فعلًا.
+            val shapeOk = try {
+                sql.query("SELECT alt_code FROM products LIMIT 1", emptyList())
+                sql.query("SELECT 1 FROM reps LIMIT 1", emptyList())
+                true
+            } catch (ignored: Throwable) {
+                false
+            }
+            if (shapeOk) {
+                // **الشغل الرخيص بتاع الفتحة بيفضل شغال**: `syncSideProjections` استعلام بصمة واحد،
+                // مش ٢٥ CREATE INDEX ولا ANALYZE.
+                syncSideProjections()
+                return
+            }
+        }
         // **جدول المندوبين** — الإصدارات القديمة ما فيهاش، فبيتعمل هنا كمان مش في `createSchema` بس.
         sql.exec(
             """CREATE TABLE IF NOT EXISTS reps (
@@ -579,6 +605,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         putMeta("schema_additions", ADDITIONS)
         // قاعدة موجودة بالفعل: الجداول الجديدة بتتبني وتتزامن مع كل فتحة (استعلام بصمة رخيص).
         syncSideProjections()
+        // وبعد أول تنفيذ كامل، العلامة بتخلي الفتحات الجاية تتخطى الـ٢٥ فهرس والـANALYZE.
+        putMeta("additions_verified", ADDITIONS)
     }
 
     data class ImportStats(
@@ -767,6 +795,11 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             writeImportCheck()
             // الجداول اللي ليها شاشة بقت مقروءة: تتزامن مع الاستيراد نفسه.
             syncSideProjections()
+            // **الاستيراد بيسيب القاعدة جاهزة**: من غير السطرين دول، أول فتح بعد أي استيراد كان
+            // بيلاقي `schema_version` ناقصة فيعمل `migrate()` كامل (٦.٣ ثانية على ١٠ آلاف فاتورة)
+            // ويعيد `ensureAdditions` كمان — وده كان تجميد مينا بعد الاستيراد.
+            markSchemaReady()
+            putMeta("additions_verified", ADDITIONS)
         }
 
         return ImportStats(tables, rows, invoices, items, payments, System.currentTimeMillis() - started)
