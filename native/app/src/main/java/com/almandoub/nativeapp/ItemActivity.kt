@@ -106,10 +106,18 @@ class ItemActivity : ChildActivity() {
         )
         if (detail.minQty > 0) col.addView(row("حد الطلب", Paper.qtyText(detail.minQty)))
         // **عروض الكميات**: الشرائح كما هي من كارت الصنف، مرتبة بالكمية.
-        if (detail.tiers.isNotEmpty()) {
+        if (detail.tiers.isNotEmpty() || detail.offers.isNotEmpty()) {
             col.addView(title("عروض الكميات"))
             for (t in detail.tiers) {
                 col.addView(row("من " + Paper.qtyText(t.minQty), Paper.money(t.price)))
+            }
+            for (o in detail.offers) {
+                val v = when (o.kind) {
+                    "percent" -> Paper.qtyText(o.value) + "٪ خصم"
+                    "amount" -> Paper.money(o.value) + " خصم"
+                    else -> Paper.qtyText(o.value) + " هدية"
+                }
+                col.addView(row("من " + Paper.qtyText(o.minQty), v))
             }
         }
         when {

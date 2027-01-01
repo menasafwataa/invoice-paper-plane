@@ -39,6 +39,10 @@ class ItemEditActivity : ChildActivity() {
     /** **عروض الكميات**: صفوف «من كمية + السعر» اللي على الشاشة دلوقتي. */
     private lateinit var tiersBox: LinearLayout
     private val tierRows = ArrayList<Pair<EditText, EditText>>()
+    /** **عروض الكميات** (نسبة/مبلغ/هدية): «من كمية» + النوع + القيمة. */
+    private lateinit var offersBox: LinearLayout
+    private val offerRows = ArrayList<Triple<EditText, TextView, EditText>>()
+    private val offerKinds = ArrayList<String>()
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
@@ -136,6 +140,23 @@ class ItemEditActivity : ChildActivity() {
         root.addView(tiersBox)
         root.addView(Tokens.action(this, "أضف شريحة").apply { setOnClickListener { tierRow() } })
 
+        // **عروض الكميات**: نفس الفكرة بس خصم أو هدية بدل سعر — زي عروض البرنامج القديم بالحرف.
+        root.addView(TextView(this).apply {
+            text = "عروض الكميات (خصم أو هدية)"
+            textSize = 16f
+            setTextColor(Tokens.textPrimary)
+            setPadding(0, dp(14), 0, 0)
+        })
+        root.addView(TextView(this).apply {
+            text = "من كمية → نسبة خصم، أو مبلغ خصم، أو وحدات هدية. الأقوى واحد بس بيتطبق على السطر، والهدية بتتضاف كسطر بسعر صفر."
+            textSize = 12f
+            setTextColor(Tokens.textMuted)
+            setPadding(0, dp(4), 0, dp(4))
+        })
+        offersBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(offersBox)
+        root.addView(Tokens.action(this, "أضف عرض").apply { setOnClickListener { offerRow() } })
+
         salePrice = field(root, "سعر البيع")
         costPrice = field(root, "سعر التكلفة")
         minQty = field(root, "حد الطلب")
@@ -180,6 +201,75 @@ class ItemEditActivity : ChildActivity() {
         minQty.setText(Tokens.editNumber(d.minQty))
         qty.setText(Tokens.editNumber(d.stored))
         for (t in d.tiers) tierRow(Tokens.editNumber(t.minQty), Tokens.editNumber(t.price))
+        for (o in d.offers) offerRow(Tokens.editNumber(o.minQty), o.kind, Tokens.editNumber(o.value))
+    }
+
+    /** صف عرض: «من كمية» + زر النوع (نسبة/مبلغ/هدية) + القيمة + شيل. */
+    private fun offerRow(minText: String = "", kind: String = "percent", valueText: String = "") {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        val min = Tokens.field(this).apply {
+            hint = "من كمية"
+            textSize = 15f
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setText(minText)
+        }
+        var current = if (kind == "amount" || kind == "bonus") kind else "percent"
+        val kindBtn = TextView(this).apply {
+            textSize = 14f
+            setTextColor(Tokens.textPrimary)
+            setPadding(dp(6), 0, dp(6), 0)
+        }
+        fun paint() {
+            kindBtn.text = when (current) {
+                "amount" -> "مبلغ"
+                "bonus" -> "هدية"
+                else -> "نسبة ٪"
+            }
+        }
+        paint()
+        kindBtn.setOnClickListener {
+            current = when (current) {
+                "percent" -> "amount"
+                "amount" -> "bonus"
+                else -> "percent"
+            }
+            paint()
+        }
+        val value = Tokens.field(this).apply {
+            hint = "القيمة"
+            textSize = 15f
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setText(valueText)
+        }
+        row.addView(min, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(kindBtn, LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT))
+        row.addView(value, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(Tokens.action(this, "✕").apply {
+            setOnClickListener {
+                offersBox.removeView(row)
+                offerRows.removeAll { it.first === min }
+                offerKinds.removeAt(offerRows.indexOfFirst { it.first === min }.let { if (it < 0) 0 else it }.coerceAtMost(offerKinds.size - 1))
+            }
+        })
+        offersBox.addView(row)
+        offerRows.add(Triple(min, kindBtn, value))
+        offerKinds.add(current)
+    }
+
+    /** العروض من الشاشة: النوع بيتقري من الزر وقت الحفظ عشان ما يتوهش. */
+    private fun offers(): List<BackupStore.QtyOffer> = offerRows.mapNotNull { (m, kindBtn, v) ->
+        val min = Tokens.parseNumber(m.text) ?: 0.0
+        if (min <= 0.0) return@mapNotNull null
+        val kind = when (kindBtn.text.toString()) {
+            "مبلغ" -> "amount"
+            "هدية" -> "bonus"
+            else -> "percent"
+        }
+        BackupStore.QtyOffer(minQty = min, kind = kind, value = Tokens.parseNumber(v.text) ?: 0.0)
     }
 
     /** صف شريحة: «من كمية» + «السعر» + شيل. */
@@ -241,6 +331,7 @@ class ItemEditActivity : ChildActivity() {
         minQty = num(minQty),
         qty = num(qty),
         tiers = tiers(),
+        offers = offers(),
     )
 
     /** **المسح**: الكاميرا بترجّع الباركود والخانة بتتملى بيه — تقدر تعدّله قبل الحفظ. */

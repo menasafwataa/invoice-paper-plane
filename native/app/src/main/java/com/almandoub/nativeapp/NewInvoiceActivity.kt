@@ -90,6 +90,14 @@ class NewInvoiceActivity : ChildActivity() {
         var discBtn: TextView? = null,
         /** اسم عرض الكمية اللي اتطبق على السطر (لو جاء من عرض). */
         var promoName: String? = null,
+        /** المستخدم عدّل خصم السطر بنفسه؟ ساعتها العروض ما بتلمسوش. */
+        var discountManual: Boolean = false,
+        /** السطر ده هدية من عرض على سطر تاني؟ (سعر صفر، ومش بياخد عروض ولا شرائح). */
+        var isGift: Boolean = false,
+        /** سطر الهدية بتاع السطر ده (لو عرضه هدية). */
+        var giftRow: Row? = null,
+        /** كارت السطر نفسه — عشان نقدر نشيل سطر الهدية من الشاشة. */
+        var card: LinearLayout? = null,
     )
 
     private val rows = ArrayList<Row>()
@@ -491,7 +499,10 @@ class NewInvoiceActivity : ChildActivity() {
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 // **الكمية اتغيّرت ⇒ السعر يتبع شريحة الكمية** (إلا لو المستخدم كتب السعر بنفسه).
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
-                    holder?.let { applyTierPrice(it, restoreWhenNone = true) }
+                    holder?.let {
+                        applyTierPrice(it, restoreWhenNone = true)
+                        applyOffer(it)
+                    }
                 }
             })
         }
@@ -512,7 +523,10 @@ class NewInvoiceActivity : ChildActivity() {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
                 // **التعديل اليدوي بيلغي التلقائي للسطر ده بس.**
-                if (holder?.applying != true) holder?.priceManual = true
+                if (holder?.applying != true) {
+                    holder?.priceManual = true
+                    holder?.let { applyOffer(it) }
+                }
             }
         })
         row.addView(priceView, LinearLayout.LayoutParams(dp(80), ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -597,11 +611,13 @@ class NewInvoiceActivity : ChildActivity() {
             priceManual = manual,
         )
         r.discBtn = discBtn
+        r.card = card
         unitBtn?.text = unit ?: levels.firstOrNull()?.name ?: "وحدة"
         holder = r
         rows.add(r)
         paintExpiry(r)
         del.setOnClickListener {
+            removeGift(r)
             linesBox.removeView(card)
             rows.removeAll { it.qty === qty }
             linesDirty = true
@@ -611,11 +627,13 @@ class NewInvoiceActivity : ChildActivity() {
         // **أول ما السطر يتولد**: لو الصنف له شريحة مطبقة على الكمية دي، سعرها هو سعر السطر.
         // الصنف اللي بلا شرائح ما بنلمسش سعره — يفضل زي دلوقتي بالحرف.
         applyTierPrice(r, restoreWhenNone = false)
+        applyOffer(r)
         recalc()
     }
 
     /** نص زر الخصم على السطر: «خصم» أو «خصم ١٠٪» أو «خصم ٥٠». */
     private fun discountLabel(r: Row): String {
+        if (r.isGift) return "هدية"
         val v = r.discountValue
         if (v <= 0.0) return "خصم"
         return if (r.discountKind == "percent") "خصم " + Paper.qtyText(v) + "٪" else "خصم " + Paper.amount(v)
@@ -669,6 +687,10 @@ class NewInvoiceActivity : ChildActivity() {
                 val v = Tokens.parseNumber(value.text) ?: 0.0
                 r.discountKind = if (v > 0.0) kind else null
                 r.discountValue = if (v > 0.0) v else 0.0
+                // **التعديل اليدوي بيلغي التلقائي للسطر ده بس.**
+                r.discountManual = true
+                r.promoName = null
+                removeGift(r)
                 paintDiscount(r)
                 linesDirty = true
                 recalc()
@@ -677,6 +699,9 @@ class NewInvoiceActivity : ChildActivity() {
             dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 r.discountKind = null
                 r.discountValue = 0.0
+                r.discountManual = true
+                r.promoName = null
+                removeGift(r)
                 paintDiscount(r)
                 linesDirty = true
                 recalc()
@@ -694,6 +719,63 @@ class NewInvoiceActivity : ChildActivity() {
         r.applying = true
         r.price.setText(if (value == 0.0) "" else Paper.amount(value))
         r.applying = false
+    }
+
+    /**
+     * **عرض الكمية على السطر**: شريحة السعر بتحدد السعر الأول، وبعدها العرض (خصم أو هدية).
+     * لو أكتر من عرض طابق، الأقوى واحد بس. الهدية بتتضاف كسطر بسعر صفر بنفس الصنف،
+     * وبتتحسب في المخزون زي أي بيع، ومش بتدخل في الإجمالي.
+     */
+    private fun applyOffer(r: Row) {
+        if (!saleSide() || r.isGift) return
+        val pid = r.productId ?: return
+        val qty = Tokens.parseNumber(r.qty.text) ?: 0.0
+        val price = Tokens.parseNumber(r.price.text) ?: 0.0
+        val applied = db.offerFor(pid, qty, r.factor, price)
+        if (applied == null) {
+            if (!r.discountManual) {
+                r.discountKind = null
+                r.discountValue = 0.0
+                r.promoName = null
+                paintDiscount(r)
+            }
+            removeGift(r)
+            return
+        }
+        if (!r.discountManual) {
+            r.discountKind = applied.discountKind
+            r.discountValue = applied.discountValue
+            r.promoName = applied.label
+            paintDiscount(r)
+        }
+        if (applied.bonusUnits > 0.0) ensureGift(r, applied.bonusUnits, applied.label) else removeGift(r)
+    }
+
+    /** سطر الهدية: نفس الصنف بسعر صفر وبالكمية اللي العرض بيدّيها، وبيتحدّث مع كمية السطر. */
+    private fun ensureGift(source: Row, units: Double, label: String) {
+        val existing = source.giftRow
+        if (existing != null) {
+            existing.qty.setText(if (units == Math.floor(units)) units.toLong().toString() else units.toString())
+            existing.promoName = label
+            paintDiscount(existing)
+            return
+        }
+        val pid = source.productId ?: return
+        addRow(pid, source.name + " (هدية)", source.unit, 0.0, source.factor, manual = true)
+        val gift = rows.lastOrNull() ?: return
+        gift.isGift = true
+        gift.promoName = label
+        gift.qty.setText(if (units == Math.floor(units)) units.toLong().toString() else units.toString())
+        paintDiscount(gift)
+        source.giftRow = gift
+    }
+
+    private fun removeGift(source: Row) {
+        val gift = source.giftRow ?: return
+        gift.card?.let { linesBox.removeView(it) }
+        rows.removeAll { it === gift }
+        source.giftRow = null
+        linesDirty = true
     }
 
     /**
