@@ -30,6 +30,50 @@ fun main(args: Array<String>) {
     }
 
     val conn = DriverManager.getConnection("jdbc:sqlite:$path")
+    if (args.contains("--sheet")) {
+        // **اختبار استيراد Excel/CSV** من غير أندرويد: ملف بسيط زي اللي مينا هيبعته.
+        var fails = 0
+        fun check(label: String, got: Any?, want: Any?) {
+            val ok = got == want
+            if (!ok) fails++
+            println((if (ok) "✓ " else "✗ ") + label + " = " + got + (if (ok) "" else "  (المتوقع $want)"))
+        }
+        val csv = "\uFEFFكشف حساب العملاء\n" +
+            "اسم العميل,رقم الفاتورة,التاريخ,الإجمالي (ج.م),المدفوع,الباقي\n" +
+            "\"محمد, أحمد\",1001,31/12/2026,\"1,500.50\",500,1000.50\n" +
+            "سعيد علي,1002,45657,(200),0,200\n"
+        val bytes = csv.toByteArray(Charsets.UTF_8)
+        check("كشف النوع", SheetImport.detect(bytes), SheetImport.Format.CSV)
+        check("كشف xlsx", SheetImport.detect(byteArrayOf(0x50, 0x4B, 3, 4)), SheetImport.Format.XLSX)
+        val text = SheetImport.decodeCsv(bytes)
+        val lines = text.split("\n").filter { it.isNotBlank() }
+        check("الفاصل", SheetImport.guessSeparator(lines), ',')
+        val rows = lines.map { SheetImport.splitLine(it, ',') }
+        check("عمود فيه فاصلة", rows[2][0], "محمد, أحمد")
+        val fields = listOf("party_name", "doc_number", "doc_date", "doc_total", "doc_paid", "doc_remaining")
+        val h = SheetImport.headerRow(rows, fields)
+        check("صف العناوين", h, 1)
+        val guess = SheetImport.guess(rows[h], fields)
+        check("اسم العميل", guess[0], "party_name")
+        check("رقم الفاتورة", guess[1], "doc_number")
+        check("التاريخ", guess[2], "doc_date")
+        check("الإجمالي (ج.م)", guess[3], "doc_total")
+        check("المدفوع", guess[4], "doc_paid")
+        check("الباقي", guess[5], "doc_remaining")
+        check("تطبيع", SheetImport.normalize("الإجمالــي (ج.م)"), "اجماليجم")
+        check("رقم بفاصلة", SheetImport.number("1,500.50"), 1500.5)
+        check("رقم أوروبي", SheetImport.number("1.500,50"), 1500.5)
+        check("رقم بين قوسين", SheetImport.number("(200)"), -200.0)
+        check("رقم عربي", SheetImport.number("٥٠٠"), 500.0)
+        check("رقم بجنيه", SheetImport.number("500 ج.م"), 500.0)
+        check("فاضي", SheetImport.number(""), null)
+        check("تاريخ مصري", SheetImport.date("31/12/2026"), "2026-12-31")
+        check("تاريخ إكسل", SheetImport.date("45657"), "2024-12-31")
+        check("تاريخ نص", SheetImport.date("31 ديسمبر 2026"), "2026-12-31")
+        check("تاريخ غلط", SheetImport.date("32/13/2026"), null)
+        println(if (fails == 0) "SHEET PASS" else "SHEET FAIL ($fails)")
+        return
+    }
     if (args.contains("--guard")) {
         // **اختبار الحارس من غير أندرويد**: قاعدة فاضية، الحد -١، ولازم يرمي ويبلّغ المستخدم.
         val tmp = File.createTempFile("guard", ".db").also { it.delete() }
