@@ -257,6 +257,8 @@ class PermissionsActivity : ChildActivity() {
                     e.message ?: "ماحفظتش"
                 }
                 if (error != null) say(error)
+                // **الصلاحية اتغيّرت ⇒ كاش الصلاحيات يتفضّى** قبل ما الشاشة ترسم من جديد.
+                StoreInfo.invalidateRole()
                 render()
             }
             .show()

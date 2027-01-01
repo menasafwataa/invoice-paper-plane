@@ -398,8 +398,10 @@ class InventoryActivity : ChildActivity() {
                 stats.text = "أصناف: ${totals.first}"
                 val value = totals.second
                 // **قيمة المخزون من نفس فلتر القايمة** (`itemValueTotals`) — مستحيل تختلف عن السطور.
-                if (totals.first > 0 && Math.abs(value) > 0.004) {
-                    negLine.text = "قيمة المخزون (على جنب): ${Tokens.money(value)}"
+                // **قرار مينا ٢٥ ديسمبر**: قيمة المخزون بالتكلفة وبالبيع جنب بعض.
+                val saleValue = try { db.itemSaleValueTotal(f) } catch (e: Throwable) { 0.0 }
+                if (totals.first > 0 && (Math.abs(value) > 0.004 || Math.abs(saleValue) > 0.004)) {
+                    negLine.text = "قيمة المخزون (تكلفة): ${Tokens.money(value)}  ·  قيمة المخزون (بيع): ${Tokens.money(saleValue)}"
                     negLine.visibility = View.VISIBLE
                 } else {
                     negLine.text = ""

@@ -46,7 +46,9 @@ class MemberCodeTest {
         assertNull(StoreInfo.adoptMember(ctx, member.id, member.roleKey))
         // والربط اتحفظ على الجهاز: العضو + وظيفته
         assertEquals(id, StoreInfo.deviceMemberId(ctx))
-        assertEquals(Role.REP, StoreInfo.roleOf(ctx))
+        // **الجهاز بياخد دور العضو اللي صاحب الحساب حدده** — العضو هنا اتضاف OWNER، فالدور OWNER.
+        // مفيش تصعيد: الكود بيتولّد من صاحب الحساب، واللي بيدخل بياخد الدور المكتوب مش أكتر.
+        assertEquals(Role.OWNER, StoreInfo.roleOf(ctx))
         // والكود الغلط ما بيدخلش
         assertNull(s.memberByCode("999999"))
     }

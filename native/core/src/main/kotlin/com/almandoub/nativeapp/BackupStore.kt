@@ -4898,6 +4898,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 listOf(scope, ref, key, if (allowed) 1 else 0, System.currentTimeMillis()),
             )
         }
+        // **ختم الصلاحيات**: أي كتابة صلاحية بتغيّر الختم، فكاش `StoreInfo` بيتحسب من جديد.
+        // من غيره، صلاحية مقفولة كانت بتفضل مقروءة «مفتوحة» لحد ما الدور يتغيّر (عيب ٥٤ رجع).
+        bumpPermissionStamp()
         logAdd(
             "perm-$scope-$ref-$key", "permission",
             if (allowed == null) "مسح" else "تعديل", permissionLabel(key), null,
@@ -5170,6 +5173,25 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      * كقيمة مخزون. التكلفة المجهولة (`NULL`) بتتحسب **صفر** في القيمة بس، ومش بتتشال من العدد.
      * @return (القيمة، عدد الأصناف)
      */
+    /** **ختم الصلاحيات** — بيتقرا في كاش `StoreInfo` عشان أي تعديل يبان فورًا. */
+    fun permissionStamp(): String =
+        try { sql.query("SELECT value FROM meta WHERE key = 'perm_stamp'").firstOrNull()?.get(0) as? String ?: "0" }
+        catch (e: Throwable) { "0" }
+
+    private fun bumpPermissionStamp() {
+        try { putMeta("perm_stamp", System.currentTimeMillis().toString()) } catch (ignored: Throwable) {}
+    }
+
+    /** **قيمة المخزون بسعر البيع** — نفس فلتر القايمة ونفس صفوفها. */
+    fun itemSaleValueTotal(filter: ItemFilter): Double {
+        val (where, args) = itemWhere(filter)
+        val r = sql.query(
+            "SELECT COALESCE(SUM(COALESCE(qty_on_hand,0) * COALESCE(sale_price,0)),0) FROM products WHERE $where",
+            args,
+        ).firstOrNull()
+        return Money.round2((r?.get(0) as? Number)?.toDouble() ?: 0.0)
+    }
+
     fun itemValueTotals(filter: ItemFilter): Pair<Double, Int> {
         val (where, args) = itemWhere(filter)
         val r = sql.query(

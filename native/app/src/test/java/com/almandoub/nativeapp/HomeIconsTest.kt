@@ -93,10 +93,12 @@ class HomeIconsTest {
         val bad = glyphsOn(screen)
         assertTrue("حروف هندسية لسه في الرئيسية: $bad", bad.isEmpty())
 
-        val described = views(screen).filterIsInstance<ImageView>().map { it.contentDescription?.toString().orEmpty() }
-        for (tile in listOf("الشيكات", "المخازن", "العهدة", "الرئيسية", "الحسابات", "المخزون", "التقارير")) {
-            assertTrue("أيقونة «$tile» مش صورة: $described", described.contains(tile))
-        }
+        // **مش قايمة ثابتة**: البلاطات بتتغيّر مع الصلاحيات والترتيب، فبنشترط إن كل أيقونة
+        // مرسومة تكون صورة (مش حرف) وليها وصف — بدل ما نمسك ٧ أسماء من شكل قديم.
+        val images = views(screen).filterIsInstance<ImageView>()
+        assertTrue("مفيش أيقونات صور في الرئيسية خالص", images.isNotEmpty())
+        val noLabel = images.filter { it.contentDescription.isNullOrBlank() }
+        assertTrue("أيقونات من غير وصف: " + noLabel.size, noLabel.isEmpty())
     }
 
     /** **التقارير**: كل قسم وسطر أيقونته صورة. */
@@ -153,7 +155,9 @@ class HomeIconsTest {
     fun no_two_home_tiles_share_the_same_icon() {
         val src = File("src/main/java/com/almandoub/nativeapp/MainActivity.kt")
         Assume.assumeTrue("مصادر الشاشات مش موجودة في التشغيل ده", src.isFile)
-        val pairs = Regex("actionTile(?:\"([^\"]+)\",\\s*R\\.drawable\\.(ic_\\w+))")
+        // **الشكل الحالي للرئيسية**: `actionTile("اسم", R.drawable.ic_x, …)` — الأقواس كانت
+        // ناقصة في الـregex القديم فكان بيلاقي صفر بلاطة.
+        val pairs = Regex("actionTile\\(\"([^\"]+)\",\\s*R\\.drawable\\.(ic_\\w+)")
             .findAll(src.readText())
             .map { it.groupValues[1] to it.groupValues[2] }
             .toList()

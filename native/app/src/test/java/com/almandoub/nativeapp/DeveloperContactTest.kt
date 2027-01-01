@@ -64,9 +64,11 @@ class DeveloperContactTest {
         AndroidDb.reset(ctx)
         AndroidDb.get(ctx).setSetting("first_open_done", "1")
         StoreInfo.save(ctx, "محل التجربة", "01000000000")
-        val screen = Robolectric.buildActivity(SettingsActivity::class.java).setup().get()
+        // **«التواصل مع المطور» بقى جوه «عن البرنامج»** — الإعدادات بقت شبكة بلاطات، والشاشة
+        // اللي فيها الزرار هي `AboutActivity`.
+        val screen = Robolectric.buildActivity(AboutActivity::class.java).setup().get()
         settle()
         val shown = texts(screen)
-        assertTrue("الزرار ظاهر: $shown", shown.any { it.contains("كلّم المطور") })
+        assertTrue("الزرار ظاهر: $shown", shown.any { it.contains("التواصل مع المطور") || it.contains("كلّم المطور") })
     }
 }

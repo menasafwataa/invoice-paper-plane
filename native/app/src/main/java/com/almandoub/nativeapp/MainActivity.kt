@@ -558,7 +558,7 @@ class MainActivity : Activity() {
             })
         }
         if (StoreInfo.can(this, "price_lists")) {
-            barViews.add(actionTile("عروض الأسعار", R.drawable.ic_quote, Tokens.docQuote, Tokens.docQuoteDark) {
+            barViews.add(actionTile("عروض الأسعار", R.drawable.ic_quote_list, Tokens.docQuote, Tokens.docQuoteDark) {
                 startActivity(Intent(this, DocumentsActivity::class.java).putExtra("kind", DocKind.QUOTE.table))
             })
         }
@@ -593,7 +593,7 @@ class MainActivity : Activity() {
         // **بلاطة واحدة للحسابات** (قرار مينا، ٢ يناير ٢٠٢٧): العملاء والموردين جوّاها
         // بتبديل النوع — مش بلاطتين على الرئيسية. «الحسابات» فوق بتفتح نفس الشاشة.
         // **الأصناف**: كتالوج (كود · اسم · وحدة · قسم) — مش المخزون.
-        barViews.add(actionTile("الأصناف", R.drawable.ic_inventory, Tokens.warning, Tokens.mangoDark) {
+        barViews.add(actionTile("الأصناف", R.drawable.ic_items, Tokens.warning, Tokens.mangoDark) {
             startActivity(Intent(this, ItemsCatalogActivity::class.java))
         })
         // **بحث الأصناف**: نفس الشاشة بالظبط، بس المؤشر جوه الخانة والكيبورد مفتوح.
@@ -610,7 +610,7 @@ class MainActivity : Activity() {
         })
         // **زيارات اليوم**: نفس شاشة الزيارات بفلتر «النهاردة» (today=true).
         if (StoreInfo.can(this, "visits")) {
-            barViews.add(actionTile("زيارات اليوم", R.drawable.ic_visits, Tokens.info, Tokens.skyDark) {
+            barViews.add(actionTile("زيارات اليوم", R.drawable.ic_calendar, Tokens.info, Tokens.skyDark) {
                 startActivity(Intent(this, VisitsActivity::class.java).putExtra("today", true))
             })
         }

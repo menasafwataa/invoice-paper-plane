@@ -81,8 +81,9 @@ object StoreInfo {
         val store = try { AndroidDb.peek() } catch (e: Throwable) { null }
         val me = deviceMemberId(ctx)
         val fallbackRole = roleOf(ctx).key
+        val stamp = try { store?.permissionStamp() } catch (e: Throwable) { "0" }
         val hit = permCache
-        if (hit != null && hit.store === store && hit.memberId == me && hit.roleKey == fallbackRole) {
+        if (hit != null && hit.store === store && hit.memberId == me && hit.roleKey == fallbackRole && hit.stamp == stamp) {
             return hit.rows to hit.person
         }
         val rows = try { store?.permissionRows() } catch (e: Throwable) { null } ?: PermissionRows()
@@ -92,7 +93,7 @@ object StoreInfo {
         } else null
         val roleKey = member?.roleKey ?: fallbackRole
         val person = Person(me ?: "local", "local", Role.of(roleKey), roleKey)
-        permCache = PermCache(store, me, fallbackRole, rows, person)
+        permCache = PermCache(store, me, fallbackRole, stamp, rows, person)
         return rows to person
     }
 
@@ -243,6 +244,8 @@ object StoreInfo {
         val store: BackupStore?,
         val memberId: String?,
         val roleKey: String,
+        /** **ختم الصلاحيات** وقت بناء الكاش — أي كتابة صلاحية بتغيّره فالبيانات القديمة بتترمي. */
+        val stamp: String,
         val rows: PermissionRows,
         val person: Person,
     )
