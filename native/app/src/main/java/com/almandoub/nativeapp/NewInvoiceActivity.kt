@@ -54,6 +54,10 @@ class NewInvoiceActivity : ChildActivity() {
     /** معرّف الفاتورة الجديدة بيتولّد مرة واحدة — دوسة مكررة على «احفظ» ما تعملش فاتورتين. */
     private val newId = java.util.UUID.randomUUID().toString()
     private var saving = false
+    /** معرّف الفاتورة اللي بننسخها (#38) — فاضي في الفتح العادي. */
+    private var copyId: String? = null
+    /** بنعمّر مسودة محفوظة دلوقتي — ما نكتبش مسودة جديدة في نص التعمير. */
+    private var restoringDraft = false
     /** المستخدم كتب في خانة المدفوع بنفسه؟ (صفر مكتوب ≠ خانة ما اتلمستش). */
     private var paidTouched = false
     private var extraRaw: String? = null
@@ -193,6 +197,8 @@ class NewInvoiceActivity : ChildActivity() {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
         invoiceId = intent.getStringExtra("id")
+        // **نسخ فاتورة** (#38): الشاشة بتفتح بنفس مسار التعديل وبعدين بتنسلخ من المستند.
+        copyId = intent.getStringExtra("copyId")
         // **الشاشة الأول، والقاعدة بعدين** (١ يناير ٢٠٢٧): قبل كده كان `AndroidDb.get` بيتنادى
         // على الـmain thread قبل ما أي حاجة تترسم — ولما القاعدة تحتاج `migrate()` كامل
         // (٦.٣ ثانية على ١٠ آلاف فاتورة) البرنامج كان بيتجمّد قبل ما الشاشة تظهر أصلًا.
@@ -210,8 +216,11 @@ class NewInvoiceActivity : ChildActivity() {
                     // **النسبة من إعداد الشركة** — مفيش ١٤ محفورة في الكود، والافتراضي صفر.
                     taxRate = db.taxRate()
                     invoiceId?.let { load(it) }
+                    copyId?.let { copyFrom(it) }
                     refreshAvailable()
                     recalc()
+                    // **المسودة** (#40): بعد ما القاعدة تفتح، ولو الشاشة مش تعديل ولا نسخة.
+                    if (invoiceId == null && copyId == null) offerDraft()
                 } catch (ignored: Throwable) {
                 }
             }
@@ -692,6 +701,7 @@ class NewInvoiceActivity : ChildActivity() {
         } else {
             diffView.visibility = View.GONE
         }
+        persistDraft()
     }
 
 
@@ -1442,6 +1452,160 @@ class NewInvoiceActivity : ChildActivity() {
         recalc()
     }
 
+    // ---------- #38: نسخ فاتورة ----------
+
+    /**
+     * **نسخ فاتورة** (#38): نفس الطرف والبنود والخصم والإضافات، برقم وتاريخ النهاردة — نفس قاعدة
+     * الويب (`new-invoice.tsx:651`: «Duplicating an invoice: same party/items/discount as a
+     * brand-new draft; new number and date»).
+     *
+     * اللي **ما بيتنسخش**: الأصل (المرتجع)، الإجمالي والضريبة المخزّنين، المدفوع وأجزاؤه،
+     * الملاحظات، والمندوب — دول بتاعين المستند القديم مش الجديد.
+     */
+    private fun copyFrom(id: String) {
+        load(id)
+        invoiceId = null
+        refInvoiceId = null
+        refView.text = ""
+        refOrig = null
+        refPrev = null
+        storedTotal = null
+        storedTax = null
+        paid.setText("0")
+        paidTouched = false
+        partFields.values.forEach { it.setText("") }
+        notes.setText("")
+        refund.setText("0")
+        repId = null
+        repName = null
+        repRate = 0.0
+        repFixed = 0.0
+        paintRep()
+        // النسبة بتاعة النهاردة — النسخة مستند جديد.
+        taxRate = db.taxRate()
+        linesDirty = true
+        recalc()
+    }
+
+    // ---------- #40: المسودة ----------
+
+    /**
+     * **حفظ المسودة مع كل تغيير** (قاعدة الويب `new-invoice.tsx:1503`: «المسودة بتتكتب مع كل
+     * تغيير، مش بعد فترة سكون»): أي كتابة أو بند بيفتح `recalc`، فالمسودة بتتحدّث على طول.
+     * التعديل مش مسودة — بيتحفظ على المستند نفسه.
+     */
+    private fun persistDraft() {
+        if (!::db.isInitialized || saving || restoringDraft) return
+        if (invoiceId != null || copyId != null) return
+        val rowsJson = org.json.JSONArray()
+        for (r in rows) {
+            rowsJson.put(
+                org.json.JSONObject().apply {
+                    put("pid", r.productId)
+                    put("name", r.name)
+                    put("unit", r.unit)
+                    put("factor", r.factor)
+                    put("qty", num(r.qty))
+                    put("price", num(r.price))
+                    put("cost", r.unitCost)
+                    put("expiry", r.expiry)
+                }
+            )
+        }
+        val empty = rows.isEmpty() && partyName.text.isNullOrBlank() &&
+            discount.text.isNullOrBlank() && notes.text.isNullOrBlank()
+        if (empty) {
+            InvoiceDraftStore.clear(this)
+            return
+        }
+        val o = org.json.JSONObject().apply {
+            put("type", type)
+            put("partyId", partyId)
+            put("partyName", partyName.text.toString())
+            put("discount", discount.text.toString())
+            put("extra", extra.text.toString())
+            put("paid", paid.text.toString())
+            put("notes", notes.text.toString())
+            put("footer", footerNote.text.toString())
+            put("rows", rowsJson)
+            put("at", java.time.Instant.now().toString())
+        }
+        InvoiceDraftStore.save(this, type, o.toString())
+    }
+
+    /** مسودة محفوظة بتتعرض **كسؤال** — مش بتتحط فوق الشاشة من غير ما نقول. */
+    private fun offerDraft() {
+        val json = InvoiceDraftStore.json(this) ?: return
+        val savedType = InvoiceDraftStore.type(this)
+        // مسودة نوعها مختلف بتستنى على شاشتها: مسودة شراء ما تترجعش كفاتورة بيع.
+        if (savedType != null && savedType != type) return
+        val o = try {
+            org.json.JSONObject(json)
+        } catch (e: Throwable) {
+            InvoiceDraftStore.clear(this)
+            return
+        }
+        val n = o.optJSONArray("rows")?.length() ?: 0
+        val who = o.optString("partyName").ifBlank { "بدون طرف" }
+        if (n == 0 && o.optString("partyName").isBlank()) {
+            InvoiceDraftStore.clear(this)
+            return
+        }
+        Tokens.dialog(this)
+            .setTitle("فيه فاتورة لسه مكتوبة")
+            .setMessage("مسودة محفوظة: $who · $n صنف. تكمّلها؟")
+            .setNegativeButton("امسحها") { _, _ -> InvoiceDraftStore.clear(this) }
+            .setPositiveButton("كمّل") { _, _ -> restoreDraft(o) }
+            .show()
+    }
+
+    /** تعمير المسودة على الشاشة — بنودها وأرقامها زي ما اتكتبت بالحرف. */
+    private fun restoreDraft(o: org.json.JSONObject) {
+        restoringDraft = true
+        try {
+            partyId = o.optString("partyId").ifBlank { null }
+            partyName.setText(o.optString("partyName"))
+            discount.setText(o.optString("discount"))
+            extra.setText(o.optString("extra"))
+            paid.setText(o.optString("paid"))
+            notes.setText(o.optString("notes"))
+            footerNote.setText(o.optString("footer"))
+            val arr = o.optJSONArray("rows") ?: org.json.JSONArray()
+            for (i in 0 until arr.length()) {
+                val r = arr.getJSONObject(i)
+                val before = rows.size
+                addRow(
+                    productId = r.optString("pid").ifBlank { null },
+                    name = r.optString("name"),
+                    unit = r.optString("unit").ifBlank { null },
+                    price = r.optDouble("price", 0.0),
+                    factor = r.optDouble("factor", 1.0).takeIf { it > 0.0 } ?: 1.0,
+                    unitCost = if (r.isNull("cost")) null else r.optDouble("cost"),
+                    expiry = r.optString("expiry").ifBlank { null },
+                    // المسودة شغل بإيده: سعرها وسعر السطر ما يتغيّروش من عروض الكميات.
+                    manual = true,
+                )
+                if (rows.size > before) {
+                    val q = r.optDouble("qty", 1.0)
+                    rows.last().qty.setText(if (q == Math.floor(q)) q.toLong().toString() else q.toString())
+                }
+            }
+            linesDirty = true
+        } finally {
+            restoringDraft = false
+        }
+        recalc()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // آخر كتابة قبل الخروج لازم تكون في المسودة (الخروج مش دايمًا بيمر على `recalc`).
+        try {
+            persistDraft()
+        } catch (ignored: Throwable) {
+        }
+    }
+
     /** للاختبار: نفس المسار اللي الشاشة بتحفظ بيه، من غير لمس الواجهة. */
     internal fun draftForTest(): BackupStore.InvoiceDraft = draft()
 
@@ -1545,7 +1709,8 @@ class NewInvoiceActivity : ChildActivity() {
                         } else {
                             db.updateInvoice(id, d)
                         }
-                        runOnUiThread { progress.dismiss(); finish() }
+                        // **المسودة بتتمسح بعد الحفظ**: المستند بقى في القاعدة، مفيش شغل معلّق.
+                        runOnUiThread { InvoiceDraftStore.clear(this); progress.dismiss(); finish() }
                         null
                     } catch (e: Throwable) {
                         e

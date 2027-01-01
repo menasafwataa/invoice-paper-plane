@@ -95,6 +95,18 @@ class InvoiceActivity : ChildActivity() {
             })
         }
         if (detail.kept) {
+            // **نسخ الفاتورة** (#38): نفس الطرف والبنود والخصم، برقم وتاريخ النهاردة — الفاتورة
+            // المتكررة كل أسبوع بنفس العميل والبنود هي أكتر حاجة بتتكرر في شغل الجملة.
+            col.addView(
+                Tokens.action(this, "نسخ الفاتورة").apply {
+                    setOnClickListener {
+                        startActivity(
+                            android.content.Intent(this@InvoiceActivity, NewInvoiceActivity::class.java)
+                                .putExtra("copyId", detail.id)
+                        )
+                    }
+                }
+            )
             col.addView(
                 Tokens.action(this, "تعديل الفاتورة", primary = true).apply {
                     setOnClickListener {
