@@ -2107,6 +2107,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val where = ArrayList<String>()
         val args = ArrayList<Any?>()
         where.add("1=1")
+        // **السندات بتاعة الشركة النشطة بس** (١ يناير ٢٠٢٧).
+        where.add(companyClause("y"))
         f.fromDay?.takeIf { it.isNotBlank() }?.let { where.add("y.cairo_day >= ?"); args.add(it) }
         f.toDay?.takeIf { it.isNotBlank() }?.let { where.add("y.cairo_day <= ?"); args.add(it) }
         f.partyType?.takeIf { it.isNotBlank() }?.let { where.add("y.party_type = ?"); args.add(it) }
@@ -3983,6 +3985,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                       COALESCE(SUM(COALESCE(commission_amount,0)), 0)
                FROM invoices
                WHERE COALESCE(kept,1) = 1 AND cairo_day >= ? AND cairo_day <= ?
+                 AND """ + companyClause() + """
                  AND rep_id IS NOT NULL AND rep_id <> ''
                GROUP BY COALESCE(rep_id,'')
                ORDER BY 6 DESC""",
@@ -4035,7 +4038,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                       COALESCE(SUM(CASE WHEN balance > 0.004 THEN 1 ELSE 0 END), 0),
                       COALESCE(SUM(CASE WHEN ABS(balance) <= 0.004 THEN 1 ELSE 0 END), 0),
                       COALESCE(SUM(CASE WHEN balance < -0.004 THEN 1 ELSE 0 END), 0)
-               FROM parties WHERE kind = 'customer'""",
+               FROM parties WHERE kind = 'customer' AND """ + companyClause(),
             emptyList<String>(),
         ).firstOrNull()
         return Receivables(
@@ -4975,6 +4978,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                JOIN invoices i ON i.id = t.invoice_id
                LEFT JOIN products p ON p.id = t.product_id
                WHERE COALESCE(i.kept,1) = 1 AND i.cairo_day >= ? AND i.cairo_day <= ?
+                 AND """ + companyClause("i") + """
                GROUP BY COALESCE(t.product_id, '')
                ORDER BY 4 DESC LIMIT ?""",
             listOf(fromDay, toDay, limit),
@@ -5055,6 +5059,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                          AND COALESCE(t.unit_cost,0) > 0)
                FROM invoices i
                WHERE COALESCE(i.kept,1) = 1 AND i.cairo_day >= ? AND i.cairo_day <= ?
+                 AND """ + companyClause("i") + """
                  AND i.type IN ('cash_sale','credit_sale','sale_return')""",
             listOf(fromDay, toDay),
         )
@@ -5915,6 +5920,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             """SELECT id, COALESCE(type,''), COALESCE(extra_charges_raw,'')
                FROM invoices
                WHERE COALESCE(kept,1) = 1 AND cairo_day >= ? AND cairo_day <= ?
+                 AND """ + companyClause() + """
                  AND type IN ('cash_sale','credit_sale','sale_return')
                  AND COALESCE(extra_charges,0) <> 0 AND LENGTH(COALESCE(extra_charges_raw,'')) > 0""",
             listOf(fromDay, toDay),
@@ -6122,17 +6128,20 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                       COALESCE((SELECT SUM(CASE WHEN i.type IN ('cash_sale','credit_sale') THEN i.total
                                                 WHEN i.type = 'sale_return' THEN -i.total ELSE 0 END)
                                 FROM invoices i WHERE i.party_key = p.id AND COALESCE(i.kept,1) = 1
+                                  AND """ + companyClause("i") + """
                                   AND i.cairo_day >= ? AND i.cairo_day <= ?), 0),
                       -- **المحصّل بينزل بالكاش اللي رجع** (قاعدة الويب: الفاتورة هي المسار الوحيد)
                       COALESCE((SELECT SUM(-y.voucher_delta) FROM payments y
                                 WHERE y.party_key = p.id AND y.id NOT LIKE 'refund-%'
+                                  AND """ + companyClause("y") + """
                                   AND y.cairo_day >= ? AND y.cairo_day <= ?), 0)
                         - COALESCE((SELECT SUM(COALESCE(i.refund_cash,0)) FROM invoices i
                                 WHERE i.party_key = p.id AND COALESCE(i.kept,1) = 1
+                                  AND """ + companyClause("i") + """
                                   AND i.type IN ('sale_return','purchase_return')
                                   AND i.cairo_day >= ? AND i.cairo_day <= ?), 0),
                       COALESCE(p.balance, 0)
-               FROM parties p WHERE p.kind = ?
+               FROM parties p WHERE p.kind = ? AND """ + companyClause("p") + """
                ORDER BY ABS(COALESCE(p.balance,0)) DESC LIMIT ?""",
             listOf(fromDay, toDay, fromDay, toDay, fromDay, toDay, fromDay, toDay, kind, limit),
         ).map {
@@ -6155,6 +6164,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                  COUNT(*)
                FROM invoices
                WHERE COALESCE(kept,1) = 1 AND cairo_day >= ? AND cairo_day <= ?
+                 AND """ + companyClause() + """
                GROUP BY cairo_day ORDER BY cairo_day DESC LIMIT ?""",
             listOf(fromDay, toDay, limit),
         ).map {
@@ -6858,7 +6868,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             """SELECT id, name, unit, sale_price,
                       CASE WHEN barcode $eq THEN 0 ELSE 1 END AS hit
                FROM products
-               WHERE barcode $eq OR code $eq
+               WHERE (barcode $eq OR code $eq) AND """ + companyClause() + """
                ORDER BY hit, name LIMIT 5""",
             listOf(code, code, code),
         )
@@ -6867,7 +6877,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     /** الباركود اللي بيتطبع على الليبل: الباركود، ولو فاضي الكود القديم (زي ما كان قبل كده). */
     fun barcodeFor(productId: String): String? =
         sql.query(
-            "SELECT COALESCE(NULLIF(TRIM(barcode), ''), NULLIF(TRIM(code), '')) FROM products WHERE id = ? LIMIT 1",
+            "SELECT COALESCE(NULLIF(TRIM(barcode), ''), NULLIF(TRIM(code), '')) FROM products WHERE id = ? AND " +
+                companyClause() + " LIMIT 1",
             listOf(productId),
         ).firstOrNull()?.get(0) as? String
 
@@ -6876,7 +6887,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val code = barcode.trim()
         if (code.isEmpty()) return null
         return sql.query(
-            "SELECT name FROM products WHERE barcode = ? AND id <> ? LIMIT 1",
+            "SELECT name FROM products WHERE barcode = ? AND id <> ? AND " + companyClause() + " LIMIT 1",
             listOf(code, excludeId ?: ""),
         ).firstOrNull()?.get(0) as? String
     }
