@@ -588,14 +588,15 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             """CREATE TABLE IF NOT EXISTS reps (
                 id TEXT PRIMARY KEY, name TEXT, phone TEXT,
                 commission_rate REAL DEFAULT 0, commission_fixed REAL DEFAULT 0, created_ms INTEGER
-            "ALTER TABLE products ADD COLUMN created_ms INTEGER",
-            "ALTER TABLE parties ADD COLUMN created_ms INTEGER",
             )"""
         )
         // **مش بنعتمد على العلامة لوحدها**: العلامة بتتحط وقت `createSchema`، وممكن جدول يكون
         // لسه ناقص عمود (قاعدة قديمة أو جدول اتبني بشكل أقدم). كل الأوامر تحت آمنة التكرار —
         // الـALTER بيفشل لو العمود موجود (وبنمسكه)، والفهارس `IF NOT EXISTS`.
         for (alter in listOf(
+            // **تاريخ الإضافة** على قاعدة قديمة: «الأحدث» في الأصناف والأطراف.
+            "ALTER TABLE products ADD COLUMN created_ms INTEGER",
+            "ALTER TABLE parties ADD COLUMN created_ms INTEGER",
             "ALTER TABLE invoices ADD COLUMN party_kind TEXT",
             "ALTER TABLE invoices ADD COLUMN pay_method TEXT",
             "ALTER TABLE products ADD COLUMN unit3_name TEXT",
