@@ -59,6 +59,13 @@ class BackupActivity : ChildActivity() {
         val restore = Tokens.action(this, "استرجع من ملف")
         restore.setOnClickListener { askWhichFile() }
         top.addView(restore)
+
+        // **«احفظ الفواتير»**: البرنامج اللي مينا جاي منه. الكود كان جاهز ومتست بس مش موصول
+        // بأي زرار — فالمستخدم ما كانش يقدر يستورد بياناته. الاستيراد بيكتب فوق اللي على
+        // الجهاز، فبنأكد قبل ما نبدأ، وبناخد نسخة أمان الأول.
+        val hafez = Tokens.action(this, "استورد من احفظ الفواتير")
+        hafez.setOnClickListener { confirmHafez() }
+        top.addView(hafez)
         col.addView(top)
 
         val data = card()
@@ -132,6 +139,103 @@ class BackupActivity : ChildActivity() {
     }
 
     // ---------- استعادة ----------
+
+    /** تأكيد قبل الكتابة فوق البيانات — الاستيراد بيستبدل اللي على الجهاز. */
+    private fun confirmHafez() {
+        val before = try { deviceNumbers() } catch (e: Throwable) { null }
+        val now = if (before == null) "الجهاز فاضي حاليًا." else
+            "اللي على الجهاز دلوقتي: " + BackupReport.count(before.totalRows) + " صف."
+        Tokens.dialog(this)
+            .setTitle("استيراد من احفظ الفواتير")
+            .setMessage(
+                "ده هيستبدل البيانات اللي على الجهاز. نسخة أمان بتتاخد الأول. تكمل؟\n\n" + now,
+            )
+            .setPositiveButton("كمّل") { _, _ -> pickHafezFile() }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun pickHafezFile() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            // **مفيش شرط امتداد**: النوع بيتحدد من أول بايتات الملف (gzip ولا SQLite).
+            type = "*/*"
+        }
+        startActivityForResult(i, 73)
+    }
+
+    /**
+     * **استيراد «احفظ الفواتير»** — نفس مبدأ الاستعادة: نسخة أمان، قاعدة مرحلة، تبديل مرة
+     * واحدة، وأرقام بتتعرض في الآخر. ولو أي حاجة وقعت، اللي كان على الجهاز بيرجع.
+     */
+    private fun importHafezFrom(uri: android.net.Uri) {
+        status.text = "بيقرا الملف…"
+        Thread {
+            var safety: File? = null
+            val src = File(cacheDir, "hafez-in-${System.nanoTime()}.db")
+            try {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    src.outputStream().use { input.copyTo(it, 1 shl 16) }
+                } ?: throw IllegalStateException("مش قادر أقرا الملف")
+
+                val head = ByteArray(15)
+                val got = src.inputStream().use { it.read(head) }
+                val isSqlite = got == 15 && String(head, Charsets.US_ASCII) == "SQLite format 3"
+
+                // **نسخة أمان الأول** — نفس اللي بتعمله الاستعادة.
+                safety = BackupRestore(db, cacheDir).safetyCopy()
+                val started = System.currentTimeMillis()
+                runOnUiThread { status.text = "بيستورد…" }
+
+                if (!isSqlite) {
+                    // ملف نسخة احتياطية مندوب → نفس مسار الاستعادة بالتحقق الكامل.
+                    runOnUiThread { status.text = "الملف ده نسخة احتياطية — بيروح لمسار الاستعادة" }
+                    try { src.delete() } catch (ignored: Throwable) {}
+                    restoreFrom(uri)
+                    return@Thread
+                } else {
+                    val stats = AndroidDb.importHafezStaged(
+                        this,
+                        src,
+                        onProgress = { line -> runOnUiThread { status.text = "بيستورد… $line" } },
+                    )
+                    db = AndroidDb.get(this)
+                    val secs = (System.currentTimeMillis() - started) / 1000.0
+                    val after = deviceNumbers()
+                    val lines = ArrayList<String>()
+                    lines.add("فاتورة: " + stats.invoices + " · بند: " + stats.items + " · سند: " + stats.payments)
+                    lines.add("الصفوف على الجهاز: " + BackupReport.count(after?.totalRows ?: 0))
+                    lines.add("الوقت: " + String.format(java.util.Locale.US, "%.1f", secs) + " ثانية")
+                    // **تحقق بعد الاستيراد**: لو مفيش فواتير خالص على الجهاز، الاستيراد ما جابش
+                    // حاجة — بنرجّع النسخة اللي كانت قبل ما نلمسها.
+                    if ((after?.totalRows ?: 0) <= 0L) {
+                        safety?.let { back ->
+                            AndroidDb.importStaged(this, back.inputStream())
+                            db = AndroidDb.get(this)
+                        }
+                        show("الاستيراد ما جابش بيانات — رجّعت اللي كان على الجهاز", lines)
+                        return@Thread
+                    }
+                    show("✓ استيراد احفظ الفواتير تم", lines)
+                }
+                build()
+            } catch (e: Throwable) {
+                val back = safety
+                if (back != null) {
+                    try {
+                        AndroidDb.importStaged(this, back.inputStream())
+                        db = AndroidDb.get(this)
+                    } catch (ignored: Throwable) {}
+                }
+                show(
+                    "الاستيراد وقف" + (if (back != null) " — رجّعت اللي كان على الجهاز" else ""),
+                    listOf((e.message ?: e.javaClass.simpleName)),
+                )
+            } finally {
+                try { src.delete() } catch (ignored: Throwable) {}
+            }
+        }
+    }
 
     private fun askWhichFile() {
         val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -239,6 +343,7 @@ class BackupActivity : ChildActivity() {
         when (requestCode) {
             71 -> writeBackupTo(uri)
             72 -> restoreFrom(uri)
+            73 -> importHafezFrom(uri)
         }
     }
 
