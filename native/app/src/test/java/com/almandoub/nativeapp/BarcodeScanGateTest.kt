@@ -7,6 +7,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,9 +27,31 @@ class BarcodeScanGateTest {
 
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
 
-    /** نفس اللي بيحصل لما الترخيص يتفعّل: تاريخ انتهاء في المستقبل على الجهاز. */
+    private val testCode = "V2.201000000000.2099-12-31.TEST"
+
+    /**
+     * **تفعيل للاختبار**: بنحقن دالة تحقق بدل المفتاح الحقيقي.
+     *
+     * قبل كده كان بيكتب كود وهمي غير موقّع ويفترض إنه يعدي — وده بالظبط اللي اتقفل: الترخيص
+     * بيتحقق منه بالتوقيع **كل مرة**. الاختبار ده بيقيس **البوابة** (المنع قبل التفعيل والمرور
+     * بعده)، مش التشفير، فبيحقن تحققًا مزيّفًا للكود بتاعه وبس. الإنتاج ما بيشوفش الحقن ده.
+     */
     private fun activate() {
-        StoreInfo.saveLicense(ctx, "V2.201000000000.2099-12-31.TEST", "2099-12-31", "+201000000000", "XXXXX-XXXXX")
+        val device = StoreInfo.deviceFingerprint(ctx)
+        LicenseStore.verifier = { code, d, today ->
+            if (code == testCode && d == device) {
+                License.Result.Ok(License.License(code, "2099-12-31", "201000000000", d))
+            } else {
+                License.Result.Bad("الكود غلط أو متعدّل.")
+            }
+        }
+        StoreInfo.saveLicense(ctx, testCode, "2099-12-31", "201000000000", device)
+    }
+
+    /** **مفيش حقن بيفضل شغّال بعد الاختبار**: التحقق الحقيقي بيرجع زي ما كان. */
+    @After
+    fun clearVerifier() {
+        LicenseStore.resetVerifier()
     }
 
     @Test

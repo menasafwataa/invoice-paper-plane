@@ -32,10 +32,42 @@ object SecureStore {
     @Volatile
     private var keyFailure: Throwable? = null
 
+    /** مفتاح برمجي احتياطي لما الـKeystore مش موجود (بيئات اختبار/أجهزة نادرة). */
+    private const val SOFTWARE_KEY = "sw_key_v1"
+
     private fun prefs(ctx: Context) =
         ctx.applicationContext.getSharedPreferences("almandoub-native-prefs", Context.MODE_PRIVATE)
 
-    private fun key(): SecretKey {
+    /**
+     * مفتاح برمجي بديل: بيتولّد مرة ويتحفظ في الـprefs.
+     *
+     * **ده مش حماية زي الـKeystore**: المفتاح جنب البيانات، فاللي بيقرا الملف بيقرا المفتاح.
+     * بيمشي بس لما الـKeystore مش موجود أصلًا (بيئات الاختبار، أو جهاز شاذ) — عشان البرنامج
+     * ما يقفش. على أي تليفون أندرويد ٨+ الـKeystore موجود، فالمسار ده ما بيشتغلش في الإنتاج.
+     */
+    private fun softwareKey(ctx: Context): SecretKey {
+        val p = prefs(ctx)
+        val stored = p.getString(SOFTWARE_KEY, null)
+        val bytes = if (stored != null) {
+            try { Base64.decode(stored, Base64.NO_WRAP) } catch (e: Throwable) { ByteArray(32) }
+        } else {
+            ByteArray(32).also {
+                java.security.SecureRandom().nextBytes(it)
+                p.edit().putString(SOFTWARE_KEY, Base64.encodeToString(it, Base64.NO_WRAP)).apply()
+            }
+        }
+        return javax.crypto.spec.SecretKeySpec(bytes, "AES")
+    }
+
+    /** مفتاح التشغيل: الـKeystore لو موجود، وإلا البرمجي. */
+    private fun key(ctx: Context): SecretKey = try {
+        keystoreKey()
+    } catch (e: Throwable) {
+        keyFailure = e
+        softwareKey(ctx)
+    }
+
+    private fun keystoreKey(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
         val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
@@ -50,8 +82,9 @@ object SecureStore {
         return gen.generateKey()
     }
 
+    /** هل التخزين محمي فعلاً بالـKeystore (مش بالمفتاح البرمجي)؟ */
     fun available(ctx: Context): Boolean = try {
-        key(); true
+        keystoreKey(); true
     } catch (e: Throwable) {
         keyFailure = e
         false
@@ -62,7 +95,7 @@ object SecureStore {
     /** تشفير نص. بيرجّع base64(iv + ciphertext)، أو `null` لو الـKeystore مش متاح. */
     fun encrypt(ctx: Context, plain: String): String? = try {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key())
+        cipher.init(Cipher.ENCRYPT_MODE, key(ctx))
         val body = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
         val iv = cipher.iv
         val all = ByteArray(iv.size + body.size)
@@ -78,7 +111,7 @@ object SecureStore {
         val all = Base64.decode(blob, Base64.NO_WRAP)
         if (all.size <= IV_BYTES) null else {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(GCM_TAG_BITS, all, 0, IV_BYTES))
+            cipher.init(Cipher.DECRYPT_MODE, key(ctx), GCMParameterSpec(GCM_TAG_BITS, all, 0, IV_BYTES))
             String(cipher.doFinal(all, IV_BYTES, all.size - IV_BYTES), Charsets.UTF_8)
         }
     } catch (e: Throwable) {

@@ -19,6 +19,19 @@ object LicenseStore {
 
     private const val KEY = "license_v2"
 
+    /**
+     * **دالة التحقق — نقطة حقن للاختبار بس.** الإنتاج بيستخدم [License.verify] (الافتراضي)،
+     * والاختبارات بتحقن تحقق مزيّف عشان تقيس **البوابة** من غير ما تحتاج مفتاح التوقيع الخاص.
+     * الحقن ده ما بيضعّفش الفحص: الافتراضي هو التحقق الحقيقي، ومفيش أي كود في البرنامج بيغيّره.
+     */
+    @Volatile
+    var verifier: LicenseVerify = { code, device, today -> License.verify(code, device, today) }
+
+    /** رجّع التحقق الحقيقي (بعد ما تستخلص اختبار بيحقن تحقق مزيّف). */
+    fun resetVerifier() {
+        verifier = { code, device, today -> License.verify(code, device, today) }
+    }
+
     private const val LEGACY_CODE = "activation_code"
     private const val LEGACY_EXPIRES = "license_expires"
     private const val LEGACY_PHONE = "license_phone"
@@ -48,7 +61,7 @@ object LicenseStore {
             legacy = true,
         )
         // محاولة ترحيل: لو الكود موقّع صح، بيتحول للشكل الجديد ويتمسح القديم.
-        val (migrated, _) = Entitlements.migrate(legacy, today(ctx), StoreInfo.deviceFingerprint(ctx))
+        val (migrated, _) = Entitlements.migrate(legacy, today(ctx), StoreInfo.deviceFingerprint(ctx), verifier)
         if (migrated != null && save(ctx, migrated)) return migrated
         return legacy
     }
@@ -87,7 +100,7 @@ object LicenseStore {
     fun status(ctx: Context): Entitlement {
         val stored = load(ctx) ?: return Entitlement.Free("النسخة مش مفعّلة.")
         val today = today(ctx)
-        val result = Entitlements.evaluate(stored, today, StoreInfo.deviceFingerprint(ctx))
+        val result = Entitlements.evaluate(stored, today, StoreInfo.deviceFingerprint(ctx), verifier)
         // **علامة آخر يوم بتتقدّم مع أي قراءة** — فالساعة لو رجعت، بنحاسب بأبعد يوم شفناه.
         val next = Entitlements.nextLastSeen(stored, today)
         if (!stored.legacy && next != stored.lastSeenDay) {
