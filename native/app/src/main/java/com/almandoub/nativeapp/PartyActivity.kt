@@ -48,6 +48,8 @@ class PartyActivity : ChildActivity() {
             setPadding(24, 24, 24, 40)
         }
         val scroll = ScrollView(this); scroll.addView(col)
+        // **الشاشة بترسم فاضية على طول**، والحساب بيتقري في الخلفية (١ يناير ٢٠٢٧).
+        setContentView(scroll)
 
         // **افتراضيًا الشهر الحالي** — ده اللي المندوب بيسأل عنه أغلب الوقت.
         if (fromIso == null && toIso == null && !periodChosen) {
@@ -55,10 +57,28 @@ class PartyActivity : ChildActivity() {
             fromIso = today.withDayOfMonth(1).toString()
             toIso = today.toString()
         }
-        val st = try { id?.let { AndroidDb.get(this).partyStatement(it, fromIso, toIso) } } catch (e: Throwable) {
-            col.addView(warn("مش قادر يقرا الحساب: ${e.message}")); setContentView(scroll); return
-        }
-        if (st == null) { col.addView(warn("الحساب مش موجود")); setContentView(scroll); return }
+        // **كشف الحساب بره الـmain thread**: ١١٣ مللي أول فتحة على بيانات مينا (٥٠٢ سطر)،
+        // وكانت بتتنفذ قبل ما الشاشة ترسم أصلًا.
+        Thread {
+            var err: String? = null
+            val st = try {
+                id?.let { AndroidDb.get(this).partyStatement(it, fromIso, toIso) }
+            } catch (e: Throwable) {
+                err = e.message
+                null
+            }
+            runOnUiThread {
+                if (st == null) {
+                    col.addView(warn(if (err != null) "مش قادر يقرا الحساب: $err" else "الحساب مش موجود"))
+                    return@runOnUiThread
+                }
+                fillStatement(col, st, started)
+            }
+        }.start()
+    }
+
+    /** كل اللي بيتبني من نتيجة الحساب — بيتنادى بعد ما الاستعلام يخلص في الخلفية. */
+    private fun fillStatement(col: LinearLayout, st: BackupStore.Statement, started: Long) {
 
         col.addView(title(st.name))
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -199,7 +219,6 @@ class PartyActivity : ChildActivity() {
             col.addView(tv)
         }
         col.addView(small("فتح الشاشة: ${SystemClock.uptimeMillis() - started} مللي"))
-        setContentView(scroll)
     }
 
     private var periodChosen = false
