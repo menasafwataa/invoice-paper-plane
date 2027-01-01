@@ -367,8 +367,21 @@ class ChequeStore(sql: Sql, private val store: BackupStore) : RowFile(sql, store
         )
     }
 
+
+    /**
+     * **شرط الشركة النشطة**: `company_id = ? OR company_id IS NULL`.
+     *
+     * الصف اللي لسه ما اتختمش بيتعرض بدل ما يختفي — مينا شغال بشركة واحدة، وصف قديم مختفي =
+     * شيك أو عهدة ضايعة. لما كل الصفوف تتختم، الشرط يتشال من هنا في مكان واحد.
+     */
+    private fun companyClause(alias: String = ""): String {
+        val col = if (alias.isEmpty()) "company_id" else alias + ".company_id"
+        val id = store.companyId().replace("'", "''")
+        return "(" + col + " = '" + id + "' OR " + col + " IS NULL)"
+    }
+
     private fun where(status: String?, query: String?): Pair<String, MutableList<Any?>> {
-        val w = StringBuilder("1=1")
+        val w = StringBuilder("1=1 AND " + companyClause())
         val args = ArrayList<Any?>()
         if (!status.isNullOrBlank() && status != "all") {
             w.append(" AND status = ?")
@@ -407,6 +420,7 @@ class ChequeStore(sql: Sql, private val store: BackupStore) : RowFile(sql, store
     fun overdue(today: String = today()): List<Cheque> =
         sql.query(
             """SELECT $COLUMNS FROM cheques WHERE status = 'pending' AND COALESCE(due_date,'') <> '' AND due_date < ?
+               AND """ + companyClause() + """
                ORDER BY due_date ASC LIMIT 200""",
             listOf(today),
         ).mapNotNull { row(it, today) }
@@ -414,19 +428,19 @@ class ChequeStore(sql: Sql, private val store: BackupStore) : RowFile(sql, store
     fun summary(today: String = today()): Summary {
         val month = today.substring(0, 7)
         val pending = sql.query(
-            "SELECT COALESCE(SUM(amount),0), COUNT(*) FROM cheques WHERE status = 'pending'",
+            "SELECT COALESCE(SUM(amount),0), COUNT(*) FROM cheques WHERE status = 'pending' AND " + companyClause(),
             emptyList<String>(),
         ).firstOrNull()
         val late = sql.query(
-            "SELECT COALESCE(SUM(amount),0), COUNT(*) FROM cheques WHERE status = 'pending' AND due_date < ?",
+            "SELECT COALESCE(SUM(amount),0), COUNT(*) FROM cheques WHERE status = 'pending' AND due_date < ? AND " + companyClause(),
             listOf(today),
         ).firstOrNull()
         // **شهر القاهرة مش UTC**: التحصيل بيتحسب بالشهر اللي على الشاشة.
         val collected = sql.query(
-            "SELECT COALESCE(SUM(amount),0) FROM cheques WHERE status = 'collected' AND substr(COALESCE(collected_at,''),1,7) = ?",
+            "SELECT COALESCE(SUM(amount),0) FROM cheques WHERE status = 'collected' AND substr(COALESCE(collected_at,''),1,7) = ? AND " + companyClause(),
             listOf(month),
         ).firstOrNull()
-        val counts = sql.query("SELECT status, COUNT(*) FROM cheques GROUP BY status", emptyList<String>())
+        val counts = sql.query("SELECT status, COUNT(*) FROM cheques WHERE " + companyClause() + " GROUP BY status", emptyList<String>())
             .associate { (it[0] as? String ?: PENDING) to ((it[1] as? Number)?.toInt() ?: 0) }
         return Summary(
             pending = Money.round2((pending?.get(0) as? Number)?.toDouble() ?: 0.0),

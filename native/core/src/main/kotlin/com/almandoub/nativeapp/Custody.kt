@@ -211,8 +211,21 @@ class CustodyStore(sql: Sql, private val store: BackupStore) : RowFile(sql, stor
     )
 
     /** شرط واحد للفلترة بالمندوب والبحث (اسم المندوب · المبلغ · الملاحظة · التاريخ). */
+
+    /**
+     * **شرط الشركة النشطة**: `company_id = ? OR company_id IS NULL`.
+     *
+     * الصف اللي لسه ما اتختمش بيتعرض بدل ما يختفي — مينا شغال بشركة واحدة، وصف قديم مختفي =
+     * شيك أو عهدة ضايعة. لما كل الصفوف تتختم، الشرط يتشال من هنا في مكان واحد.
+     */
+    private fun companyClause(alias: String = ""): String {
+        val col = if (alias.isEmpty()) "company_id" else alias + ".company_id"
+        val id = store.companyId().replace("'", "''")
+        return "(" + col + " = '" + id + "' OR " + col + " IS NULL)"
+    }
+
     private fun where(memberId: String?, query: String?): Pair<String, ArrayList<Any?>> {
-        val w = StringBuilder("1=1")
+        val w = StringBuilder("1=1 AND " + companyClause())
         val args = ArrayList<Any?>()
         if (!memberId.isNullOrBlank()) {
             w.append(" AND member_id = ?")
@@ -254,7 +267,7 @@ class CustodyStore(sql: Sql, private val store: BackupStore) : RowFile(sql, stor
             """SELECT member_id,
                       COALESCE(SUM(CASE WHEN kind = 'give' THEN amount ELSE 0 END),0),
                       COALESCE(SUM(CASE WHEN kind = 'settle' THEN amount ELSE 0 END),0)
-               FROM rep_advances GROUP BY member_id""",
+               FROM rep_advances WHERE """ + companyClause() + """ GROUP BY member_id""",
             emptyList<String>(),
         ).associate {
             (it[0] as? String ?: "") to

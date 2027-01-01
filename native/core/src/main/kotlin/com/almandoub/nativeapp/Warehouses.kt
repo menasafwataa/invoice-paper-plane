@@ -176,6 +176,19 @@ class WarehouseStore(sql: Sql, private val store: BackupStore) : RowFile(sql, st
     /** **شركة الصف**: اللي جاية مع الملف لو موجودة، وإلا الشركة النشطة (قرار مينا ١ يناير ٢٠٢٧). */
     private fun companyOf(row: JSONObject): String = str(row, "company_id") ?: store.companyId()
 
+
+    /**
+     * **شرط الشركة النشطة**: `company_id = ? OR company_id IS NULL`.
+     *
+     * الصف اللي لسه ما اتختمش بيتعرض بدل ما يختفي — مينا شغال بشركة واحدة، ومخزن أو رصيد مختفي
+     * = رقم غلط. ولما كل الصفوف تتختم، الشرط يتشال من هنا في مكان واحد.
+     */
+    private fun companyClause(alias: String = ""): String {
+        val col = if (alias.isEmpty()) "company_id" else alias + ".company_id"
+        val id = store.companyId().replace("'", "''")
+        return "(" + col + " = '" + id + "' OR " + col + " IS NULL)"
+    }
+
     private fun msOf(at: String): Long? = try {
         if (at.isBlank()) null else Instant.parse(at).toEpochMilli()
     } catch (e: Exception) {
@@ -188,7 +201,7 @@ class WarehouseStore(sql: Sql, private val store: BackupStore) : RowFile(sql, st
 
     /** **الأحدث فوق** (قرار مينا ١٨ ديسمبر: الفواتير والحسابات والحاجات اللي زي دي الأحدث الأول). */
     fun warehouses(): List<Warehouse> = sql.query(
-        "SELECT id, COALESCE(name,''), COALESCE(kind,'main'), member_id, COALESCE(created_at,'') FROM warehouses ORDER BY COALESCE(created_ms,0) DESC, name",
+        "SELECT id, COALESCE(name,''), COALESCE(kind,'main'), member_id, COALESCE(created_at,'') FROM warehouses WHERE " + companyClause() + " ORDER BY COALESCE(created_ms,0) DESC, name",
         emptyList<String>(),
     ).map {
         Warehouse(it[0] as String, it[1] as? String ?: "", it[2] as? String ?: MAIN, it[3] as? String, it[4] as? String ?: "")
@@ -251,7 +264,7 @@ class WarehouseStore(sql: Sql, private val store: BackupStore) : RowFile(sql, st
      */
     fun homeWarehouseId(): String? =
         sql.query(
-            "SELECT id FROM warehouses ORDER BY COALESCE(created_ms,0), COALESCE(name,''), id LIMIT 1",
+            "SELECT id FROM warehouses WHERE " + companyClause() + " ORDER BY COALESCE(created_ms,0), COALESCE(name,''), id LIMIT 1",
             emptyList<String>(),
         ).firstOrNull()?.get(0) as? String
 
@@ -261,11 +274,13 @@ class WarehouseStore(sql: Sql, private val store: BackupStore) : RowFile(sql, st
                      FROM product_stock s
                      JOIN warehouses w ON w.id = s.warehouse_id
                      JOIN products p ON p.id = s.product_id
+                    WHERE """ + companyClause("s") + """
                    UNION ALL
                    SELECT m.product_id AS product_id, m.warehouse_id AS warehouse_id, COALESCE(m.qty,0) AS qty
                      FROM stock_movements m
                      JOIN warehouses w2 ON w2.id = m.warehouse_id
-                     JOIN products p2 ON p2.id = m.product_id"""
+                     JOIN products p2 ON p2.id = m.product_id
+                    WHERE """ + companyClause("m")
 
     /** اللي متخصّص لمخازن غير المخزن الأول، صنف صنف. */
     private val allocatedElsewhereRows: String
@@ -282,11 +297,11 @@ class WarehouseStore(sql: Sql, private val store: BackupStore) : RowFile(sql, st
     private val allocOfProductRows: String
         get() = """SELECT s.warehouse_id AS warehouse_id, COALESCE(s.qty,0) AS qty
                      FROM product_stock s JOIN warehouses w ON w.id = s.warehouse_id
-                    WHERE s.product_id = ?
+                    WHERE s.product_id = ? AND """ + companyClause("s") + """
                    UNION ALL
                    SELECT m.warehouse_id AS warehouse_id, COALESCE(m.qty,0) AS qty
                      FROM stock_movements m JOIN warehouses w2 ON w2.id = m.warehouse_id
-                    WHERE m.product_id = ?"""
+                    WHERE m.product_id = ? AND """ + companyClause("m")
 
     /** رصيد الصنف اللي الشاشات بتقراه — نفس رقم شاشة المخزون. */
     private fun productQty(productId: String): Double =
@@ -295,7 +310,7 @@ class WarehouseStore(sql: Sql, private val store: BackupStore) : RowFile(sql, st
 
     /** إجمالي كل الأصناف — نفس مجموع أرصدة شاشة المخزون. */
     private fun companyQty(): Double =
-        (sql.query("SELECT COALESCE(SUM(COALESCE(qty_on_hand, COALESCE(qty,0))),0) FROM products", emptyList<String>())
+        (sql.query("SELECT COALESCE(SUM(COALESCE(qty_on_hand, COALESCE(qty,0))),0) FROM products WHERE " + companyClause(), emptyList<String>())
             .firstOrNull()?.get(0) as? Number)?.toDouble() ?: 0.0
 
     private fun allocatedElsewhere(productId: String, homeId: String): Double =
@@ -638,7 +653,7 @@ class WarehouseStore(sql: Sql, private val store: BackupStore) : RowFile(sql, st
 
     /** **سجل التحويلات**: الأحدث أول، والمطلوب فوق عشان يبان اللي محتاج تنفيذ. */
     fun transfers(status: String? = null, offset: Int = 0, limit: Int = 50): List<Transfer> {
-        val w = StringBuilder("1=1")
+        val w = StringBuilder("1=1 AND " + companyClause())
         val args = ArrayList<Any?>()
         if (!status.isNullOrBlank() && status != "all") {
             w.append(" AND status = ?")
@@ -655,7 +670,7 @@ class WarehouseStore(sql: Sql, private val store: BackupStore) : RowFile(sql, st
     }
 
     fun transferCount(status: String? = null): Int {
-        val w = StringBuilder("1=1")
+        val w = StringBuilder("1=1 AND " + companyClause())
         val args = ArrayList<Any?>()
         if (!status.isNullOrBlank() && status != "all") {
             w.append(" AND status = ?")
@@ -667,7 +682,7 @@ class WarehouseStore(sql: Sql, private val store: BackupStore) : RowFile(sql, st
     /** حركات صنف في المخازن — الشاشة بتقول الحركة اللي ورا الرقم. */
     fun movements(productId: String, limit: Int = 50): List<Triple<String, Double, String>> =
         sql.query(
-            "SELECT COALESCE(warehouse_id,''), COALESCE(qty,0), COALESCE(created_at,'') FROM stock_movements WHERE product_id = ? ORDER BY COALESCE(created_ms,0) DESC LIMIT ?",
+            "SELECT COALESCE(warehouse_id,''), COALESCE(qty,0), COALESCE(created_at,'') FROM stock_movements WHERE product_id = ? AND " + companyClause() + " ORDER BY COALESCE(created_ms,0) DESC LIMIT ?",
             listOf(productId, limit),
         ).map { Triple(it[0] as? String ?: "", (it[1] as? Number)?.toDouble() ?: 0.0, it[2] as? String ?: "") }
 }

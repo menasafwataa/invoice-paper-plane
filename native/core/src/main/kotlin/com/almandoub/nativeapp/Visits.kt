@@ -230,6 +230,19 @@ class VisitStore(sql: Sql, private val store: BackupStore) : RowFile(sql, store)
         return (sql.query("SELECT COUNT(*) FROM customer_visits WHERE $w", args).firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
     }
 
+
+    /**
+     * **شرط الشركة النشطة**: `company_id = ? OR company_id IS NULL`.
+     *
+     * الصف اللي لسه ما اتختمش بيتعرض بدل ما يختفي — مينا شغال بشركة واحدة، وصف قديم مختفي =
+     * شيك أو عهدة ضايعة. لما كل الصفوف تتختم، الشرط يتشال من هنا في مكان واحد.
+     */
+    private fun companyClause(alias: String = ""): String {
+        val col = if (alias.isEmpty()) "company_id" else alias + ".company_id"
+        val id = store.companyId().replace("'", "''")
+        return "(" + col + " = '" + id + "' OR " + col + " IS NULL)"
+    }
+
     private fun where(
         customerId: String?,
         by: String?,
@@ -237,7 +250,7 @@ class VisitStore(sql: Sql, private val store: BackupStore) : RowFile(sql, store)
         to: String?,
         query: String?,
     ): Pair<String, MutableList<Any?>> {
-        val w = StringBuilder("1=1")
+        val w = StringBuilder("1=1 AND " + companyClause())
         val args = ArrayList<Any?>()
         if (!customerId.isNullOrBlank()) {
             w.append(" AND customer_id = ?")
@@ -269,6 +282,6 @@ class VisitStore(sql: Sql, private val store: BackupStore) : RowFile(sql, store)
 
     /** عدد الزيارات في اليوم — للرئيسية والشاشة. */
     fun countOn(day: String): Int =
-        (sql.query("SELECT COUNT(*) FROM customer_visits WHERE cairo_day = ?", listOf(day))
+        (sql.query("SELECT COUNT(*) FROM customer_visits WHERE cairo_day = ? AND " + companyClause(), listOf(day))
             .firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
 }
