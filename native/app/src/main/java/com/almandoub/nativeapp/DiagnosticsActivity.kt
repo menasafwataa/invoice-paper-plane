@@ -131,6 +131,49 @@ class DiagnosticsActivity : ChildActivity() {
         })
         col.addView(fullCard)
 
+        // **سجل الأخطاء** (#143): آخر ٢٠ خطأ على الجهاز، وزرار نسخ ياخد النص كله مع بعض —
+        // عشان لما حد يقول «البرنامج عمل حاجة غريبة» يبقى في أثر بدل التخمين.
+        val errors = CrashLog.read(this)
+        val errBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Tokens.plate(this@DiagnosticsActivity, Tokens.cream1, Tokens.border)
+            setPadding(20, 16, 20, 20)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { setMargins(0, 12, 0, 4) }
+        }
+        errBox.addView(title("سجل الأخطاء (آخر ٢٠)"))
+        if (errors.isEmpty()) {
+            errBox.addView(small("مفيش أخطاء مسجّلة."))
+        } else {
+            for (r in errors) {
+                errBox.addView(
+                    TextView(this).apply {
+                        text = CrashLog.stamp(r.optLong("at")) + " · " + r.optString("message")
+                        textSize = Tokens.small
+                        setTextColor(Tokens.textPrimary)
+                        setPadding(0, 6, 0, 6)
+                        maxLines = 4
+                    }
+                )
+            }
+            errBox.addView(Tokens.action(this, "انسخ السجل").apply {
+                setOnClickListener {
+                    val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("سجل الأخطاء", CrashLog.text(this@DiagnosticsActivity)))
+                    android.widget.Toast.makeText(this@DiagnosticsActivity, "اتنسخ", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            })
+            errBox.addView(Tokens.action(this, "امسح السجل").apply {
+                setOnClickListener {
+                    CrashLog.clear(this@DiagnosticsActivity)
+                    render()
+                }
+            })
+        }
+        col.addView(errBox)
+
         val again = Tokens.action(this, "اقيس تاني")
         again.setOnClickListener { render() }
         col.addView(again)
