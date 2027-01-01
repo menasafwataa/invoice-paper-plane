@@ -35,6 +35,13 @@ object InvoiceGuards {
 
     private fun r2(v: Double): Double = Money.round2(v)
 
+    /**
+     * **خصم أكبر من إجمالي الفاتورة** — ده اللي خلّى فاتورة شراء عند مينا (ق-07674) تطلع
+     * بإجمالي سالب: خصم ٦,٩٩٤٫٥٠ على إجمالي ٢,٦٤٢٫٥٠. القديم قبله وحفظه؛ إحنا بنمنعه.
+     */
+    fun discountOverSubtotal(subtotal: Double, discount: Double): Boolean =
+        r2(discount) > r2(subtotal) + 0.004
+
     /** أنواع البيع اللي التحذيرات بتخصّها (الشراء والمرتجعات لأ). */
     fun isSale(type: String): Boolean = type == "sale" || type == "credit_sale" || type == "cash_sale"
 

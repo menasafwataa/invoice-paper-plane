@@ -42,13 +42,20 @@ class ItemActivity : ChildActivity() {
                     col.addView(line(if (err != null) "مش قادر يقرا الصنف: $err" else "الصنف مش موجود"))
                     return@runOnUiThread
                 }
-                fillItem(col, detail)
+                // **تحذير المخزون**: الرصيد محسوب من بنود المستندات — وفيه فواتير شراء بنودها
+                // أقل من إجماليها (بيانات قديمة)، فالمخزون الحقيقي ممكن يكون أكتر.
+                val fewer = try {
+                    AndroidDb.get(this).purchasesWithFewerLinesThanTotal()
+                } catch (e: Throwable) {
+                    0
+                }
+                fillItem(col, detail, fewer)
             }
         }.start()
     }
 
 
-    private fun fillItem(col: LinearLayout, detail: BackupStore.ItemDetail) {
+    private fun fillItem(col: LinearLayout, detail: BackupStore.ItemDetail, fewerLinesPurchases: Int) {
         col.addView(title(detail.name))
         if (!detail.code.isNullOrBlank()) col.addView(line("الكود: " + Tokens.ltr(detail.code!!)))
         if (!detail.altCode.isNullOrBlank()) col.addView(line("الرقم البديل: " + Tokens.ltr(detail.altCode!!)))
@@ -131,6 +138,14 @@ class ItemActivity : ChildActivity() {
                 }
                 col.addView(row("من " + Paper.qtyText(o.minQty), v))
             }
+        }
+        if (fewerLinesPurchases > 0) {
+            col.addView(
+                small(
+                    "الرصيد ده محسوب من بنود المستندات. فيه $fewerLinesPurchases فاتورة شراء " +
+                        "بنودها أقل من إجماليها — يعني الرصيد الحقيقي ممكن يكون أكتر."
+                )
+            )
         }
         when {
             detail.onHand <= 0.0 -> col.addView(warn("خلص من المخزون"))

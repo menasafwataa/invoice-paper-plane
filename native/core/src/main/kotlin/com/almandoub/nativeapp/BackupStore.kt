@@ -4685,6 +4685,27 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      * (الإضافات − الخصم − الضريبة) ومجموع بنودها، وبنكتبهم في جدول مؤقت.
      * (٢) استعلام واحد بيجمّع على مستوى الصنف. الذاكرة محدودة بعدد الأصناف، مش بعدد البنود.
      */
+    /**
+     * **عدد الفواتير اللي بنودها مش مطابقة لإجماليها** — للتحذير في التقارير اللي بتقرا البنود.
+     * الرقم ده حقيقة في بيانات العميل (جاية من البرنامج القديم)، مش خطأ حساب.
+     */
+    /**
+     * **فواتير شراء بنودها أقل من إجماليها** — الرصيد بيتحسب من البنود، فالمخزون الحقيقي
+     * ممكن يكون أكتر من المعروض. الرقم ده بيظهر في شاشة الصنف كتحذير.
+     */
+    fun purchasesWithFewerLinesThanTotal(): Int = (sql.query(
+        """SELECT COUNT(*) FROM invoices
+           WHERE COALESCE(kept,1) = 1 AND type = 'purchase' AND COALESCE(lines_count,0) > 0
+             AND COALESCE(lines_sum,0) < COALESCE(total,0) - 0.011""",
+    ).firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
+
+    fun invoicesWithLineMismatch(): Int = (sql.query(
+        """SELECT COUNT(*) FROM invoices
+           WHERE COALESCE(kept,1) = 1 AND COALESCE(lines_count,0) > 0
+             AND ABS(COALESCE(total,0) - (COALESCE(lines_sum,0) - COALESCE(discount,0)
+                 + COALESCE(tax_amount,0) + COALESCE(extra_charges,0))) > 0.011""",
+    ).firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
+
     fun itemProfitReport(fromDay: String, toDay: String, limit: Int = 200): ItemProfitReport {
         sql.exec("CREATE TEMP TABLE IF NOT EXISTS adj (invoice_id TEXT PRIMARY KEY, adjust REAL, lines_total REAL, sign REAL)")
         sql.exec("DELETE FROM temp.adj")
@@ -4758,7 +4779,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val rows = ArrayList<ItemProfitRow>(agg.size)
         for (r in agg) {
             val profit = (r[5] as? Number)?.toDouble() ?: 0.0
-            profitTotal += profit
+            // **الإجمالي بيتجمع من الأرقام المقرّبة اللي بتتعرض** (١ يناير ٢٠٢٧): قبل كده كان
+            // بيتجمع خام والمجموع المعروض بيتقرّب، فمجموع الصفوف كان بيختلف عن الإجمالي بـ٧ قروش.
+            profitTotal += Money.round2(profit)
             uncostedLines += (r[7] as? Number)?.toInt() ?: 0
             uncostedSales += (r[8] as? Number)?.toDouble() ?: 0.0
             // صنف كل بنوده من غير تكلفة مالوش سطر في التقرير (زي الحساب القديم بالحرف).
@@ -4869,7 +4892,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                         profit = prev.profit + profit,
                     )
                 }
-                profitTotal += profit
+                // **نفس تقريب الصف** عشان الإجمالي يساوي مجموع اللي بيتعرض بالقرش.
+                profitTotal += Money.round2(profit)
             }
         }
         val rows = byProduct.values
