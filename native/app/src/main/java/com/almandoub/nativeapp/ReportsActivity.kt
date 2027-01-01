@@ -115,6 +115,9 @@ class ReportsActivity : ChildActivity() {
         if (t.tax != 0.0) col.addView(row("ضريبة القيمة المضافة", money(t.tax)))
         col.addView(row("المشتريات", money(t.purchases)))
         col.addView(row("مرتجع مشتريات", money(t.purchaseReturns)))
+        // **ضريبة المشتريات سطر لوحدها**: محفوظة على كل فاتورة شراء وقت حفظها، وصافي المرتجعات
+        // منها — عشان تبقى جاهزة لأي حساب ضريبة مستحقة بعدين (الحساب نفسه مش هنا).
+        if (t.taxPurchases != 0.0) col.addView(row("ضريبة مشتريات", money(t.taxPurchases)))
         col.addView(row("عدد المستندات", t.invoices.toString()))
         col.addView(small("المبيعات موجبة دايمًا والمرتجع سطر لوحده، والصافي = المبيعات − المرتجعات. المستند المكرر مش بيتحسب."))
         if (t.tax != 0.0) {

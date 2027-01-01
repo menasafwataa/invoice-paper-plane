@@ -196,6 +196,48 @@ class TaxOnInvoiceTest {
         assertEquals("ومسار المستند كمان", 800.0, s.invoiceProfitTotal("2000-01-01", "2100-01-01"), 0.005)
     }
 
+    /** ضريبة المشتريات: محفوظة على المستند زي البيع، وبتظهر في تقرير المشتريات صافية. */
+    @Test
+    fun purchase_tax_is_stored_on_the_document_and_shown_in_the_purchases_report() {
+        val s = store()
+        s.setTaxRate(14.0)
+        val supId = s.saveParty(BackupStore.PartyDraft(kind = "supplier", name = "مورد الضريبة"))
+        val sup = s.partiesPage(0, 10, "supplier", "مورد الضريبة").first { it.id == supId }
+
+        val buyId = s.saveInvoice(
+            BackupStore.InvoiceDraft(
+                type = "purchase",
+                partyId = sup.id,
+                partyName = sup.name,
+                createdAt = Instant.now().toString(),
+                lines = listOf(BackupStore.DraftLine(null, "بضاعة", null, qty = 1.0, price = 1000.0)),
+                taxRate = s.taxRate(),
+            ),
+        )
+        val buy = s.invoiceDetail(buyId)!!
+        assertEquals("ضريبة الشراء = ١٤٠", 140.0, buy.taxAmount, 0.005)
+        assertEquals("إجمالي الشراء = ١١٤٠", 1140.0, buy.total, 0.005)
+        assertEquals("رصيد المورد = إجمالي الفاتورة", 1140.0, s.partiesPage(0, 10, "supplier", "مورد الضريبة").first().balance, 0.005)
+
+        val retId = s.saveInvoice(
+            BackupStore.InvoiceDraft(
+                type = "purchase_return",
+                partyId = sup.id,
+                partyName = sup.name,
+                createdAt = Instant.now().toString(),
+                lines = listOf(BackupStore.DraftLine(null, "بضاعة", null, qty = 1.0, price = 400.0)),
+                taxRate = s.invoiceTaxRate(buyId),
+                refInvoiceId = buyId,
+            ),
+        )
+        assertEquals("مرتجع الشراء بيرجّع ضريبته", 56.0, s.invoiceDetail(retId)!!.taxAmount, 0.005)
+
+        val t = s.totals("2000-01-01", "2100-01-01")
+        assertEquals("سطر ضريبة مشتريات = ١٤٠ − ٥٦", 84.0, t.taxPurchases, 0.005)
+        assertEquals("المشتريات جواها الضريبة", 1140.0, t.purchases, 0.005)
+        assertEquals("مفيش ضريبة بيع في الفترة", 0.0, t.tax, 0.005)
+    }
+
     /** تصدير ثم استيراد: النسبة والإعدادات ومبلغ الضريبة على كل مستند بيلفوا زي ما هما. */
     @Test
     fun backup_round_trip_keeps_the_rate_and_the_tax() {

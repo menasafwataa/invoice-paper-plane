@@ -857,6 +857,13 @@ class NewInvoiceActivity : ChildActivity() {
     internal fun lineExpiryForTest(index: Int): String? = rows.getOrNull(index)?.expiry
 
     private fun save() {
+        // **النسبة الوقتية عند الحفظ**: فاتورة جديدة (مش تعديل ولا مرتجع) بتاخد نسبة الشركة
+        // لحظة الحفظ، مش لحظة فتح الشاشة — لو المستخدم راح غيّرها في الإعدادات ورجع، المستند
+        // لازم يتجمّد على اللي شافه وقت الحفظ. التعديل والمرتجع بيفضلوا على نسبتهم المحفوظة.
+        if (invoiceId == null && refInvoiceId == null) {
+            taxRate = db.taxRate()
+            recalc()
+        }
         val d = draft()
         if (d.lines.isEmpty()) {
             Tokens.dialog(this).setMessage("الفاتورة مالهاش أصناف").setPositiveButton("تمام", null).show()

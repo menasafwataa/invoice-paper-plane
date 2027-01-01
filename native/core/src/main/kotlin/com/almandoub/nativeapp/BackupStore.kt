@@ -3147,6 +3147,12 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
          * بيقول نصيبها بس — مش بيتضاف على الصافي تاني.
          */
         val tax: Double = 0.0,
+        /**
+         * **ضريبة المشتريات الصافية في الفترة** = ضريبة المشتريات − ضريبة مرتجع المشتريات.
+         * بتعرض في تقرير المشتريات كسطر «ضريبة مشتريات»، وبتتخصم من ضريبة المبيعات لو حسبنا
+         * الضريبة المستحقة بعدين (الحساب نفسه مش هنا).
+         */
+        val taxPurchases: Double = 0.0,
     )
 
     /**
@@ -3162,7 +3168,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                  COALESCE(SUM(CASE WHEN type = 'purchase_return' THEN total ELSE 0 END), 0),
                  COUNT(*),
                  COALESCE(SUM(CASE WHEN type IN ('cash_sale','credit_sale') THEN COALESCE(tax_amount,0) ELSE 0 END), 0),
-                 COALESCE(SUM(CASE WHEN type = 'sale_return' THEN COALESCE(tax_amount,0) ELSE 0 END), 0)
+                 COALESCE(SUM(CASE WHEN type = 'sale_return' THEN COALESCE(tax_amount,0) ELSE 0 END), 0),
+                 COALESCE(SUM(CASE WHEN type = 'purchase' THEN COALESCE(tax_amount,0) ELSE 0 END), 0),
+                 COALESCE(SUM(CASE WHEN type = 'purchase_return' THEN COALESCE(tax_amount,0) ELSE 0 END), 0)
                FROM invoices
                WHERE COALESCE(kept,1) = 1 AND cairo_day >= ? AND cairo_day <= ?""",
             listOf(fromDay, toDay),
@@ -3179,6 +3187,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             invoices = (r?.get(4) as? Number)?.toInt() ?: 0,
             tax = Money.round2(
                 ((r?.get(5) as? Number)?.toDouble() ?: 0.0) - ((r?.get(6) as? Number)?.toDouble() ?: 0.0),
+            ),
+            taxPurchases = Money.round2(
+                ((r?.get(7) as? Number)?.toDouble() ?: 0.0) - ((r?.get(8) as? Number)?.toDouble() ?: 0.0),
             ),
         )
     }
