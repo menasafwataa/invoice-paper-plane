@@ -48,6 +48,30 @@ class ScreensFixesTest {
         }
     }
 
+    /** يستنى لحد ما الشرط يتحقق (أو الوقت يخلص) — الشاشات بتملى نفسها في الخلفية. */
+    private fun settleUntil(activity: Activity, maxMs: Long = 6000, ready: (List<String>) -> Boolean): List<String> {
+        val end = System.currentTimeMillis() + maxMs
+        var t = texts(activity)
+        while (!ready(t) && System.currentTimeMillis() < end) {
+            try { Thread.sleep(50) } catch (e: InterruptedException) {}
+            shadowOf(Looper.getMainLooper()).idle()
+            t = texts(activity)
+        }
+        return t
+    }
+
+    /** **Robolectric مش بيعمل layout لصفوف ListView لوحده** — الصفوف ما بتتولدش غير بعد القياس. */
+    private fun layoutList(activity: Activity) {
+        views(activity).filterIsInstance<ListView>().forEach { list ->
+            list.measure(
+                View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1800, View.MeasureSpec.EXACTLY),
+            )
+            list.layout(0, 0, 1080, 1800)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
     private fun texts(activity: Activity): List<String> {
         val out = ArrayList<String>()
         fun walk(v: View) {
@@ -226,10 +250,14 @@ class ScreensFixesTest {
         s.saveItem(BackupStore.ItemDraft(name = "صنف بالسالب", unit = "قطعة", salePrice = 20.0, costPrice = 10.0, qty = -5.0))
         val c = Robolectric.buildActivity(InventoryActivity::class.java).setup()
         settle()
-        val t = texts(c.get())
+        // صفوف القايمة ما بتتولدش غير بعد القياس في Robolectric.
+        layoutList(c.get())
+        val t = settleUntil(c.get()) { list -> list.any { it.contains("54 كرتونة") } && list.any { it.contains("أصناف: 2") } }
         assertTrue("تفكيك الوحدات: " + t.filter { it.contains("كرتونة") }, t.any { it.contains("54 كرتونة") && it.contains("10 شنطة") })
         assertTrue("حالة سالب", t.any { it.trim() == "سالب" })
-        assertTrue("قيمة الأصناف السالبة", t.any { it.contains("قيمة الأصناف السالبة") })
+        // **قيم المخزون جنب بعض** (قرار مينا ٢٥ ديسمبر): التكلفة والبيع — بدل سطر الأصناف السالبة.
+        assertTrue("قيمة المخزون بالتكلفة", t.any { it.contains("قيمة المخزون (تكلفة)") })
+        assertTrue("قيمة المخزون بالبيع", t.any { it.contains("قيمة المخزون (بيع)") })
         assertTrue("الإجمالي على الفلتر", t.any { it.contains("أصناف: 2") })
         assertFalse("مفيش «بيفتح…»", t.any { it.contains("بيفتح") })
     }
@@ -280,7 +308,8 @@ class ScreensFixesTest {
         sale(s, p, "عميل آجل", it, "2027-01-01", 1000.0, paid = 400.0)
         val c = Robolectric.buildActivity(MainActivity::class.java).setup()
         settle()
-        val t = texts(c.get())
+        layoutList(c.get())
+        val t = settleUntil(c.get()) { list -> list.any { it.contains("باقي") && it.contains("600") } }
         assertTrue("الباقي على السطر: " + t.filter { it.contains("باقي") }, t.any { it.contains("باقي") && it.contains("600") })
     }
 
@@ -325,7 +354,7 @@ class ScreensFixesTest {
             .putExtra("from", "2027-01-01").putExtra("to", "2027-01-31")
         val c = Robolectric.buildActivity(ExpensesActivity::class.java, intent).setup()
         settle(60)
-        val t = texts(c.get())
+        val t = settleUntil(c.get()) { list -> list.any { it.contains("1,020") } }
         assertTrue("الإجمالي كامل: " + t.take(4), t.any { it.contains("1,020") })
         assertTrue("زرار المزيد", t.any { it.trim() == "المزيد" })
     }
