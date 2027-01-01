@@ -284,11 +284,35 @@ class VoucherActivity : ChildActivity() {
         invoiceId = invoiceId,
     )
 
+    /** حفظ سند بلا طرف — نفس المسار، بس من غير سؤال الطرف. */
+    private fun saveWithoutParty(d: BackupStore.VoucherDraft) {
+        if (saving) return
+        saving = true
+        try {
+            val id = voucherId
+            if (id == null) db.saveVoucher(d, newId) else db.updateVoucher(id, d)
+            finish()
+        } catch (e: Throwable) {
+            saving = false
+            Tokens.dialog(this)
+                .setMessage("ماحفظتش: " + (e.message ?: e.javaClass.simpleName))
+                .setPositiveButton("تمام", null)
+                .show()
+        }
+    }
+
     private fun save() {
         if (saving) return
         val d = draft()
         if (d.partyId.isEmpty()) {
-            Tokens.dialog(this).setMessage("اختار الطرف الأول").setPositiveButton("تمام", null).show()
+            // **سند بدون طرف** (زي الويب): بيتسجل، والمبلغ مش بيتحسب على رصيد حد — بس بتأكيد
+            // واضح، عشان ما يبقاش سند ضايع بالغلط.
+            Tokens.dialog(this)
+                .setTitle("سند بدون طرف")
+                .setMessage("السند ده مش مربوط بأي عميل أو مورد — المبلغ مش هيتحسب على رصيد حد. تحفظ؟")
+                .setNegativeButton("رجوع", null)
+                .setPositiveButton("احفظ") { _, _ -> saveWithoutParty(d) }
+                .show()
             return
         }
         if (d.amount <= 0.0) {

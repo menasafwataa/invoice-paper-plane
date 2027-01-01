@@ -1999,7 +1999,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             appendRow("payments", obj)
             projectPayment(obj, id)
             // **الطرف صاحب السند بس** — مش حساب القاعدة كلها (كان بيموت رام عند مليون).
-            recomputeAffected(emptyList(), listOf(draft.partyId), emptyList(), emptyList())
+            // **سند بدون طرف** (زي الويب): مفيش طرف يعني مفيش رصيد بيتحرك — السند بيتسجل بحاله.
+            val party = draft.partyId.takeIf { it.isNotBlank() }
+            recomputeAffected(emptyList(), listOfNotNull(party), emptyList(), emptyList())
             logAdd(id, "voucher", "إنشاء", "السند", null, "رقم " + number + " · " + fmtNum(draft.amount))
         }
         return id
@@ -5846,6 +5848,51 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             extraCharges = (head[7] as? Number)?.toDouble() ?: 0.0,
             extraChargesRaw = head[8] as? String,
         )
+    }
+
+    /** صنف اترجع أكتر من اللي اتباع في الفاتورة دي. */
+    data class OverReturned(val productName: String, val sold: Double, val returned: Double)
+
+    /**
+     * **حالة «مرتجع بزيادة عن المباع»** (زي فلتر الويب): بنقارن كل صنف في الفاتورة بمجموع اللي
+     * اترجع فيه من كل مرتجعاتها (بالوحدة الصغرى). السطر اللي اترجع أكتر من المباع بيظهر باسمه.
+     */
+    fun returnsOverSold(invoiceId: String): List<OverReturned> {
+        val sold = LinkedHashMap<String, Pair<String, Double>>()
+        for (r in sql.query(
+            """SELECT COALESCE(product_id,''), COALESCE(product_name,''),
+                      COALESCE(SUM(COALESCE(qty,0) * COALESCE(unit_factor,1)),0)
+               FROM invoice_items WHERE invoice_id = ? GROUP BY 1, 2""",
+            listOf(invoiceId),
+        )) {
+            val pid = r[0] as? String ?: ""
+            val name = r[1] as? String ?: ""
+            val qty = (r[2] as? Number)?.toDouble() ?: 0.0
+            val key = if (pid.isNotBlank()) pid else "name:" + name.trim()
+            sold[key] = name to qty
+        }
+        if (sold.isEmpty()) return emptyList()
+        val returned = HashMap<String, Double>()
+        for (r in sql.query(
+            """SELECT COALESCE(t.product_id,''), COALESCE(t.product_name,''),
+                      COALESCE(SUM(COALESCE(t.qty,0) * COALESCE(t.unit_factor,1)),0)
+               FROM invoice_items t JOIN invoices i ON i.id = t.invoice_id
+               WHERE i.ref_invoice_id = ? AND COALESCE(i.kept,1) = 1
+               GROUP BY 1, 2""",
+            listOf(invoiceId),
+        )) {
+            val pid = r[0] as? String ?: ""
+            val name = r[1] as? String ?: ""
+            val qty = (r[2] as? Number)?.toDouble() ?: 0.0
+            val key = if (pid.isNotBlank()) pid else "name:" + name.trim()
+            returned[key] = (returned[key] ?: 0.0) + qty
+        }
+        val out = ArrayList<OverReturned>()
+        for ((key, pair) in sold) {
+            val back = returned[key] ?: continue
+            if (back > pair.second + 0.004) out.add(OverReturned(pair.first, pair.second, back))
+        }
+        return out
     }
 
     /** رقم المستند من معرّفه — للمرتجع اللي بيعرض الفاتورة الأصلية. */
