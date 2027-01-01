@@ -83,7 +83,7 @@ class PartiesActivity : ChildActivity() {
         val chip = TextView(this).apply {
             textSize = 13f
             setPadding(px(14), px(8), px(14), px(8))
-            setTextColor(Tokens.text)
+            setTextColor(Tokens.textPrimary)
             background = Tokens.plate(this@PartiesActivity, Tokens.surface, Tokens.border)
             setOnClickListener { openFilterDialog() }
         }

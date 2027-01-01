@@ -232,7 +232,7 @@ class MainActivity : Activity() {
         val filterChip = TextView(this).apply {
             textSize = 13f
             setPadding(dp(14), dp(8), dp(14), dp(8))
-            setTextColor(Tokens.text)
+            setTextColor(Tokens.textPrimary)
             background = Tokens.plate(this@MainActivity, Tokens.surface, Tokens.border)
             setOnClickListener { openFilterDialog() }
         }
