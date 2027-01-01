@@ -47,6 +47,8 @@ object BackupNumbers {
      */
     val PROJECTED_TABLES: Set<String> = setOf(
         "invoices", "invoice_items", "payments", "customers", "suppliers",
+        // **الشركات** (١ يناير ٢٠٢٧): بتتصدّر وبتترجع، فلازم تتحسب في التحقق — نسخة من غيرها ناقصة.
+        "companies",
         "products", "stock_movements", "price_lists", "price_list_prices",
         // **المصروفات بقت مقروءة** (جدول `expenses`)، فبتتدخل في التحقق: لو ملف فيه مصاريف
         // رجعت على الجهاز من غيرها، التحذير بيطلع — وده اللي التحقق موجود عشانه.
@@ -232,7 +234,8 @@ object BackupNumbers {
         }
 
         // **الفريق والوظائف والصلاحيات والرسائل والسجل**: أعداد بس — مفيش فيهم أعمدة فلوس.
-        for (t in listOf("roles", "members", "permissions", "scheduled_messages", "activity_log")) {
+        // **الشركات** (١ يناير ٢٠٢٧): عددها بيتقارن زي الفريق — نسخة من غير شركة = ناقصة.
+        for (t in listOf("companies", "roles", "members", "permissions", "scheduled_messages", "activity_log")) {
             guard {
                 val r = one("SELECT COUNT(*) FROM $t")
                 if (r.isNotEmpty()) put(t, int(r, 0), emptyMap())

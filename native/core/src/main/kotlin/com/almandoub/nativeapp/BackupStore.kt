@@ -30,6 +30,12 @@ interface Sql {
  * `sql` مقروء من بره: مستندات الطلبيات وعروض الأسعار (`DocStore`) بتشتغل على نفس القاعدة
  * بنفس الواجهة، عشان يبقى في مقبض قاعدة واحد على الجهاز.
  */
+/** **شركة** (قرار مينا ١ يناير ٢٠٢٧): كل شركة بياناتها وترقيمها لوحدها. */
+data class Company(val id: String, val name: String, val address: String, val phone: String)
+
+/** الشركة المزروعة اللي كل الصفوف القديمة بتتختم بيها. */
+const val DEFAULT_COMPANY_ID = "main"
+
 class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }) {
 
     /**
@@ -479,6 +485,13 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 commission_rate REAL DEFAULT 0, commission_fixed REAL DEFAULT 0, created_ms INTEGER
             )"""
         )
+        // **الشركات** (قرار مينا ١ يناير ٢٠٢٧): كل شركة = كل حاجة منفصلة (أطراف · أصناف · فواتير ·
+        // سندات · أرصدة · ترقيم). الشركة المزروعة `main` هي اللي كل الصفوف القديمة بتتختم بيها.
+        sql.exec(
+            """CREATE TABLE IF NOT EXISTS companies (
+                id TEXT PRIMARY KEY, name TEXT, address TEXT, phone TEXT, created_ms INTEGER
+            )"""
+        )
         // **رسائل واتساب مجدولة**: نص جاهز لطرف في وقت محدد. البرنامج بيفضل ينبّه في وقته،
         // والمستخدم بيدوس على الرسالة فتفتح واتساب بالنص — أندرويد ما بيسمحش لتطبيق يبعت
         // واتساب لوحده من غير واتساب بزنس.
@@ -696,6 +709,35 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         sql.exec("CREATE INDEX IF NOT EXISTS i_prod_barcode ON products(barcode)")
         // **فهرس بحث الأصناف** (١ يناير ٢٠٢٧): بيتبني مرة واحدة، والفتحات بعده بتقرا صف واحد.
         try { ensureItemIndex() } catch (ignored: Throwable) {}
+        // **الشركات**: الجدول + الشركة المزروعة + عمود `company_id` على الجداول، وختم كل صف قديم
+        // بيها عشان مفيش صف يتيم (قرار مينا ١ يناير ٢٠٢٧). كله آمن التكرار.
+        sql.exec(
+            """CREATE TABLE IF NOT EXISTS companies (
+                id TEXT PRIMARY KEY, name TEXT, address TEXT, phone TEXT, created_ms INTEGER
+            )"""
+        )
+        sql.exec(
+            """INSERT INTO companies(id, name, address, phone, created_ms)
+               SELECT 'main', COALESCE((SELECT value FROM settings WHERE key = 'store_name'), 'شركتي'), '', '', 0
+               WHERE NOT EXISTS (SELECT 1 FROM companies)"""
+        )
+        for (t in listOf(
+            "invoices", "payments", "parties", "customers", "suppliers", "products", "price_lists",
+            "expenses", "cheques", "custody", "stock_movements", "activity_log",
+        )) {
+            try {
+                // **الافتراضي `main`**: أي كتابة ما بتحددش الشركة بتقع في الأولى — مفيش صف يتيم.
+                sql.exec("ALTER TABLE " + t + " ADD COLUMN company_id TEXT DEFAULT 'main'")
+            } catch (ignored: Throwable) {
+            }
+            try {
+                sql.exec("UPDATE " + t + " SET company_id = 'main' WHERE company_id IS NULL OR company_id = ''")
+            } catch (ignored: Throwable) {
+            }
+        }
+        sql.exec("CREATE INDEX IF NOT EXISTS i_inv_company ON invoices(company_id, created_at DESC)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_party_company ON parties(company_id)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_prod_company ON products(company_id)")
         // **فهرس نوع الطرف بالترتيب الافتراضي**: من غيره فلتر «عملاء» بيفرز ٨٩٪ من الجدول.
         sql.exec("CREATE INDEX IF NOT EXISTS i_inv_kind_created ON invoices(party_kind, created_at DESC, number_tail DESC, id DESC)")
         sql.exec("CREATE INDEX IF NOT EXISTS i_inv_method_created ON invoices(pay_method, created_at DESC, number_tail DESC, id DESC)")
@@ -952,12 +994,23 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             "price_lists" -> projectPriceList(row, id)
             "price_list_prices" -> projectListPrice(row)
             "expenses" -> projectExpense(row, id)
+            "companies" -> projectCompany(row)
             "roles" -> projectRole(row)
             "members" -> projectMember(row, id)
             "permissions" -> projectPermission(row)
             "scheduled_messages" -> projectScheduled(row, id)
             "activity_log" -> projectLog(row, id)
         }
+    }
+
+    /** **شركة من ملف النسخة**: بترجع زي ما هي، وما بتغيّرش الشركة النشطة (قرار مينا ١ يناير). */
+    private fun projectCompany(row: JSONObject) {
+        val id = row.optString("id", "").ifEmpty { return }
+        sql.exec(
+            "INSERT OR REPLACE INTO companies(id, name, address, phone, created_ms) VALUES(?,?,?,?,?)",
+            listOf(id, row.optString("name", ""), row.optString("address", ""), row.optString("phone", ""),
+                row.optLong("created_ms", 0L)),
+        )
     }
 
     private fun projectRole(row: JSONObject) {
@@ -1058,7 +1111,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val createdAt = str(row, "created_at")
         val day = cairoDay(createdAt)
         sql.exec(
-            "INSERT OR REPLACE INTO invoices(id, number, number_tail, type, party_id, party_name, total, paid, created_at, cairo_day, cairo_month, subtotal, discount, extra_charges, notes, payment_recorded, refund_cash, stock_applied, updated_at, created_ms, balance_block, ref_invoice_id, paid_parts, extra_charges_raw, tax_rate, tax_amount, rep_id, rep_name, commission_rate, commission_fixed, commission_amount, footer_note, created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO invoices(id, number, number_tail, type, party_id, party_name, total, paid, created_at, cairo_day, cairo_month, subtotal, discount, extra_charges, notes, payment_recorded, refund_cash, stock_applied, updated_at, created_ms, balance_block, ref_invoice_id, paid_parts, extra_charges_raw, tax_rate, tax_amount, rep_id, rep_name, commission_rate, commission_fixed, commission_amount, footer_note, created_by, company_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             listOf(
                 id, str(row, "number"), numberTail(str(row, "number")), str(row, "invoice_type"),
                 str(row, "party_id"), str(row, "party_name"), num(row, "total"), num(row, "paid_amount"),
@@ -1084,6 +1137,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 num(row, "commission_rate"), num(row, "commission_fixed"), num(row, "commission_amount"),
                 str(row, "footer_note"),
                 str(row, "created_by"),
+                // **الشركة على المستند**: صف الملف بيقول شركته، والقديم بياخد المزروعة.
+                str(row, "company_id") ?: DEFAULT_COMPANY_ID,
             ),
         )
         // **نوع الطرف منسوخ على المستند** وقت الكتابة (حفظ أو استيراد). في الاستيراد الأطراف
@@ -1121,7 +1176,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     private fun projectParty(row: JSONObject, id: String?, kind: String) {
         if (id == null) return
         sql.exec(
-            "INSERT OR REPLACE INTO parties(id, kind, name, phone, opening_balance, price_list_id, credit_limit, created_ms, lat, lon) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO parties(id, kind, name, phone, opening_balance, price_list_id, credit_limit, created_ms, lat, lon, company_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
             listOf(
                 id, kind, str(row, "name"), str(row, "phone"), num(row, "opening_balance"),
                 (str(row, "price_list_id") ?: "").ifBlank { null },
@@ -1131,6 +1186,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 // **مكان الطرف**: فاضي في الملفات القديمة = مفيش مكان (مش صفر).
                 if (row.has("lat") && !row.isNull("lat")) num(row, "lat") else null,
                 if (row.has("lon") && !row.isNull("lon")) num(row, "lon") else null,
+                str(row, "company_id") ?: DEFAULT_COMPANY_ID,
             ),
         )
     }
@@ -1174,7 +1230,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         projectOffers(row, id)
         sql.exec(
             "INSERT OR REPLACE INTO products(id, name, code, barcode, alt_code, qty, sale_price, cost_price, unit, min_qty, unit2_name, unit2_factor, unit2_price, " +
-                "unit3_name, unit3_factor, unit3_price, unit4_name, unit4_factor, unit4_price, created_ms, stopped_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "unit3_name, unit3_factor, unit3_price, unit4_name, unit4_factor, unit4_price, created_ms, stopped_at, company_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             listOf(
                 id, str(row, "name"), str(row, "code"), str(row, "barcode"), str(row, "alt_code"), num(row, "qty"), num(row, "sale_price"),
                 // **التكلفة المجهولة بتفضل NULL مش صفر**: الاستيراد بيكتب `null` للصنف اللي تكلفته
@@ -1186,6 +1242,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 str(row, "unit4_name"), num(row, "unit4_factor"), num(row, "unit4_price"),
                 num(row, "created_ms").toLong(),
                 str(row, "stopped_at"),
+                str(row, "company_id") ?: DEFAULT_COMPANY_ID,
             ),
         )
     }
@@ -1282,8 +1339,14 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      * فلو رجعت ناقصة الشاشة بتقول «استيراد ناقص» بدل «✓ مطابق».
      */
     private fun syncTeamBackupRows() {
-        ensureTablesInExportOrder("roles", "members", "permissions", "scheduled_messages", "activity_log")
+        // **الشركات في النسخة** (قرار مينا ١ يناير ٢٠٢٧): من غيرها الشركات بتضيع مع أول استعادة
+        // — نفس عيب `members` اللي اتصلح.
+        ensureTablesInExportOrder("companies", "roles", "members", "permissions", "scheduled_messages", "activity_log")
         val tables = mapOf(
+            "companies" to (
+                "SELECT id, COALESCE(name,'') AS name, COALESCE(address,'') AS address," +
+                    " COALESCE(phone,'') AS phone, created_ms FROM companies ORDER BY created_ms, id"
+                ),
             "roles" to (
                 "SELECT key, name, COALESCE(built_in,0) AS built_in, COALESCE(sort,0) AS sort, created_ms" +
                     " FROM roles ORDER BY sort, key"
@@ -1305,6 +1368,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 ),
         )
         val cols = mapOf(
+            "companies" to listOf("id", "name", "address", "phone", "created_ms"),
             "roles" to listOf("key", "name", "built_in", "sort", "created_ms"),
             "members" to listOf("id", "name", "phone", "role", "locked", "created_ms", "code_hash", "code_created_ms", "expires_ms", "code_salt"),
             "permissions" to listOf("scope", "ref", "key", "allowed", "updated_ms"),
@@ -1696,6 +1760,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             val obj = itemJson(id, draft)
             // **تاريخ الإضافة**: بيتكتب في صف الملف، و`projectProduct` بينقله للجدول في نفس اللحظة.
             obj.put("created_ms", System.currentTimeMillis())
+            // **الشركة على الصف** (قرار مينا ١ يناير): الصنف بيتكتب وهو عارف شركته.
+            obj.put("company_id", companyId())
             appendRow("products", obj)
             projectProduct(obj, id)
             indexItem(id)  // **الفهرس في نفس المعاملة** — البحث بيلاقيه فورًا
@@ -1880,6 +1946,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             val obj = partyJson(id, draft)
             // **تاريخ الإضافة**: نفس قاعدة الأصناف — صف الملف والجدول في عملية واحدة.
             obj.put("created_ms", System.currentTimeMillis())
+            obj.put("company_id", companyId())
             appendRow(partyTable(draft.kind), obj)
             projectParty(obj, id, draft.kind)
             // **فهرس البحث**: الطرف الجديد يدخل الفهرس في نفس المعاملة.
@@ -2452,9 +2519,13 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         //
         // **العدّاد ما يرجعش لورا**: أعلى رقم بيتسجل في `meta` (`doc_counter`) وبيزيد بس،
         // فحذف آخر مستند ما بيرجّعش الرقم اللي بعده للي اتحذف.
-        val maxTable = (sql.query("SELECT COALESCE(MAX(number_tail),0) FROM invoices")
-            .firstOrNull()?.get(0) as? Number)?.toLong() ?: 0L
-        val stored = (meta("doc_counter") ?: "").toLongOrNull() ?: 0L
+        // **الترقيم لكل شركة لوحده** (قرار مينا ١ يناير): شركة ٢ بتبدأ من ١، وأرقام شركة ١
+        // ما بتتحركش. العدّاد في `meta` بمفتاح فيه معرّف الشركة.
+        val maxTable = (sql.query(
+            "SELECT COALESCE(MAX(number_tail),0) FROM invoices WHERE COALESCE(company_id, ?) = ?",
+            listOf(DEFAULT_COMPANY_ID, companyId()),
+        ).firstOrNull()?.get(0) as? Number)?.toLong() ?: 0L
+        val stored = (meta("doc_counter:" + companyId()) ?: "").toLongOrNull() ?: 0L
         val next = Math.max(maxTable, stored) + 1
         return next.toString().padStart(5, '0')
     }
@@ -2467,7 +2538,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      */
     fun reserveInvoiceNumber(type: String): String {
         val number = nextInvoiceNumber(type)
-        putMeta("doc_counter", number.toLong().toString())
+        putMeta("doc_counter:" + companyId(), number.toLong().toString())
         return number
     }
 
@@ -2780,6 +2851,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             step("save.refund") { syncRefundVoucher(id) }
             step("save.derived") { computeDerivedForInvoice(id) }
             step("save.block") { writeBlock(id) }
+            // **ختم الشركة النشطة** على المستند الجديد (قرار مينا ١ يناير).
+            stampCompany("invoices", id)
             logAdd(id, "invoice", "إنشاء", "المستند", null, "اتحفظ")
         }
         return id
@@ -7416,6 +7489,89 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     }
 
     private fun repAnd(): String = repClause()?.let { " AND " + it } ?: ""
+    // ---------------------------------------------------------------- الشركات
+
+    /** **الشركة النشطة** — محفوظة بره القاعدة (SharedPreferences في `AndroidDb`)، وبتفضل بعد
+     * القفل وإعادة التشغيل، **وما بتتغيّرش بالنسخة الاحتياطية** (قرار مينا ١ يناير ٢٠٢٧). */
+    var activeCompanyId: String = DEFAULT_COMPANY_ID
+
+    /** بيتنادى لما الشركة النشطة تتغيّر — `AndroidDb` بيكتبها في التفضيلات. */
+    var onCompanyChanged: ((String) -> Unit)? = null
+
+    fun companyId(): String = activeCompanyId
+
+    fun companies(): List<Company> = sql.query(
+        "SELECT id, COALESCE(name,''), COALESCE(address,''), COALESCE(phone,'') FROM companies ORDER BY created_ms, id",
+    ).map { Company(it[0] as String, it[1] as String? ?: "", it[2] as String? ?: "", it[3] as String? ?: "") }
+
+    /** **تبديل الشركة** — المالك والمدير بس، والشركة لازم تكون موجودة. */
+    fun setCompany(actor: Role, id: String): String? {
+        if (!capabilities(actor).manageCompany) return "الشركات لصاحب الحساب والمدير بس."
+        if (companies().none { it.id == id }) return "الشركة مش موجودة."
+        activeCompanyId = id
+        putMeta("active_company", id)
+        onCompanyChanged?.invoke(id)
+        return null
+    }
+
+    /** **إضافة شركة** — بتبدأ فاضية وترقيمها من ١. */
+    fun addCompany(actor: Role, name: String, address: String, phone: String): Pair<String?, String?> {
+        if (!capabilities(actor).manageCompany) return "الشركات لصاحب الحساب والمدير بس." to null
+        val clean = name.trim()
+        if (clean.isEmpty()) return "اكتب اسم الشركة." to null
+        if (companies().any { it.name.trim() == clean }) return "فيه شركة بنفس الاسم." to null
+        val id = "co-" + java.util.UUID.randomUUID().toString()
+        sql.exec(
+            "INSERT INTO companies(id, name, address, phone, created_ms) VALUES(?,?,?,?,?)",
+            listOf(id, clean, address.trim(), phone.trim(), System.currentTimeMillis()),
+        )
+        logAdd("company-$id", "company", "إضافة", "شركة", null, clean)
+        return null to id
+    }
+
+    /** **حذف شركة** — ممنوع لو عليها أي مستند أو طرف أو صنف، والأخيرة ما بتتشالش. */
+    fun removeCompany(actor: Role, id: String): String? {
+        if (!capabilities(actor).manageCompany) return "الشركات لصاحب الحساب والمدير بس."
+        if (companies().none { it.id == id }) return "الشركة مش موجودة."
+        if (companies().size <= 1) return "ما ينفعش تشيل الشركة الوحيدة."
+        for ((table, label) in listOf(
+            "invoices" to "مستندات", "payments" to "سندات", "parties" to "أطراف",
+            "products" to "أصناف", "expenses" to "مصروفات", "cheques" to "شيكات",
+        )) {
+            val n = try {
+                (sql.query("SELECT COUNT(*) FROM $table WHERE company_id = ?", listOf(id))
+                    .firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
+            } catch (e: Throwable) { 0 }
+            if (n > 0) return "الشركة عليها $n $label — ما ينفعش تتشال."
+        }
+        sql.transaction {
+            for (t in listOf("invoices", "payments", "parties", "customers", "suppliers", "products",
+                "price_lists", "expenses", "cheques", "custody", "stock_movements", "activity_log")) {
+                try { sql.exec("DELETE FROM $t WHERE company_id = ?", listOf(id)) } catch (ignored: Throwable) {}
+            }
+            sql.exec("DELETE FROM companies WHERE id = ?", listOf(id))
+            sql.exec("DELETE FROM meta WHERE key = ?", listOf("doc_counter:" + id))
+        }
+        if (activeCompanyId == id) {
+            activeCompanyId = DEFAULT_COMPANY_ID
+            onCompanyChanged?.invoke(DEFAULT_COMPANY_ID)
+        }
+        return null
+    }
+
+    /** **ختم الشركة على صف اتكتب**: بيحترم `company_id` الجاي من الملف، وبيختم بالشركة النشطة
+     * لو الصف مالوش شركة. */
+    private fun stampCompany(table: String, id: String?) {
+        if (id == null) return
+        try {
+            sql.exec(
+                "UPDATE " + table + " SET company_id = ? WHERE id = ? AND (company_id IS NULL OR company_id = '' OR company_id = 'main')",
+                listOf(companyId(), id),
+            )
+        } catch (ignored: Throwable) {
+        }
+    }
+
     private fun meta(key: String): String? =
         sql.query("SELECT value FROM meta WHERE key = ?", listOf(key)).firstOrNull()?.get(0) as? String
 

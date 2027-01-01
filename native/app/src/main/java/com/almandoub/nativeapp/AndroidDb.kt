@@ -305,6 +305,13 @@ object AndroidDb {
             loadCurrency(app, s)
             // **نطاق المندوب** (عيب ١١): القوايم والعدّادات بتفلتر بمندوب المستخدم الحالي.
             s.repScope = StoreInfo.repScope(app)
+            // **الشركة النشطة بره القاعدة** (قرار مينا ١ يناير ٢٠٢٧): بتفضل بعد القفل وإعادة
+            // التشغيل، وما بتتغيّرش بالنسخة الاحتياطية. لو المفتاح المحفوظ مش موجود في القاعدة
+            // (ملف شركة اتشال) بنرجع للمزروعة بدل ما الشاشات تفضل فاضية.
+            val savedCompany = StoreInfo.companyId(app)
+            val known = try { s.companies().map { it.id } } catch (e: Throwable) { emptyList() }
+            s.activeCompanyId = if (known.contains(savedCompany)) savedCompany else DEFAULT_COMPANY_ID
+            s.onCompanyChanged = { id -> StoreInfo.setCompanyId(app, id) }
             store = s
             return s
         }

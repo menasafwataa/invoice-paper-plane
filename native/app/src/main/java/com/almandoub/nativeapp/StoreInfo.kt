@@ -211,6 +211,13 @@ object StoreInfo {
      * دلوقتي: الدور بيتقرا **مرة واحدة** (وقت التهيئة على خيط خلفي في [AlmandoubApp])، وبعد كده
      * كل النداءات من الذاكرة. الكاش بيتفضّى عند تغيير الدور أو استرداد الملكية.
      */
+    /** **الشركة النشطة** — تفضيل جهاز، مش جزء من القاعدة ولا من النسخة (قرار مينا ١ يناير ٢٠٢٧). */
+    fun companyId(ctx: Context): String = prefs(ctx).getString("company_id", null) ?: "main"
+
+    fun setCompanyId(ctx: Context, id: String) {
+        prefs(ctx).edit().putString("company_id", id).apply()
+    }
+
     @Volatile
     private var roleCache: String? = null
 

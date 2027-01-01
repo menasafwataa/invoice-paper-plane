@@ -66,7 +66,8 @@ class BackupRoundTripTest {
         assertTrue("النسخة مش مطابقة للجهاز: " + vsDevice.joinToString(" · "), vsDevice.isEmpty())
         // **اللي كان + اللي البرنامج بيزرعه بنفسه** (الوظائف الثمانية وأي جدول بيتزرع في الشكل):
         // رقم ثابت كان بيكسر مع كل جدول جديد، والمقارنة نفسها لازم تفضل شغالة.
-        val seeded = listOf("roles", "members", "permissions", "scheduled_messages", "activity_log")
+        // **الشركات** (١ يناير ٢٠٢٧) جدول بيتزرع بشركة واحدة، فبيتضاف لعدد الصفوف زي أي جدول مزروع.
+        val seeded = listOf("companies", "roles", "members", "permissions", "scheduled_messages", "activity_log")
             .sumOf { device.count(it) }.toLong()
         assertEquals(
             "عدد صفوف الملف",
