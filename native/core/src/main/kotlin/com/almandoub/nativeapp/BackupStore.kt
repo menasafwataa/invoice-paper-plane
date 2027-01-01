@@ -614,6 +614,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         ensureColumns()
         // **الصفوف القديمة بتاخد شركة `main`** قبل أي فلتر مساواة مباشرة.
         backfillCompanyIds()
+        // **عدّاد الترقيم بيتنقل للشركة** (١ يناير ٢٠٢٧): المفتاح بقى `doc_counter:<company>`.
+        migrateDocCounter()
         // **مرة واحدة لكل إصدار — مش كل فتحة** (١ يناير ٢٠٢٧): العلامة القديمة `schema_additions`
         // كانت بتتحط وقت `createSchema` فمكانت بتمنع أي حاجة، وكان كل فتح بيعمل ~٢٥ `CREATE INDEX`
         // + `ANALYZE` على القاعدة كلها (٥٦ مللي على ١٠ آلاف فاتورة، ودقايق على مليون).
@@ -7863,6 +7865,25 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 "UPDATE " + table + " SET company_id = ? WHERE id = ? AND (company_id IS NULL OR company_id = '' OR company_id = 'main')",
                 listOf(companyId(), id),
             )
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    /**
+     * **ترحيل عدّاد الترقيم لشركة `main`** (١ يناير ٢٠٢٧).
+     *
+     * المفتاح بقى `doc_counter:<company>`. من غير النسخة دي، شركة `main` بتبدأ من
+     * `MAX(number_tail)` — ولو آخر فاتورة اتحذفت، الرقم اللي بعدها بيرجع للي اتحذف، وده
+     * بالظبط اللي العدّاد موجود عشانه. العدّاد القديم (`doc_counter`) بيتنسخ مرة واحدة بس،
+     * وما بنكتبش فوق عدّاد موجود.
+     */
+    private fun migrateDocCounter() {
+        try {
+            val current = meta("doc_counter:" + DEFAULT_COMPANY_ID)
+            if (!current.isNullOrBlank()) return
+            val legacy = meta("doc_counter")
+            if (legacy.isNullOrBlank()) return
+            putMeta("doc_counter:" + DEFAULT_COMPANY_ID, legacy)
         } catch (ignored: Throwable) {
         }
     }
