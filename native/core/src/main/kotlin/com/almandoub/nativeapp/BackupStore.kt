@@ -533,6 +533,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         sql.exec("CREATE INDEX IF NOT EXISTS i_inv_day_rem ON invoices(cairo_day, remaining)")
         sql.exec("CREATE INDEX IF NOT EXISTS i_inv_day_type ON invoices(cairo_day, type)")
         sql.exec("CREATE INDEX IF NOT EXISTS i_inv_party_day ON invoices(party_id, cairo_day)")
+        // **فلتر الطرف بالترتيب الافتراضي (الأحدث)** — من غير الفهرس ده SQLite بتجيب كل فواتير
+        // الطرف (١١ ألف) وترتّبها كل مرة، وأول فتح على مليون فاتورة بيعدّي الـ٣٠٠ مللي.
+        sql.exec("CREATE INDEX IF NOT EXISTS i_inv_party_created ON invoices(party_id, created_at DESC, number_tail DESC, id DESC)")
         sql.exec("CREATE INDEX IF NOT EXISTS i_pay_day ON payments(cairo_day)")
         // **ترتيب السندات بالأحدث**: من غير الفهرس ده كل قايمة سندات بتعمل مسح وفرز للجدول كله.
         sql.exec("CREATE INDEX IF NOT EXISTS i_pay_created ON payments(created_ms DESC)")
