@@ -169,6 +169,9 @@ class ReportsActivity : ChildActivity() {
         section("المشتريات", R.drawable.ic_truck, Tokens.purchase)
         report("المشتريات حسب المورد", "مشتريات ومرتجع ومدفوع ورصيد كل مورد", R.drawable.ic_truck, Tokens.purchase, Reports.Kind.BY_SUPPLIER)
 
+        // ——— كل الأصناف ———
+        report("تقرير كل الأصناف", "كل صنف برصيده وسعره وقيمته — مش أعلى ٢٠", "▦", Tokens.textPrimary, Reports.Kind.ALL_ITEMS)
+
         // ——— المخزون ———
         section("المخزون", R.drawable.ic_inventory, Tokens.mangoDark)
         link("المخزون الحالي", "الأصناف والكميات وحد الطلب", R.drawable.ic_inventory, Tokens.warningDark) {
