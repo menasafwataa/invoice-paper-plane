@@ -24,7 +24,7 @@ class ExpiryTest {
     private fun store(): BackupStore {
         AndroidDb.reset(ctx)
         val s = AndroidDb.get(ctx)
-        FileInputStream(File("/downloads/sales-backup-2026-12-28T17-28-39.json-101d5eb6-5b0f8dcc.gz")).use { s.importBackup(it) }
+        FileInputStream(RealData.require("/downloads/sales-backup-2026-12-28T17-28-39.json-101d5eb6-5b0f8dcc.gz")).use { s.importBackup(it) }
         return s
     }
 

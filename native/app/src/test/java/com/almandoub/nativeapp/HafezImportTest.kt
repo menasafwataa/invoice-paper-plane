@@ -21,7 +21,7 @@ import java.io.File
 class HafezImportTest {
 
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
-    private val file = File("/workspace/hf/hf.db")
+    private val file = RealData.require("/workspace/hf/hf.db")
 
     private fun importAll(): Triple<BackupStore, Hafez.Plan, BackupStore.ImportStats> {
         val src = HafezSqlite.open(file.absolutePath)

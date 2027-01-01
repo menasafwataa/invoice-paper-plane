@@ -22,7 +22,7 @@ import java.io.FileInputStream
 class PriceQueryTest {
 
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
-    private val backup = File("/downloads/sales-backup-2026-12-28T17-28-39.json-101d5eb6-5b0f8dcc.gz")
+    private val backup = RealData.require("/downloads/sales-backup-2026-12-28T17-28-39.json-101d5eb6-5b0f8dcc.gz")
 
     private fun purchase(s: BackupStore, itemId: String, partyId: String, partyName: String, day: Int, price: Double, qty: Double = 1.0): String =
         s.saveInvoice(

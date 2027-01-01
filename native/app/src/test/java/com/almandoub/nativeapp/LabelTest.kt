@@ -47,9 +47,9 @@ class LabelTest {
     @Test
     fun writes_both_papers_for_visual_check() {
         val page = Label.html("سكر ناعم ١ كيلو", 34.5, "1234567890", Label.size("40x30"))
-        File("/downloads/label-40x30.html").writeText(page)
+        RealData.require("/downloads/label-40x30.html").writeText(page)
         val roll = Label.html("سكر ناعم ١ كيلو", 34.5, "1234567890", Label.size("40x30"), roll = true)
-        File("/downloads/label-roll80.html").writeText(roll)
+        RealData.require("/downloads/label-roll80.html").writeText(roll)
         assertTrue("الرول ٨٠ مم", roll.contains("size:80.00mm 34.00mm"))
         assertTrue("الليبل في نص الرول", roll.contains("margin:2mm auto 0 auto"))
         assertTrue("نفس عرض الباركود في الحالتين", Regex("<span style=\"display:inline-block").findAll(roll).count() ==

@@ -19,7 +19,7 @@ import java.io.File
 class ImportCostTest {
 
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
-    private val file = File("/workspace/hf/hf.db")
+    private val file = RealData.require("/workspace/hf/hf.db")
 
     private fun usedMb(): Double {
         val r = Runtime.getRuntime()

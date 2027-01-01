@@ -18,7 +18,7 @@ class DebugImportTest {
         AndroidDb.reset(ctx)
         val live = ctx.getDatabasePath("almandoub-native.db")
         println("BEFORE exists=" + live.exists())
-        val stats = AndroidDb.importHafezStaged(ctx, File("/downloads/hafez.db"))
+        val stats = AndroidDb.importHafezStaged(ctx, RealData.require("/downloads/hafez.db"))
         println("STATS " + stats)
         println("AFTER exists=" + live.exists() + " size=" + live.length())
         val raw = android.database.sqlite.SQLiteDatabase.openDatabase(live.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY)

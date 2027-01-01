@@ -21,7 +21,7 @@ import java.io.FileInputStream
 class ImportStagedTest {
 
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
-    private val real = File("/downloads/sales-backup-2026-12-28T17-28-39.json-101d5eb6-5b0f8dcc.gz")
+    private val real = RealData.require("/downloads/sales-backup-2026-12-28T17-28-39.json-101d5eb6-5b0f8dcc.gz")
 
     @Test
     fun the_real_backup_imports_and_replaces_the_database_in_one_swap() {

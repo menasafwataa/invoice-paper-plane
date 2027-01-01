@@ -20,7 +20,7 @@ import java.io.FileInputStream
 class RestoreReplacesTest {
 
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
-    private val backup = File("/downloads/sales-backup-2026-12-28T17-28-39.json-101d5eb6-5b0f8dcc.gz")
+    private val backup = RealData.require("/downloads/sales-backup-2026-12-28T17-28-39.json-101d5eb6-5b0f8dcc.gz")
 
     @Test
     fun restoring_twice_keeps_the_same_counts() {

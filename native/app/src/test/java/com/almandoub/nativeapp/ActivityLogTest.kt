@@ -141,7 +141,7 @@ class ActivityLogTest {
     fun importing_his_real_file_writes_no_log_rows() {
         AndroidDb.reset(ctx)
         val s = AndroidDb.get(ctx)
-        val f = File("/downloads/sales-backup-2026-12-28T17-28-39.json-101d5eb6-5b0f8dcc.gz")
+        val f = RealData.require("/downloads/sales-backup-2026-12-28T17-28-39.json-101d5eb6-5b0f8dcc.gz")
         FileInputStream(f).use { s.importBackup(it) }
         assertEquals("الاستيراد مالوش صفوف في السجل", 0, s.countLog())
     }

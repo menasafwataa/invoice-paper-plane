@@ -34,7 +34,7 @@ class QuantityVisibleTest {
     private fun store(): BackupStore {
         AndroidDb.reset(ctx)
         val s = AndroidDb.get(ctx)
-        FileInputStream(File("/downloads/sales-backup-2026-12-28T17-28-39.json-101d5eb6-5b0f8dcc.gz")).use { s.importBackup(it) }
+        FileInputStream(RealData.require("/downloads/sales-backup-2026-12-28T17-28-39.json-101d5eb6-5b0f8dcc.gz")).use { s.importBackup(it) }
         return s
     }
 
@@ -58,7 +58,7 @@ class QuantityVisibleTest {
         val canvas = Canvas(bmp)
         canvas.drawColor(android.graphics.Color.WHITE)
         view.draw(canvas)
-        val out = File("/downloads/qty-$name.png")
+        val out = RealData.require("/downloads/qty-$name.png")
         FileOutputStream(out).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         println("SHOT " + out.path + " " + out.length())
     }

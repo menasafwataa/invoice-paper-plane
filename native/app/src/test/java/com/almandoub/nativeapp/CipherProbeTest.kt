@@ -50,7 +50,7 @@ class CipherProbeTest {
         } catch (t: Throwable) {
             out.append("loaded=no\nreason=").append(t.javaClass.simpleName).append(": ").append(t.message?.take(200)).append("\n")
         }
-        java.io.File("/downloads/cipher-probe.txt").writeText(out.toString())
+        RealData.require("/downloads/cipher-probe.txt").writeText(out.toString())
         println("CIPHER-PROBE\n" + out)
     }
 

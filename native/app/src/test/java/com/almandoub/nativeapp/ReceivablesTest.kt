@@ -20,7 +20,7 @@ class ReceivablesTest {
     fun receivables_raw_numbers() {
         AndroidDb.reset(ctx)
         val s = AndroidDb.get(ctx)
-        FileInputStream(File("/downloads/sales-backup-2026-12-28T17-28-39.json-101d5eb6-5b0f8dcc.gz")).use { s.importBackup(it) }
+        FileInputStream(RealData.require("/downloads/sales-backup-2026-12-28T17-28-39.json-101d5eb6-5b0f8dcc.gz")).use { s.importBackup(it) }
         val rc = s.receivables()
         println("== العملاء: المستحق ${"%,.2f".format(rc.owed)} · عليهم ${rc.debtors} · مصفّر ${rc.settled} · لهم ${rc.creditors}")
         for (kind in listOf("customer", "supplier")) {

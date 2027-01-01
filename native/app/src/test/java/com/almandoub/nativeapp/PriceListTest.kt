@@ -112,7 +112,7 @@ class PriceListTest {
     fun his_real_file_has_no_price_lists_and_none_are_invented() {
         AndroidDb.reset(ctx)
         val s = AndroidDb.get(ctx)
-        FileInputStream(File("/downloads/sales-backup-2026-12-28T17-28-39.json-101d5eb6-5b0f8dcc.gz")).use {
+        FileInputStream(RealData.require("/downloads/sales-backup-2026-12-28T17-28-39.json-101d5eb6-5b0f8dcc.gz")).use {
             s.importBackup(it)
         }
         assertEquals("ملفه مفيهوش قوايم أسعار", 0, s.priceLists().size)

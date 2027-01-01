@@ -24,7 +24,7 @@ class SpeedHarnessTest {
     fun it_times_the_same_work_the_screens_do_and_leaves_his_data_alone() {
         AndroidDb.reset(ctx)
         val s = AndroidDb.get(ctx)
-        FileInputStream(File("/downloads/sales-backup-2026-12-28T17-28-39.json-101d5eb6-5b0f8dcc.gz")).use {
+        FileInputStream(RealData.require("/downloads/sales-backup-2026-12-28T17-28-39.json-101d5eb6-5b0f8dcc.gz")).use {
             s.importBackup(it)
         }
         val before = s.countInvoices()

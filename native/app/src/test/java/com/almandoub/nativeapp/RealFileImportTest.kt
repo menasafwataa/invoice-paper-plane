@@ -25,7 +25,7 @@ class RealFileImportTest {
     private fun store(): BackupStore {
         AndroidDb.reset(ctx)
         val s = AndroidDb.get(ctx)
-        val f = File("/downloads/sales-backup-2026-12-28T17-28-39.json-101d5eb6-5b0f8dcc.gz")
+        val f = RealData.require("/downloads/sales-backup-2026-12-28T17-28-39.json-101d5eb6-5b0f8dcc.gz")
         FileInputStream(f).use { s.importBackup(it) }
         return s
     }

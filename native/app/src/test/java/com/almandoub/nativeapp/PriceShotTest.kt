@@ -44,7 +44,7 @@ class PriceShotTest {
         val canvas = Canvas(bmp)
         canvas.drawColor(android.graphics.Color.WHITE)
         view.draw(canvas)
-        val out = File("/downloads/shot-$name.png")
+        val out = RealData.require("/downloads/shot-$name.png")
         FileOutputStream(out).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         println("SHOT " + out.path + " " + out.length())
     }
@@ -53,7 +53,7 @@ class PriceShotTest {
     fun price_dialog() {
         AndroidDb.reset(ctx)
         val store = AndroidDb.get(ctx)
-        FileInputStream(File("/downloads/sales-backup-2026-12-28T17-28-39.json-101d5eb6-5b0f8dcc.gz")).use { store.importBackup(it) }
+        FileInputStream(RealData.require("/downloads/sales-backup-2026-12-28T17-28-39.json-101d5eb6-5b0f8dcc.gz")).use { store.importBackup(it) }
         store.setSetting("first_open_done", "1")
         StoreInfo.save(ctx, "محل مينا", "01000000000")
 
