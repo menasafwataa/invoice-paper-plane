@@ -396,21 +396,10 @@ class ChequesActivity : ChildActivity() {
             items.add("اتحصّل — يتعمل سند قبض")
             actions.add {
                 val err = store.collect(id)
-                if (err != null) toast(err) else {
-                    // **سطر واحد في سجل النشاط بعد نجاح التحصيل بس**: التحصيل بيكتب سند قبض
-                    // (`payments`)، فالسطر هنا بيغطي الدفعة اللي اتولدت منه.
-                    try {
-                        ActivityLogWrite.record(
-                            AndroidDb.get(this@ChequesActivity),
-                            c.id,
-                            ActivityLogWrite.DOC_VOUCHER,
-                            "تحصيل",
-                            "شيك رقم " + (c.number ?: "").ifBlank { "بدون رقم" },
-                            Tokens.money(c.amount) + " — " + c.customerName,
-                        )
-                    } catch (ignored: Throwable) {}
-                    toast("اتحصل الشيك واتعمل سند قبض"); reset()
-                }
+                // **سطر السجل هنا مش مكتوب بالقصد** (قرار الوالد، ٢ يناير ٢٠٢٧): التحصيل بيكتب
+                // سند قبض، والمتجر بيسجّل «إنشاء · السند · رقم … · المبلغ» جوه `collect` نفسه.
+                // سطر تاني من الشاشة = حركتين في السجل لحركة واحدة.
+                if (err != null) toast(err) else { toast("اتحصل الشيك واتعمل سند قبض"); reset() }
             }
         }
         if (c.status != ChequeStore.RETURNED && c.status != ChequeStore.CANCELLED) {
