@@ -257,6 +257,9 @@ class NewInvoiceActivity : ChildActivity() {
             runOnUiThread {
                 db = store
                 try {
+                    // **ملاحظة أسفل الفاتورة**: بتتحط دلوقتي — القاعدة موجودة، والملاحظة بتجي
+                    // من إعداد الشركة. الشاشة كانت بتحاول تقراها قبل ما القاعدة تفتح فما كانتش تفتح.
+                    footerNote.setText(InvoiceFooterNote.initialForNewInvoice(db.appSetting(InvoiceFooterNote.SETTING_KEY)))
                     // **النسبة من إعداد الشركة** — مفيش ١٤ محفورة في الكود، والافتراضي صفر.
                     taxRate = db.taxRate()
                     invoiceId?.let { load(it) }
@@ -635,7 +638,10 @@ class NewInvoiceActivity : ChildActivity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             minLines = 2
             maxLines = 2
-            setText(InvoiceFooterNote.initialForNewInvoice(db.appSetting(InvoiceFooterNote.SETTING_KEY)))
+            // **مفيش قاعدة هنا** (P0، ١ يناير ٢٠٢٧): `buildUi` بترسم قبل `AndroidDb.getAsync`،
+            // فأي `db.` جواها بترمي «lateinit property db has not been initialized» والشاشة
+            // ما تفتحش خالص. الملاحظة الافتراضية بتتحط في الـcallback بعد ما القاعدة تجهز.
+            setText("")
         }
         footerNote.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
