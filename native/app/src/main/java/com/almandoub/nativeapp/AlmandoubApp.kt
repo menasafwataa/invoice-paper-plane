@@ -40,6 +40,11 @@ class AlmandoubApp : App() {
         try { BackupPasswordStore.ensureProvider(this) } catch (ignored: Throwable) {}
         TempFiles.sweepAsync(this)
 
+        // **الإعلانات (AdMob)**: تهيئة الـSDK مرة واحدة في عمر العملية، وعلى خيط خلفي — فالفتح
+        // ما بيستناش جوجل ولا بيلمس الـKeystore. **الجهاز المدفوع ما بيحمّلش الـSDK خالص**
+        // ([AdsBanner.warmUp] بتخرج قبل التهيئة لو الترخيص مفعّل)، والباقي كله في [Ads].
+        try { AdsBanner.warmUp(this) } catch (ignored: Throwable) {}
+
         // **تشفير القاعدة في الخلفية قبل ما أي شاشة تفتحها**: أول فتحة بعد التحديث بتعمل ترقية
         // (نسخ مشفّر + تحقق + مسح الأصل) وبتاخد جزء من الثانية — لو حصلت على الخيط الرئيسي
         // الشاشة بتجمّد. هنا بتحصل والشاشة الأولى لسه بتترسم.

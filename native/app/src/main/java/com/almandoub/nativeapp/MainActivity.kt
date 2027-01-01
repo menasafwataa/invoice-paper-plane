@@ -34,6 +34,8 @@ class MainActivity : Activity() {
     private lateinit var adapter: ArrayAdapter<String>
     private lateinit var empty: TextView
     private var tilesBox: LinearLayout? = null
+    /** حاوية بانر الإعلان تحت الدوك — `null` على جهاز مدفوع أو لو الإعلانات مقفولة. */
+    private var adSlot: LinearLayout? = null
 
     private val items = ArrayList<String>()
     private val ids = ArrayList<String>()
@@ -102,6 +104,16 @@ class MainActivity : Activity() {
             }
             setContentView(tv)
         }
+    }
+
+    /** مفتاح الشاشة في قرار الإعلانات — الرئيسية في [Ads.SHOW_ON]. */
+    private val adsScreen: String get() = "MainActivity"
+
+    override fun onDestroy() {
+        // **البانر بيتدمر مع الشاشة**: الرئيسية بتتعاد كل مرة ترجع لها.
+        AdsBanner.release(adSlot)
+        adSlot = null
+        super.onDestroy()
     }
 
     private fun buildUi() {
@@ -422,7 +434,23 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, dockH,
         ).apply { gravity = Gravity.BOTTOM })
 
-        setContentView(frame)
+        // **بانر الإعلان تحت الدوك** (قرار [Ads]): المحتوى + الدوك في عمود واحد بياخد باقي
+        // الطول، والبانر تحته على طول. الشاشة زي ما هي لو الجهاز مدفوع: العمود ده بيتشال
+        // وبتبقى `frame` هي الجذر، فالفرق في التخطيط صفر.
+        val slot = AdsBanner.slot(this, adsScreen)
+        adSlot = slot
+        if (slot == null) {
+            setContentView(frame)
+        } else {
+            val column = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+                addView(slot)
+            }
+            setContentView(column)
+            // الحاوية مخفية دلوقتي؛ الإعلان بيوصل (أو ما يجيش) في الخلفية.
+            AdsBanner.fill(this, slot, adsScreen)
+        }
 
         // **الفتح ما يقفلش التطبيق أبدًا**: الترقية بتحافظ على البيانات، ولو القاعدة تالفة
         // أو الفتح فشل بنعرض الخطأ وزرار إعادة محاولة — ممنوع أي مسح تلقائي.

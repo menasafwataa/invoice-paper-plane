@@ -287,8 +287,11 @@ class ExpensesActivity : ChildActivity() {
                     runOnUiThread {
                         if (err != null) {
                             Tokens.dialog(this).setMessage(err).setPositiveButton("تمام", null).show()
+                            reload()
+                        } else {
+                            // **إعلان التخطي** بعد ما المصروف اتحفظ (المجانية بس)، وبعدين الشاشة بتتحدّث.
+                            AdsInterstitial.afterSave(this, adsScreen) { reload() }
                         }
-                        reload()
                     }
                 }.start()
             }

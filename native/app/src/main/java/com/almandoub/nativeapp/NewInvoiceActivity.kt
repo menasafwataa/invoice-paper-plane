@@ -2041,7 +2041,14 @@ class NewInvoiceActivity : ChildActivity() {
                             }
                         }
                         // **المسودة بتتمسح بعد الحفظ**: المستند بقى في القاعدة، مفيش شغل معلّق.
-                        runOnUiThread { InvoiceDraftStore.clear(this); progress.dismiss(); finish() }
+                        // **إعلان التخطي بعد نجاح الحفظ بس** (قرار مينا، ١ يناير ٢٠٢٧): الفشل
+                        // بيروح للرسالة تحت من غير أي إعلان، ولو مفيش إعلان جاهز `afterSave`
+                        // بتنفّذ `finish()` على طول فالشاشة بتقفل في نفس اللحظة.
+                        runOnUiThread {
+                            InvoiceDraftStore.clear(this)
+                            progress.dismiss()
+                            AdsInterstitial.afterSave(this, adsScreen) { finish() }
+                        }
                         null
                     } catch (e: Throwable) {
                         e

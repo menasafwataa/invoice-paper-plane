@@ -348,6 +348,26 @@ class SettingsActivity : ChildActivity() {
 
         col.addView(dataCard)
 
+        // **«الخصوصية والإعلانات»** (قرار مينا، ١ يناير ٢٠٢٧): صف صغير بيفتح النص المعتمد اللي
+        // بيقول للمستخدم إن فيه إعلانات AdMob وإيه اللي جوجل بياخده. النص نفسه في
+        // [Ads.PRIVACY_LINE] — نسخة واحدة، ولما شاشة «عن البرنامج» تنزل النص بيتنقل جواها
+        // والصف ده بيتشال.
+        val privacyCard = card()
+        privacyCard.addView(title("الخصوصية والإعلانات"))
+        privacyCard.addView(
+            Tokens.action(this, "اعرف إيه اللي بيتعرض").apply {
+                setOnClickListener {
+                    Tokens.dialog(this@SettingsActivity)
+                        .setTitle("الخصوصية والإعلانات")
+                        .setMessage(Ads.PRIVACY_LINE)
+                        .setPositiveButton("تمام", null)
+                        .show()
+                }
+            },
+        )
+        privacyCard.addView(small("الإعلانات بتموّل النسخة المجانية. التفعيل بيشيل إعلان التخطي، والبانر بيفضل."))
+        col.addView(privacyCard)
+
         setContentView(scroll)
     }
 

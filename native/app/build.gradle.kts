@@ -122,6 +122,13 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime:2.6.2")
     implementation("com.google.zxing:core:3.5.3")
 
+    // **الإعلانات (AdMob)**: البانر بس — الحزمة **الخفيفة** `play-services-ads-lite`، مش
+    // `play-services-ads` الكاملة (٤٫٦ ميجا مقابل ٠٫٩٥ ميجا، وفرقها ميزات مش مستخدمة عندنا).
+    // 23.2.0 هي آخر إصدار متوافق مع `compileSdk 34` (الإصدارات الأحدث بتطلب 35).
+    // الـAPK بيكبر تقريبًا ١٫٧–٢ ميجا (الـSDK + اللي بيجرّه: play-services-basement و
+    // work-runtime وuser-messaging-platform) — البناء هو اللي يقول الرقم النهائي.
+    implementation("com.google.android.gms:play-services-ads-lite:23.2.0")
+
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.12.2")
     // **تشفير القاعدة** (١ يناير ٢٠٢٧): SQLCipher في التطبيق نفسه، مش في الاختبارات بس.

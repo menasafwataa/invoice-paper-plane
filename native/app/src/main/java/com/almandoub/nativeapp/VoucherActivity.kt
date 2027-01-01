@@ -412,7 +412,10 @@ class VoucherActivity : ChildActivity() {
                     }
                     runOnUiThread {
                         progress.dismiss()
-                        if (error == null) finish() else {
+                        if (error == null) {
+                            // **إعلان التخطي** بعد ما السند اتحفظ (المجانية بس).
+                            AdsInterstitial.afterSave(this, adsScreen) { finish() }
+                        } else {
                             saving = false
                             Tokens.dialog(this).setMessage("ماحفظتش: ${error.message}")
                                 .setPositiveButton("تمام", null).show()

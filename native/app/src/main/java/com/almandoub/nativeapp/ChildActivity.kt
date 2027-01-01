@@ -20,6 +20,15 @@ open class ChildActivity : Activity() {
     /** اللي هيستقبل الباركود بعد ما الكاميرا ترجع. */
     private var onBarcodeScanned: ((String) -> Unit)? = null
 
+    /** حاوية بانر الإعلان على الشاشة دي — `null` لو الشاشة مش من شاشات الإعلان ([Ads]). */
+    private var adSlot: android.widget.LinearLayout? = null
+
+    /**
+     * **مفتاح الشاشة في قرار الإعلانات**: اسم الكلاس (`PartiesActivity` مثلاً)، والقايمة
+     * المسموحة في [Ads.SHOW_ON]. أي شاشة جديدة = من غير إعلان لحد ما تتضاف بقرار.
+     */
+    protected open val adsScreen: String get() = javaClass.simpleName
+
     /**
      * **حكم المسح في مكان واحد**: رسالة المنع لو الميزة مش مفعّلة، أو `null` لو مسموح.
      * (المسح بالكاميرا ميزة مدفوعة، والزرار بيفضل ظاهر في المجاني — قاعدة مينا.)
@@ -59,6 +68,9 @@ open class ChildActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // **إعلان التخطي**: تحميل مسبق على شاشات الحفظ، في الخلفية (المجانية بس، وبفاصل زمني —
+        // القرار في [Ads]). التحميل هنا معناه إن لحظة الحفظ مفيش أي انتظار.
+        if (adsScreen in Ads.SAVE_SCREENS) AdsInterstitial.prepare(this, adsScreen)
         // سهم رجوع بس، **من غير أيقونة**: أيقونة أندرويد الافتراضية (الروبوت) كانت أول حاجة
         // بتظهر في شريط العنوان.
         actionBar?.setDisplayShowHomeEnabled(false)
@@ -66,9 +78,40 @@ open class ChildActivity : Activity() {
     }
 
     override fun setContentView(view: android.view.View?) {
-        super.setContentView(view)
-        // خط الثيم على كل نص في الشاشة
-        view?.let { Fonts.applyAll(it) }
+        if (view == null) {
+            super.setContentView(view)
+            return
+        }
+        // **بانر الإعلان تحت المحتوى** ([AdsBanner]): المحتوى بياخد باقي الطول، والبانر تحتيه.
+        // الشاشات اللي مش من شاشات الإعلان بتتعرض زي ما هي بالظبط — من غير أي حاوية زيادة.
+        val slot = AdsBanner.slot(this, adsScreen)
+        adSlot = slot
+        if (slot == null) {
+            super.setContentView(view)
+        } else {
+            val column = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                addView(
+                    view,
+                    android.widget.LinearLayout.LayoutParams(
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f,
+                    ),
+                )
+                addView(slot)
+            }
+            super.setContentView(column)
+            // الحاوية بتبدأ مخفية، والإعلان بيوصل (أو ما يجيش) في الخلفية — الشاشة ما بتستناش.
+            AdsBanner.fill(this, slot, adsScreen)
+        }
+        // خط الثيم على المحتوى بس (مش على الإعلان).
+        Fonts.applyAll(view)
+    }
+
+    override fun onDestroy() {
+        // **البانر بيتدمر مع الشاشة** — مفيش Activity بتفضل ماسكة في الذاكرة.
+        AdsBanner.release(adSlot)
+        adSlot = null
+        super.onDestroy()
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {

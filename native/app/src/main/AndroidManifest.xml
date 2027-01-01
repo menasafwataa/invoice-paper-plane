@@ -43,6 +43,14 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
+        <!-- **AdMob**: معرّف التطبيق. **لازم يطابق `Ads.APP_ID`** في
+             `core/src/main/kotlin/com/almandoub/nativeapp/Ads.kt` — `AdsTest` بيفشل لو اختلفوا.
+             القيمة دي معرّف اختبار جوجل، ولما مينا يجيب معرّف AdMob الحقيقي يتغير في المكانين.
+             الـSDK بيرمي استثناء وقت التشغيل لو المعرّف ناقص أو غلط، عشان كده التست بيمنع
+             الاختلاف قبل البناء. -->
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="ca-app-pub-3940256099942544~3347511713" />
         <!-- **مشاركة PDF**: الملف بيتكتب في كاش التطبيق وبيتبعت كـcontent:// — أندرويد بيرفض file://
              على ٧+ (FileUriExposedException)، والمشاركة لازم تكون من provider. -->
         <provider

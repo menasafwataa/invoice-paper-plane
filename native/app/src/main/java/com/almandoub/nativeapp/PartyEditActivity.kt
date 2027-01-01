@@ -216,8 +216,13 @@ class PartyEditActivity : ChildActivity() {
             }
             runOnUiThread {
                 saving = false
-                if (error == null) finish() else Tokens.dialog(this)
-                    .setMessage("ماحفظتش: ${error.message}").setPositiveButton("تمام", null).show()
+                if (error == null) {
+                    // **إعلان التخطي** بعد ما الحفظ نجح (المجانية بس) — وبعدين الشاشة بتقفل.
+                    AdsInterstitial.afterSave(this, adsScreen) { finish() }
+                } else {
+                    Tokens.dialog(this)
+                        .setMessage("ماحفظتش: ${error.message}").setPositiveButton("تمام", null).show()
+                }
             }
         }.start()
     }
