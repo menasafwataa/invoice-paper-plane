@@ -44,6 +44,12 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      */
     var saveTrace: ((String, Long) -> Unit)? = null
 
+    /**
+     * **بيتنادى لما مستند يتشال** — التطبيق بيوصّله بـ`Photos.deleteForDoc` عشان ملفات
+     * الصور تتمسح مع المستند ومفيش ملفات يتيمة بتاكل مساحة التليفون.
+     */
+    var onDocDeleted: ((String) -> Unit)? = null
+
     private inline fun <T> step(label: String, block: () -> T): T {
         val sink = saveTrace ?: return block()
         val t0 = System.nanoTime()
@@ -63,7 +69,11 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         /** إصدار الإضافات اللي بتتحط على قاعدة موجودة من غير مسح (مستويات الوحدة ٣ و٤ + `settings` + الباركود + الضريبة + عروض الكميات + المندوبين والرقم البديل + المصروفات + `party_kind` + `pay_method` + `credit_limit`). */
         const val ADDITIONS = "11"
 
-        /** إصدار فهرس بحث الأطراف — لو اتغيّر، الفهرس بيتبني من جديد أول بحث. */
+        /** **سطر السجل اللي بيكتبه الاستيراد** — ثابت واحد عشان الاختبارات والشاشة يتكلموا نفس اللغة. */
+    const val IMPORT_ACTION = "مستورد"
+    const val IMPORT_WHO = "استيراد"
+
+    /** إصدار فهرس بحث الأطراف — لو اتغيّر، الفهرس بيتبني من جديد أول بحث. */
         const val PARTY_INDEX_VERSION = "1"
         /** نسخة فهرس بحث الأصناف (اسم · كود · باركود · كود بديل). */
         const val ITEM_INDEX_VERSION = "1"
@@ -444,6 +454,14 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             """CREATE TABLE IF NOT EXISTS activity_log (
                 id TEXT PRIMARY KEY, doc_id TEXT, doc_type TEXT, action TEXT, field TEXT,
                 old_value TEXT, new_value TEXT, at_iso TEXT, at_ms INTEGER, who TEXT
+            )"""
+        )
+        // **صور المستندات** (١ يناير ٢٠٢٧): القاعدة بتشيل **قايمة** بس (اسم الملف وحجمه)،
+        // والصور نفسها ملفات على القرص — شوف `Photos`. الجدول بيتعمل هنا عشان النسخة
+        // الاحتياطية والتحقق يشوفوه حتى لو الشاشة ما استعملتش الصور لسه.
+        sql.exec(
+            """CREATE TABLE IF NOT EXISTS doc_photos (
+                id TEXT PRIMARY KEY, doc_id TEXT, file TEXT, bytes INTEGER, created_ms INTEGER, created_by TEXT
             )"""
         )
         // **قوايم الأسعار**: نفس جدولين الملف (`price_lists` و`price_list_prices`) — قايمة باسم،
@@ -874,6 +892,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                     sql.exec("DELETE FROM $t")
                 }
             }
+            // **سجل الاستيراد بيتكتب من جديد** (١ يناير ٢٠٢٧): الاستيراد استبدال كامل للقاعدة،
+            // فصفوف «مستورد» القديمة بقت بتاعة مستندات اتشالت — بنشيلها قبل ما نكتب الجديدة.
+            sql.exec("DELETE FROM activity_log WHERE action = ?", listOf(IMPORT_ACTION))
             // **سقف حجم بعد فك الضغط** (١ يناير ٢٠٢٧): ملف gzip صغير بيفك لجيجابايتات ويوقّف
             // التليفون. العدّاد بيقطع القراءة برسالة بدل ما الرام تخلص.
             GZIPInputStream(input, 1 shl 16).use { gz ->
@@ -934,6 +955,14 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                         }
                         inChunk++
                         storeRow(name, row)
+                        // **سطر سجل لكل مستند مستورد** (قرار مينا، ١ يناير ٢٠٢٧): مين جه من الملف
+                        // وإمتى — من غير ما يلمس أي رقم في المستند.
+                        if (name == "invoices" || name == "payments") {
+                            val docId = row.optString("id", "")
+                            if (docId.isNotEmpty()) {
+                                logImport(docId, if (name == "invoices") "invoice" else "voucher", started)
+                            }
+                        }
                         seq++
                         rows++
                         // **تقدّم كل ٥٠٠ سطر**: الشاشة بتتحرك بدل ما تقف على «بيستورد…» دقايق.
@@ -1001,7 +1030,10 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             "members" -> projectMember(row, id)
             "permissions" -> projectPermission(row)
             "scheduled_messages" -> projectScheduled(row, id)
-            "activity_log" -> projectLog(row, id)
+            // **سطور «مستورد» في الملف ما بتتنقلش**: الاستيراد بيكتبها من جديد لكل مستند،
+            // فلو دخلت كمان من الملف كان السجل بيتضاعف مع كل نسخة (٣٣٩٧٠ بدل ١٦٩٨٥).
+            "activity_log" -> if (str(row, "action") != IMPORT_ACTION) projectLog(row, id)
+            "doc_photos" -> projectPhoto(row, id)
         }
     }
 
@@ -1012,6 +1044,18 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             "INSERT OR REPLACE INTO companies(id, name, address, phone, created_ms) VALUES(?,?,?,?,?)",
             listOf(id, row.optString("name", ""), row.optString("address", ""), row.optString("phone", ""),
                 row.optLong("created_ms", 0L)),
+        )
+    }
+
+    /** صف صورة من الملف: القايمة بس — الملف نفسه على القرص. */
+    private fun projectPhoto(row: JSONObject, id: String?) {
+        if (id == null) return
+        sql.exec(
+            "INSERT OR REPLACE INTO doc_photos(id, doc_id, file, bytes, created_ms, created_by) VALUES(?,?,?,?,?,?)",
+            listOf(
+                id, str(row, "doc_id"), str(row, "file"), num(row, "bytes").toLong(),
+                num(row, "created_ms").toLong(), str(row, "created_by"),
+            ),
         )
     }
 
@@ -1349,9 +1393,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      * فلو رجعت ناقصة الشاشة بتقول «استيراد ناقص» بدل «✓ مطابق».
      */
     private fun syncTeamBackupRows() {
-        // **الشركات في النسخة** (قرار مينا ١ يناير ٢٠٢٧): من غيرها الشركات بتضيع مع أول استعادة
-        // — نفس عيب `members` اللي اتصلح.
-        ensureTablesInExportOrder("companies", "roles", "members", "permissions", "scheduled_messages", "activity_log")
+        ensureTablesInExportOrder("companies", "roles", "members", "permissions", "scheduled_messages", "activity_log", "doc_photos")
         val tables = mapOf(
             "companies" to (
                 "SELECT id, COALESCE(name,'') AS name, COALESCE(address,'') AS address," +
@@ -1376,6 +1418,11 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 "SELECT id, doc_id, doc_type, action, field, old_value, new_value, at_iso, at_ms, who" +
                     " FROM activity_log ORDER BY id"
                 ),
+            // **قايمة الصور** في الملف (مش الصور نفسها): الاستعادة تعرف إيه الناقص وتقوله.
+            "doc_photos" to (
+                "SELECT id, doc_id, file, COALESCE(bytes,0) AS bytes, created_ms, created_by" +
+                    " FROM doc_photos ORDER BY doc_id, created_ms, id"
+                ),
         )
         val cols = mapOf(
             "companies" to listOf("id", "name", "address", "phone", "created_ms"),
@@ -1384,6 +1431,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             "permissions" to listOf("scope", "ref", "key", "allowed", "updated_ms"),
             "scheduled_messages" to listOf("id", "party_id", "party_name", "phone", "body", "due_ms", "due_iso", "status", "created_ms", "sent_ms"),
             "activity_log" to listOf("id", "doc_id", "doc_type", "action", "field", "old_value", "new_value", "at_iso", "at_ms", "who"),
+            "doc_photos" to listOf("id", "doc_id", "file", "bytes", "created_ms", "created_by"),
         )
         sql.transaction {
             for ((table, query) in tables) {
@@ -2402,6 +2450,10 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             }
             logAdd(id, "invoice", "حذف", "المستند", head[0] as? String ?: null, null)
         }
+        // **صور المستند بتتمسح معاه** (١ يناير ٢٠٢٧): الصفوف هنا، والملفات من `Photos`
+        // عن طريق الخطاف — عشان مفيش ملفات يتيمة على التليفون.
+        sql.exec("DELETE FROM doc_photos WHERE doc_id = ?", listOf(id))
+        try { onDocDeleted?.invoke(id) } catch (ignored: Throwable) {}
         return null
     }
 
@@ -5645,6 +5697,18 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val newValue: String?,
         val who: String,
     )
+
+    /** **سطر سجل الاستيراد**: مستند واحد جه من ملف نسخة احتياطية — `action = "مستورد"`. */
+    private fun logImport(docId: String, docType: String, startedMs: Long) {
+        sql.exec(
+            "INSERT INTO activity_log(id, doc_id, doc_type, action, field, old_value, new_value, at_iso, at_ms, who)" +
+                " VALUES(?,?,?,?,?,?,?,?,?,?)",
+            listOf(
+                java.util.UUID.randomUUID().toString(), docId, docType, IMPORT_ACTION, null, null, null,
+                nowIso(), startedMs, IMPORT_WHO,
+            ),
+        )
+    }
 
     private fun logAdd(docId: String, docType: String, action: String, field: String, oldV: String?, newV: String?) {
         sql.exec(

@@ -40,9 +40,27 @@ object ReturnShares {
     ): Double? {
         val origFactor = if (origUnitFactor > 0) origUnitFactor else 1.0
         val rowFactor = if (rowUnitFactor > 0) rowUnitFactor else 1.0
-        val leftBase = r2(origQty * origFactor - alreadyReturnedBase)
-        val askedBase = r2(askedQty * rowFactor)
-        return if (askedBase > leftBase + 0.004) r2(leftBase / rowFactor) else null
+        return overCapLeftBase(origQty * origFactor, alreadyReturnedBase, askedQty * rowFactor, rowUnitFactor)
+    }
+
+    /**
+     * **سقف المرتجع بالصنف مش بالسطر** (عيب جديد، ١ يناير ٢٠٢٧): نفس الصنف ممكن يكون على أكتر
+     * من سطر (في الأصل وفي المرتجع). المقارنة لكل سطر لوحده كانت بتسمح بـ٢٠ من ١٥: أصل ١٠+٥
+     * والمستخدم رفع السطرين لـ١٠ و١٠، كل سطر «في الحدود» لوحده.
+     *
+     * المدخلات **بالوحدة الأساسية** (المجموع على كل سطور الصنف)، والمتاح بيرجع بوحدة السطر.
+     *
+     * @return `null` لو الكمية في حدود المتاح، وإلا **المتاح بوحدة السطر**.
+     */
+    fun overCapLeftBase(
+        origBase: Double,
+        alreadyReturnedBase: Double,
+        askedBase: Double,
+        rowUnitFactor: Double,
+    ): Double? {
+        val rowFactor = if (rowUnitFactor > 0) rowUnitFactor else 1.0
+        val leftBase = r2(origBase - alreadyReturnedBase)
+        return if (r2(askedBase) > leftBase + 0.004) r2(leftBase / rowFactor) else null
     }
 
     /**

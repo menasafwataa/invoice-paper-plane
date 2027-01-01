@@ -2073,24 +2073,39 @@ class NewInvoiceActivity : ChildActivity() {
         if (isReturn(type) && refOrig != null) {
             val already = refInvoiceId?.let { db.returnedQty(it) } ?: emptyMap()
             val over = StringBuilder()
+            // **السقف لكل صنف مش لكل سطر** (عيب، ١ يناير ٢٠٢٧): نفس الصنف ممكن يكون على أكتر
+            // من سطر. أصل ١٠+٥ والمستخدم رفع السطرين لـ١٠ و١٠ كان يعدّي — ٢٠ من ١٥ — والمخزون
+            // يزيد غلط. بنجمع المطلوب والمتاح **بالوحدة الأساسية** لكل صنف، وبعدين نقارن مرة.
+            fun base(qty: Double, factor: Double): Double = qty * (if (factor > 0) factor else 1.0)
+            val origBase = HashMap<String, Double>()
+            for (l in refOrig!!.lines) {
+                val pid = l.productId ?: continue
+                origBase[pid] = (origBase[pid] ?: 0.0) + base(l.qty, l.unitFactor)
+            }
+            val askedBase = HashMap<String, Double>()
             for (r in rows) {
                 val pid = r.productId ?: continue
-                val orig = refOrig!!.lines.firstOrNull { it.productId == pid } ?: continue
+                askedBase[pid] = (askedBase[pid] ?: 0.0) + base(num(r.qty), r.factor)
+            }
+            val said = HashSet<String>()
+            for (r in rows) {
+                val pid = r.productId ?: continue
+                if (!said.add(pid)) continue
+                val orig = origBase[pid] ?: continue
                 // **المقارنة بالوحدة الأساسية** (مراجعة ١ يناير): الأصل بيتخزن بوحدته وكميته،
-                // والسطر ممكن المستخدم يغيّر وحدته من زرار الوحدة. قبل كده كان بيتقارن كمية
-                // بوحدة أصل بكمية بوحدة السطر — فأصل ٢ كرتونة × ١٢ كان بيرفض ترجيع ٢٤ قطعة.
-                // المتاح بيرجع بوحدة السطر اللي المستخدم كاتبها (أو null لو في الحدود).
-                val leftInRowUnit = ReturnShares.overCapLeft(
-                    origQty = orig.qty,
-                    origUnitFactor = orig.unitFactor,
+                // والسطر ممكن المستخدم يغيّر وحدته من زرار الوحدة. المتاح بيرجع بوحدة السطر.
+                val asked = askedBase[pid] ?: continue
+                val leftInRowUnit = ReturnShares.overCapLeftBase(
+                    origBase = orig,
                     alreadyReturnedBase = already[pid] ?: 0.0,
-                    askedQty = num(r.qty),
+                    askedBase = asked,
                     rowUnitFactor = r.factor,
                 )
                 if (leftInRowUnit != null) {
                     val unitText = r.unit?.takeIf { it.isNotBlank() }?.let { " " + it } ?: ""
+                    val askedInRowUnit = if (r.factor > 0) asked / r.factor else asked
                     if (over.isNotEmpty()) over.append("\n")
-                    over.append("«${r.name}»: المتاح للترجيع ${Paper.qtyText(leftInRowUnit)}$unitText، وانت كاتب ${Paper.qtyText(num(r.qty))}")
+                    over.append("«${r.name}»: المتاح للترجيع ${Paper.qtyText(leftInRowUnit)}$unitText، وانت كاتب ${Paper.qtyText(askedInRowUnit)}")
                 }
             }
             if (over.isNotEmpty()) {

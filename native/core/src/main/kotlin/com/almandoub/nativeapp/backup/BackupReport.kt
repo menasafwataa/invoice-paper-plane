@@ -37,6 +37,7 @@ object BackupReport {
         "wanted_items" to "قايمة النواقص",
         "member_targets" to "تارجت",
         "activity_log" to "سجل الحركة",
+        "doc_photos" to "صور مستندات",
         "activation_requests" to "طلبات تفعيل",
         "branches" to "فروع",
         "company_settings" to "إعدادات الشركة",
@@ -76,6 +77,16 @@ object BackupReport {
     /** "2.4 ثانية" أو "640 مللي" — الرقم اللي مينا بيحاسبه على تليفونه. */
     fun duration(ms: Long): String =
         if (ms < 1000) "$ms مللي" else String.format(Locale.US, "%.1f ثانية", ms / 1000.0)
+
+    /**
+     * **تنبيه الصور** (١ يناير ٢٠٢٧): الصور ملفات على الجهاز ومش جوه ملف البيانات، فلازم
+     * الشاشة تقولها قبل ما المستخدم يفتكر إنه خد كل حاجة. `null` = مفيش صور، مفيش كلام.
+     */
+    fun photoNote(n: BackupNumbers.Numbers): String? {
+        val count = n.count("doc_photos")
+        if (count <= 0) return null
+        return "$count صورة مستندات على الجهاز — مش جوه ملف البيانات. خد «نسخة الصور» كمان."
+    }
 
     /** سطر واحد بيوصف الملف: أهم الأعداد في سطر. */
     fun summary(n: BackupNumbers.Numbers): String {

@@ -58,6 +58,9 @@ object BackupNumbers {
         // `product_stock` مش هنا **بقصد**: مفتاحه (صنف + مخزن)، وملف الويب ممكن يكون فيه أكتر من
         // صف لنفس الاتنين — فعدّه هيطلع فرق وهمي. الرصيد نفسه لسه بيتحفظ ويرجع بالملف زي ما هو.
         "cheques", "rep_advances", "customer_visits", "warehouses", "stock_transfers", "settings",
+        // **قايمة صور المستندات** (١ يناير ٢٠٢٧): الملف شايل القايمة بس (الصور ملفات على القرص)،
+        // وعدّها بيتقارن زي أي جدول — عشان استعادة بلا قايمة صور تبان، مش تعدّي «مطابق».
+        "doc_photos",
         // **الفريق والوظائف والصلاحيات والرسائل والسجل** (١ يناير ٢٠٢٧): كانوا بيتكتبوا في القاعدة
         // ومش بيتصدّروا، والتحقق كان يقول «✓ مطابق» وهو ناقص. أعدادهم بتتقارن زي أي جدول.
         "roles", "members", "permissions", "scheduled_messages", "activity_log",
@@ -267,6 +270,12 @@ object BackupNumbers {
         guard {
             val r = one("SELECT COUNT(*), COALESCE(SUM(amount),0) FROM payments")
             if (r.isNotEmpty()) put("payments", int(r, 0), mapOf("amount" to dbl(r, 1)))
+        }
+        // **قايمة الصور**: عدد وحجم بالبايت — الصور نفسها مش في الملف، والعدد هو اللي بيضمن
+        // إن القايمة رجعت كاملة.
+        guard {
+            val r = one("SELECT COUNT(*), COALESCE(SUM(bytes),0) FROM doc_photos")
+            if (r.isNotEmpty()) put("doc_photos", int(r, 0), mapOf("bytes" to dbl(r, 1)))
         }
         // **المصروفات**: بتتدخل في التحقق زي أي جدول مقروء — لو ملف رجع من غير مصاريفه، الفرق بيبان.
         guard {
