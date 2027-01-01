@@ -560,6 +560,18 @@ class PrintingSettingsActivity : ChildActivity() {
             )
         }
 
+        // ——— طابعة مدمجة في الهاند هيل (Sunmi · iMin): الكشف بس، الطباعة على المسارات المضمونة ———
+        val builtIn = BuiltInPrinter.status(
+            android.os.Build.MANUFACTURER,
+            android.os.Build.BRAND,
+            android.os.Build.DEVICE,
+            android.os.Build.MODEL,
+        )
+        if (builtIn.builtIn) {
+            card.addView(Tokens.labelView(this, "طابعة مدمجة في الجهاز").apply { setPadding(0, 12, 0, 0) })
+            card.addView(Tokens.captionView(this, builtIn.note))
+        }
+
         // ——— جدول الموديلات: ماركة/موديل ← البروتوكول وعرض الورق والكثافة ———
         card.addView(Tokens.labelView(this, "موديل الطابعة").apply { setPadding(0, 12, 0, 0) })
         card.addView(
