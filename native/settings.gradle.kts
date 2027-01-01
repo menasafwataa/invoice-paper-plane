@@ -12,4 +12,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "almandoub-native"
-include(":app", ":core", ":harness")
+include(":app", ":core", ":harness", ":update")

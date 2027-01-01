@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  مانيفست وحدة التحديث. الأندرويد بيدمج اللي هنا في مانيفست التطبيق وقت البناء،
+  فالتطبيق نفسه ما بيتلمسش: الصلاحيات والمزوّد والمستقبِلين بيتضافوا لوحدهم.
+
+  - INTERNET: التطبيق كله شغال أوفلاين؛ النت بيتفتح بس لما المستخدم يدوس «تحقق من التحديث».
+  - REQUEST_INSTALL_PACKAGES: عشان التطبيق يثبّت نسخته الجديدة بنفسه.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <application>
+
+        <!-- تثبيت التحديث: التطبيق بيكتب الـAPK في جلسة التثبيت وبيسلّمها للنظام. -->
+        <receiver
+            android:name=".InstallResultReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.almandoub.nativeapp.update.INSTALL_STATUS" />
+            </intent-filter>
+        </receiver>
+
+        <!-- بعد التثبيت النظام بيبعت الإشعار ده للنسخة الجديدة — بنفتح البرنامج تاني. -->
+        <receiver
+            android:name=".AppReplacedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- لو جلسة التثبيت فشلت: الملف يتقدّم لمنبّه التثبيت العادي من غير صلاحية تخزين. -->
+        <provider
+            android:name=".ApkProvider"
+            android:authorities="${applicationId}.update.apk"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+    </application>
+</manifest>

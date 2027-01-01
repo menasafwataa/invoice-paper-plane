@@ -198,6 +198,9 @@ class SettingsActivity : ChildActivity() {
 
         col.addView(versionCard)
 
+        // **التحديثات**: النسخة اللي على الجهاز + التحقق والتنزيل والتثبيت من جوه البرنامج.
+        col.addView(UpdatePanel.card(this))
+
         val dataCard = card()
         dataCard.addView(title("البيانات"))
         dataCard.addView(row("فواتير", db.countInvoices().toString()))
