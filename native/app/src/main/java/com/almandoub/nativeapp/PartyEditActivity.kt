@@ -210,7 +210,14 @@ class PartyEditActivity : ChildActivity() {
         val id = partyId
         Thread {
             val error = try {
-                if (id == null) db.saveParty(d, newId) else db.updateParty(id, d)
+                // نتيجة التعديل بتتحفظ: `updateParty` بترجّع false لو الطرف اتشال — والحفظ
+                // اللي ماحصلش مش بيتسجل في سجل النشاط.
+                val saved = if (id == null) {
+                    db.saveParty(d, newId)
+                    true
+                } else {
+                    db.updateParty(id, d)
+                }
                 // **السجل بالفرق**: الرصيد الافتتاحي بيتغيّر من غير فاتورة ولا سند، فلازم يبان
                 // مين غيّره ومن كام لكام — `updateParty` نفسه ما بيسجّلش أي سطر.
                 val before = if (id == null) 0.0 else openingBefore
@@ -225,16 +232,18 @@ class PartyEditActivity : ChildActivity() {
                 }
                 // **سطر واحد في سجل النشاط بعد نجاح الحفظ بس** — الإنشاء والتعديل. سطر الرصيد
                 // الافتتاحي فوق بيفضل زي ما هو لما الرصيد يتغيّر.
-                try {
-                    ActivityLogWrite.record(
-                        db,
-                        id ?: newId,
-                        ActivityLogWrite.DOC_PARTY,
-                        if (id == null) "إنشاء" else "تعديل",
-                        (if (d.kind == "supplier") "مورد · " else "عميل · ") + d.name,
-                        if (id == null) "" else "الرصيد الافتتاحي " + Tokens.money(d.openingBalance),
-                    )
-                } catch (ignored: Throwable) {}
+                if (saved) {
+                    try {
+                        ActivityLogWrite.record(
+                            db,
+                            id ?: newId,
+                            ActivityLogWrite.DOC_PARTY,
+                            if (id == null) "إنشاء" else "تعديل",
+                            (if (d.kind == "supplier") "مورد · " else "عميل · ") + d.name,
+                            if (id == null) "" else "الرصيد الافتتاحي " + Tokens.money(d.openingBalance),
+                        )
+                    } catch (ignored: Throwable) {}
+                }
                 null
             } catch (e: Throwable) {
                 e
