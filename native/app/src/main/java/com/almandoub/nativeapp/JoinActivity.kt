@@ -69,7 +69,8 @@ class JoinActivity : ChildActivity() {
         val current = StoreInfo.deviceMemberId(this)
         if (current != null) {
             val name = try {
-                AndroidDb.get(this).members().firstOrNull { it.id == current }?.name
+                // **`peek` مش `get`**: السطر ده للعرض بس — ما بيفتحش القاعدة على الـmain thread.
+                AndroidDb.peek()?.members()?.firstOrNull { it.id == current }?.name
             } catch (e: Throwable) {
                 null
             }
