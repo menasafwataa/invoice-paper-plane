@@ -43,11 +43,109 @@ class TeamActivity : ChildActivity() {
         render()
     }
 
+    /**
+     * **دور الجهاز**: الدور اللي التطبيق شغال بيه على التليفون ده. تغييره أخطر حاجة في البرنامج
+     * (بيفتح الأرباح والأرصدة والإدارة)، فمش بدوسة: صاحب الحساب بس + رقم سري.
+     */
+    private fun deviceRoleCard(me: Role): LinearLayout {
+        val card = Tokens.card(this)
+        card.addView(title("دور الجهاز"))
+        card.addView(small("دورك الحالي: ${me.label}"))
+        if (me != Role.OWNER) {
+            card.addView(small("تغيير دور الجهاز لصاحب الحساب بس — أي دور تاني ما بيقدرش يرفّع نفسه."))
+            return card
+        }
+        if (!StoreInfo.hasRolePin(this)) {
+            card.addView(small("اعمل رقم سري الأول — من غيره مفيش تغيير دور."))
+            val set = Tokens.action(this, "اعمل رقم سري", primary = true)
+            set.setOnClickListener { askNewPin() }
+            card.addView(set)
+        } else {
+            card.addView(small("التغيير محتاج الرقم السري بتاع صاحب الحساب."))
+        }
+        for (r in listOf(Role.MANAGER, Role.SUPERVISOR, Role.REP)) {
+            if (r == me) continue
+            val b = Tokens.action(this, "خلّي الدور: ${r.label}")
+            b.setOnClickListener { askPinThenChange(r) }
+            card.addView(b)
+        }
+        return card
+    }
+
+    /** رقم سري جديد: مرتين، والرقم ما بيتخزنش نص — بيتخزن هشّه بملح. */
+    private fun askNewPin() {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(24, 8, 24, 0)
+        }
+        val first = Tokens.field(this, "الرقم السري").apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        }
+        val second = Tokens.field(this, "تاني مرة").apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        }
+        box.addView(first)
+        box.addView(second)
+        Tokens.dialog(this)
+            .setTitle("رقم سري لصاحب الحساب")
+            .setView(box)
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("احفظ") { _, _ ->
+                val a = first.text.toString().trim()
+                val b = second.text.toString().trim()
+                val err = when {
+                    a != b -> "الرقمين مش زي بعض."
+                    else -> StoreInfo.setRolePin(this, a)
+                }
+                if (err != null) {
+                    Tokens.dialog(this).setMessage(err).setPositiveButton("تمام", null).show()
+                } else {
+                    Tokens.dialog(this).setMessage("الرقم السري اتسجل.").setPositiveButton("تمام", null).show()
+                }
+                render()
+            }
+            .show()
+    }
+
+    /** الرقم السري قبل أي تغيير دور — ولو غلط الدور ما بيتغيّرش. */
+    private fun askPinThenChange(next: Role) {
+        if (!StoreInfo.hasRolePin(this)) {
+            Tokens.dialog(this).setMessage("اعمل رقم سري الأول.").setPositiveButton("تمام", null).show()
+            return
+        }
+        val field = Tokens.field(this, "الرقم السري").apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(24, 8, 24, 0)
+        }
+        box.addView(field)
+        Tokens.dialog(this)
+            .setTitle("تغيير الدور لـ${next.label}")
+            .setView(box)
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("غيّر") { _, _ ->
+                val err = StoreInfo.changeRole(this, next, field.text.toString())
+                Tokens.dialog(this)
+                    .setMessage(err ?: "الدور بقى ${next.label}.")
+                    .setPositiveButton("تمام", null)
+                    .show()
+                render()
+            }
+            .show()
+    }
+
     private fun render() {
         col.removeAllViews()
         val me = StoreInfo.roleOf(this)
         col.addView(title("الفريق"))
         col.addView(small("دورك: ${me.label}. ${if (me == Role.OWNER) "أنت اللي بتضيف وتغيّر الأدوار." else "تغيير الأدوار لصاحب الحساب بس."}"))
+
+        // ——— دور الجهاز: تغييره برقم سري، وصاحب الحساب بس ———
+        col.addView(deviceRoleCard(me))
 
         val members = db.members()
         if (members.isEmpty()) col.addView(small("مفيش أعضاء لسه — التطبيق شغال بمستخدم واحد."))
