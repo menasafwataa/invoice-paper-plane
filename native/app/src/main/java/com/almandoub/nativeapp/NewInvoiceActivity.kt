@@ -925,7 +925,7 @@ class NewInvoiceActivity : ChildActivity() {
             // **«بيع سريع» معناها بدون طرف فعلًا**: فضّي الطرف المختار، وإلا فاتورة بيع سريع
             // بتتحفظ على عميل مخفي وتتحسب على رصيده.
             partyId = null
-            partyName.text = ""
+            partyName.setText("")
             pickProduct()
         }
         namedChip.setOnClickListener {
