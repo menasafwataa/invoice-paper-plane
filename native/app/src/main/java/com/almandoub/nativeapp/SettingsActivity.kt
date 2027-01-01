@@ -84,6 +84,39 @@ class SettingsActivity : ChildActivity() {
 
         col.addView(roleCard)
 
+        // **منع تصوير الشاشة**: مفتاح **مستقل**، **مقفول افتراضيًا**. مينا بيشتغل بالسكرين شوت
+        // (صورة الفاتورة تتبعت واتساب)، فالقفل ما بيتفعّلش غير لما هو يشغّله من هنا بنفسه.
+        // مفيش أي ربط بالرقم السري ولا بالدور ولا بقفل الشاشة — مفتاح لوحده. (قراره، ١ يناير ٢٠٢٧.)
+        val screenCard = card()
+        screenCard.addView(title("منع تصوير الشاشة"))
+        val screenSwitch = android.widget.Switch(this).apply {
+            isChecked = ScreenGuard.enabled(this@SettingsActivity)
+            text = "امنع السكرين شوت"
+            textSize = 16f
+            setTextColor(Tokens.textPrimary)
+            setPadding(0, 10, 0, 10)
+            // المستمع بيتحط **بعد** ما الحالة تتقرا، عشان ما يتسجلش تشغيل من نفسه وقت فتح الشاشة.
+            setOnCheckedChangeListener { _, on ->
+                ScreenGuard.setEnabled(this@SettingsActivity, on)
+                // الشاشة اللي قدامه تتغير في نفس اللحظة، مش بعد ما يخرج ويرجع.
+                ScreenGuard.secure(this@SettingsActivity)
+                android.widget.Toast.makeText(
+                    this@SettingsActivity,
+                    if (on) "السكرين شوت اتقفل على كل شاشات البرنامج" else "السكرين شوت شغال عادي",
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+        screenCard.addView(screenSwitch)
+        screenCard.addView(
+            small(
+                "مقفول افتراضيًا: تقدر تاخد سكرين شوت من أي شاشة وتبعته. لو شغّلته، البرنامج بيمنع " +
+                    "السكرين شوت وتسجيل الشاشة على كل شاشاته، والصورة ما بتظهرش في «الشاشات الأخيرة». " +
+                    "المفتاح مش مربوط بأي قفل تاني، وبيتشال بنفس الدوسة."
+            )
+        )
+        col.addView(screenCard)
+
         // **رمز العملة**: من هنا بيتغيّر، ومنه بيظهر على كل رقم مالي في البرنامج
         // (شاشات وتقارير ومطبوعات ومشاركة) — من غير ما حد يلمس أي رقم محفوظ.
         val currencyCard = card()
