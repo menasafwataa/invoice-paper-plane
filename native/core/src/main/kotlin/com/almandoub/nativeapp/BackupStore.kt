@@ -6680,9 +6680,13 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                ORDER BY ABS(COALESCE(p.qty,0) - COALESCE(p.qty_on_hand, COALESCE(p.qty,0))) DESC, p.name
                LIMIT ? OFFSET ?""",
             listOf(limit, offset),
-        ).map {
+        ).let { rows ->
+            // **استعلامين للصفحة كلها مش اتنين لكل صف** (مراجعة ١ يناير): التشخيص كان بيعمل
+            // ٤١ استعلام على خيط الواجهة لـ٢٠ صنف. دلوقتي ٢ بس، والنتيجة بالحرف زي الأول.
+            val lastByProduct = lastMovementsFor(rows.mapNotNull { it[0] as? String })
+            rows.map {
             val id = it[0] as String
-            val last = lastMovementOf(id)
+            val last = lastByProduct[id]
             StockGap(
                 id = id,
                 name = it[1] as? String ?: "",
@@ -6692,20 +6696,55 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 lastMoveAt = last?.first,
                 lastMoveLabel = last?.second,
             )
+            }
         }
 
+    /**
+     * **آخر حركة لكل صنف في الصفحة** — استعلامين بس مهما كان عدد الصفوف (بدل استعلامين لكل صف).
+     * النتيجة نفس [lastMovementOf] بالحرف، والحساب نفسه في [lastMovementLabel] عشان ما يبقاش
+     * فيه نسختين من القاعدة.
+     */
+    private fun lastMovementsFor(productIds: Collection<String>): Map<String, Pair<String, String>> {
+        val ids = productIds.distinct()
+        if (ids.isEmpty()) return emptyMap()
+        val marks = ids.joinToString(",") { "?" }
+        val args: List<Any?> = ids
+        val docs = HashMap<String, List<Any?>>()
+        for (r in sql.query(
+            """SELECT t.product_id, COALESCE(i.type,''), COALESCE(i.created_at,''), COALESCE(i.created_ms,0)
+               FROM invoice_items t JOIN invoices i ON i.id = t.invoice_id
+               WHERE t.product_id IN ($marks)
+               ORDER BY COALESCE(i.created_ms,0) DESC""",
+            args,
+        )) {
+            val pid = r[0] as? String ?: continue
+            // **بنشيل عمود `product_id`**: `lastMovementLabel` بيقرا النوع من العمود الأول،
+            // فلو سيبنا المعرّف كان بيرجّع الـid مكان اسم الحركة (عيب مراجعة ١ يناير).
+            if (!docs.containsKey(pid)) docs[pid] = r.drop(1)
+        }
+        val moves = HashMap<String, List<Any?>>()
+        for (r in sql.query(
+            """SELECT product_id, COALESCE(kind,''), COALESCE(created_at,''), COALESCE(created_ms,0)
+               FROM stock_movements WHERE product_id IN ($marks)
+               ORDER BY COALESCE(created_ms,0) DESC""",
+            args,
+        )) {
+            val pid = r[0] as? String ?: continue
+            if (!moves.containsKey(pid)) moves[pid] = r.drop(1)
+        }
+        val out = HashMap<String, Pair<String, String>>(ids.size * 2)
+        for (pid in ids) {
+            lastMovementLabel(docs[pid], moves[pid])?.let { out[pid] = it }
+        }
+        return out
+    }
+
     /** آخر حركة على الصنف — مستند أو حركة مخزن، الأحدث فيهم. */
-    private fun lastMovementOf(productId: String): Pair<String, String>? {
-        val doc = sql.query(
-            """SELECT COALESCE(i.type,''), COALESCE(i.created_at,''), COALESCE(i.created_ms,0) FROM invoice_items t
-                 JOIN invoices i ON i.id = t.invoice_id
-                WHERE t.product_id = ? ORDER BY COALESCE(i.created_ms,0) DESC LIMIT 1""",
-            listOf(productId),
-        ).firstOrNull()
-        val mv = sql.query(
-            "SELECT COALESCE(kind,''), COALESCE(created_at,''), COALESCE(created_ms,0) FROM stock_movements WHERE product_id = ? ORDER BY COALESCE(created_ms,0) DESC LIMIT 1",
-            listOf(productId),
-        ).firstOrNull()
+    private fun lastMovementOf(productId: String): Pair<String, String>? =
+        lastMovementsFor(listOf(productId))[productId]
+
+    /** الحساب نفسه: واحد للصف الواحد وللصفحة كلها. */
+    private fun lastMovementLabel(doc: List<Any?>?, mv: List<Any?>?): Pair<String, String>? {
         val docAt = doc?.get(1) as? String
         val mvAt = mv?.get(1) as? String
         // **المقارنة على العمود الرقمي** (١ يناير ٢٠٢٧): `created_ms` المخزّن هو الحقيقة.
