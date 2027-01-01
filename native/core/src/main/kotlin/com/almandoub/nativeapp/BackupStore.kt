@@ -210,6 +210,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 "invoice_id" to "TEXT", "product_id" to "TEXT", "product_name" to "TEXT",
                 "unit" to "TEXT", "qty" to "REAL", "price" to "REAL", "total" to "REAL",
                 "unit_cost" to "REAL", "unit_factor" to "REAL", "expiry_date" to "TEXT",
+                "discount_kind" to "TEXT", "discount_value" to "REAL", "discount_amount" to "REAL",
+                "promo_name" to "TEXT",
             ),
             "parties" to listOf(
                 "kind" to "TEXT", "name" to "TEXT", "phone" to "TEXT",
@@ -319,7 +321,12 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 unit TEXT, qty REAL, price REAL, total REAL, unit_cost REAL, unit_factor REAL,
                 -- **تاريخ انتهاء البند** زي ما هو في الملف (اختياري). البند اللي مالوش تاريخ
                 -- ما بيدخلش تنبيهات الانتهاء، وما بنخترعش تاريخ.
-                expiry_date TEXT
+                expiry_date TEXT,
+                -- **خصم السطر**: نوعه وقيمته والمبلغ اللي اتخصم فعلًا. البند اللي بلا خصم = NULL/صفر،
+                -- ومجموعه زي ما هو بالحرف.
+                discount_kind TEXT, discount_value REAL, discount_amount REAL,
+                -- اسم عرض الكمية اللي اتطبق على السطر (لو جاء من عرض) — متجمّد زي السعر.
+                promo_name TEXT
             )"""
         )
         sql.exec(
@@ -712,12 +719,14 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     private fun projectItem(row: JSONObject, id: String?) {
         if (id == null) return
         sql.exec(
-            "INSERT OR REPLACE INTO invoice_items(id, invoice_id, product_id, product_name, unit, qty, price, total, unit_cost, unit_factor, expiry_date) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO invoice_items(id, invoice_id, product_id, product_name, unit, qty, price, total, unit_cost, unit_factor, expiry_date, discount_kind, discount_value, discount_amount, promo_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             listOf(
                 id, str(row, "invoice_id"), str(row, "product_id"), str(row, "product_name"),
                 str(row, "unit"), num(row, "qty"), num(row, "price"), num(row, "total"), num(row, "unit_cost"),
                 if (row.has("unit_factor") && !row.isNull("unit_factor")) num(row, "unit_factor") else 1.0,
                 str(row, "expiry_date"),
+                str(row, "discount_kind"), num(row, "discount_value"), num(row, "discount_amount"),
+                str(row, "promo_name"),
             ),
         )
     }
@@ -1593,7 +1602,19 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
          * ليه تاريخ وما بيدخلش تقرير الصلاحيات — ما بنخترعش تاريخ.
          */
         val expiry: String? = null,
-    )
+        /** **خصم السطر**: نسبة (`percent` ٠..١٠٠) أو مبلغ (`amount`). صفر = مفيش خصم. */
+        val discountKind: String? = null,
+        val discountValue: Double = 0.0,
+        /** اسم عرض الكمية اللي اتطبق على السطر (لو جاء من عرض) — بيتحفظ مع البند. */
+        val promoName: String? = null,
+    ) {
+        /** إجمالي السطر قبل خصمه. */
+        val gross: Double get() = Money.round2(qty * price)
+        /** خصم السطر بالفلوس. */
+        val discountAmount: Double get() = lineDiscountAmount(gross, discountKind, discountValue)
+        /** **إجمالي السطر بعد خصمه** — اللي بيتحفظ على البند واللي كل الإجماليات بتجمعه. */
+        val netTotal: Double get() = Money.round2(gross - discountAmount)
+    }
 
     /** اللي شاشة الإضافة بتجمعه. أي رقم بيتحسب هنا مرة واحدة، والشاشة مش بتحسب حاجة. */
     data class InvoiceDraft(
@@ -1631,7 +1652,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
          */
         val overrideTax: Double? = null,
     ) {
-        val subtotal: Double get() = Money.round2(lines.sumOf { Money.round2(it.qty * it.price) })
+        /** **مجموع السطور بعد خصم كل سطر** — وبعده خصم الفاتورة الكلي. */
+        val subtotal: Double get() = Money.round2(lines.sumOf { it.netTotal })
         val linesTotal: Double get() = Money.round2(subtotal - discount + extraCharges)
         /** **الضريبة = إجمالي الفاتورة بعد الخصم × النسبة** — بتتحسب على الفاتورة مش على كل بند. */
         val tax: Double get() = overrideTax?.let { Money.round2(it) }
@@ -1742,9 +1764,17 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         o.put("unit", line.unit ?: JSONObject.NULL)
         o.put("qty", line.qty)
         o.put("price", line.price)
-        o.put("total", Money.round2(line.qty * line.price))
+        o.put("total", line.netTotal)
         o.put("unit_cost", lineUnitCost(type, line.productId, line.unitFactor, line.price, line.unitCost))
         o.put("unit_factor", line.unitFactor)
+        // **خصم السطر بيتحفظ على البند ومتجمد**: البند اللي بلا خصم صفه يفضل بنفس الحقول القديمة
+        // بالحرف، والفواتير القديمة مجموعها ما بيتغيّرش.
+        if (line.discountKind != null && line.discountValue > 0.0) {
+            o.put("discount_kind", line.discountKind)
+            o.put("discount_value", Money.round2(line.discountValue))
+            o.put("discount_amount", line.discountAmount)
+        }
+        line.promoName?.takeIf { it.isNotBlank() }?.let { o.put("promo_name", it) }
         o.put("created_at", nowIso())
         // التاريخ بيتكتب لو موجود بس: البنود اللي مالها تاريخ بتفضل زي ما هي بالحرف.
         line.expiry?.trim()?.takeIf { it.isNotEmpty() }?.let { o.put("expiry_date", it) }
@@ -2051,7 +2081,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val stockApplied = ((old[2] as? Number)?.toInt() ?: 0) != 0
         val oldType = old[3] as? String ?: draft.type
         val oldLines = sql.query(
-            "SELECT product_id, product_name, unit, qty, price, COALESCE(unit_factor,1) FROM invoice_items WHERE invoice_id = ?",
+            "SELECT product_id, product_name, unit, qty, price, COALESCE(unit_factor,1), " +
+                "discount_kind, COALESCE(discount_value,0), promo_name FROM invoice_items WHERE invoice_id = ?",
             listOf(id),
         ).map {
             DraftLine(
@@ -2061,6 +2092,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 qty = (it[3] as? Number)?.toDouble() ?: 0.0,
                 price = (it[4] as? Number)?.toDouble() ?: 0.0,
                 unitFactor = (it[5] as? Number)?.toDouble() ?: 1.0,
+                discountKind = it[6] as? String,
+                discountValue = (it[7] as? Number)?.toDouble() ?: 0.0,
+                promoName = it[8] as? String,
             )
         }
         val oldParty = sql.query("SELECT party_id FROM invoices WHERE id = ? LIMIT 1", listOf(id))
@@ -2634,6 +2668,12 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val unitCost: Double = 0.0,
         /** تاريخ صلاحية البند (شراء) — فاضي على البنود اللي مالها تاريخ. */
         val expiry: String? = null,
+        /** **خصم السطر** كما هو محفوظ على البند: النوع والقيمة والمبلغ. */
+        val discountKind: String? = null,
+        val discountValue: Double = 0.0,
+        val discountAmount: Double = 0.0,
+        /** اسم عرض الكمية اللي اتطبق على السطر. */
+        val promoName: String? = null,
     )
 
     /**
@@ -2705,7 +2745,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val partyId = head[3] as? String
 
         val lines = sql.query(
-            "SELECT product_name, unit, qty, price, total, product_id, COALESCE(unit_factor,1), COALESCE(unit_cost,0), COALESCE(expiry_date,'') FROM invoice_items WHERE invoice_id = ? ORDER BY rowid",
+            "SELECT product_name, unit, qty, price, total, product_id, COALESCE(unit_factor,1), COALESCE(unit_cost,0), " +
+                "COALESCE(expiry_date,''), discount_kind, COALESCE(discount_value,0), COALESCE(discount_amount,0), promo_name " +
+                "FROM invoice_items WHERE invoice_id = ? ORDER BY rowid",
             listOf(id),
         ).map {
             Line(
@@ -2718,6 +2760,10 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 unitFactor = (it[6] as? Number)?.toDouble() ?: 1.0,
                 unitCost = (it[7] as? Number)?.toDouble() ?: 0.0,
                 expiry = (it[8] as? String)?.ifBlank { null },
+                discountKind = it[9] as? String,
+                discountValue = (it[10] as? Number)?.toDouble() ?: 0.0,
+                discountAmount = (it[11] as? Number)?.toDouble() ?: 0.0,
+                promoName = it[12] as? String,
             )
         }
 

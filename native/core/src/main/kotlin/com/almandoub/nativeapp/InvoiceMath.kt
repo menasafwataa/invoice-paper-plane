@@ -17,6 +17,29 @@ object Money {
     fun round2(v: Double): Double = round(v * 100.0) / 100.0
 }
 
+/**
+ * **خصم السطر** — نسبة (`percent` ٠..١٠٠) أو مبلغ بالفلوس على السطر نفسه.
+ * الخصم ما يزيدش عن إجمالي السطر، ونسبة صفر معناها «مفيش خصم».
+ */
+fun lineDiscountAmount(gross: Double, kind: String?, value: Double): Double {
+    if (gross <= 0.0 || value <= 0.0) return 0.0
+    val raw = when (kind) {
+        "percent" -> gross * (if (value > 100.0) 100.0 else value) / 100.0
+        else -> value
+    }
+    return Money.round2(if (raw > gross) gross else raw)
+}
+
+/**
+ * **إجمالي السطر = كمية × سعر − خصم السطر**.
+ * خصم صفر بيرجّع نفس الرقم القديم بالحرف (`round2(qty × price)`) — فكل فاتورة قديمة أو صنف
+ * بلا خصم أرقامها ما بتتغيّرش بالقرش.
+ */
+fun lineNetTotal(qty: Double, price: Double, kind: String?, value: Double): Double {
+    val gross = Money.round2(qty * price)
+    return Money.round2(gross - lineDiscountAmount(gross, kind, value))
+}
+
 /** نفس `paidOnInvoice`. */
 fun paidOnInvoice(type: String?, total: Double, paidAmount: Double, paymentRecorded: Boolean?): Double {
     if (paymentRecorded == true) return paidAmount
