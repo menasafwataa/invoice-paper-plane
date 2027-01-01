@@ -14,6 +14,11 @@ import org.junit.Test
  * **استثناء واحد متعمّد (٢٥ ديسمبر ٢٠٢٦):** «إجمالي الكمية» اتنقل تحت رقم الفاتورة على طول
  * بقرار مينا («كل فاتورة تطلع رقمها وتحته إجمالي الكمية») — السطر هو هو بنفس الاسم، مكانه بس
  * اللي اتغيّر.
+ *
+ * **استثناء تاني متعمّد (١ يناير ٢٠٢٧):** مينا اختار شكل الورقة الجديد (تصميم ٢ بالشريط الأسود):
+ * نفس الكلام ونفس الأرقام بالحرف، بس الشريط بقى أسود وفيه اسم المحل ونوع المستند والتاريخ،
+ * والبنود بقى فيها عمود «م»، وبلوك الحساب بقى مستطيل آخره سطر أسود. مفيش سطر اتغيّر اسمه
+ * ولا رقم اتغيّر — التست لسه بيمسك الكلام والأرقام سطر بسطر.
  */
 class PaperTemplateGoldenTest {
 
@@ -72,38 +77,48 @@ class PaperTemplateGoldenTest {
     }
     private val A4 = listOf(
         "<body>",
-        "<h2>محل مينا</h2>",
-        "<div>ت: <span dir=\"ltr\">01000000000</span></div>",
-        "<div>فاتورة <span dir=\"ltr\">L-CS-16730</span> — بيع آجل</div>",
+        "<div class=\"band\"><div class=\"right\"><h2>محل مينا</h2>",
+        "</div><div class=\"side\"><div>فاتورة <span dir=\"ltr\">L-CS-16730</span> — بيع آجل</div>",
+        "<div>التاريخ: ⁦28-12-2026⁩</div>",
+        "</div></div>",
+        "<div class=\"sub\"><div>ت: <span dir=\"ltr\">01000000000</span></div>",
         "<div class=\"qtytotal\">إجمالي الكمية: 6</div>",
         "<div>الطرف: بيت الراوي</div>",
-        "<div>التاريخ: ⁦28-12-2026⁩</div>",
-        "<table>",
-        "  <tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr>",
-        "  <tr><td>شاي العروسة</td><td>2</td><td>150.00 ج.م</td><td>300.00 ج.م</td></tr><tr><td>سكر</td><td>4</td><td>55.00 ج.م</td><td>220.00 ج.م</td></tr>",
+        "</div>",
+        "<table class=\"items\">",
+        "  <tr><th class=\"ix\">م</th><th>الصنف</th><th class=\"q\">الكمية</th><th class=\"p\">السعر</th><th class=\"t\">الإجمالي</th></tr>",
+        "  <tr><td class=\"ix\">1</td><td class=\"item\">شاي العروسة</td><td class=\"q\">2</td><td class=\"p\">150.00 ج.م</td><td class=\"t\">300.00 ج.م</td></tr><tr><td class=\"ix\">2</td><td class=\"item\">سكر</td><td class=\"q\">4</td><td class=\"p\">55.00 ج.م</td><td class=\"t\">220.00 ج.م</td></tr>",
+        "  <tr class=\"sum\"><td></td><td>الأصناف</td><td></td><td></td><td class=\"t\">500.00 ج.م</td></tr>",
         "</table>",
-        "<table class=\"totals\">",
-        "  <tr><td>الحساب السابق (عليكم)</td><td>100.00 ج.م</td></tr><tr><td>اجمالي الفاتورة</td><td>500.00 ج.م</td></tr><tr><td>الاجمالي</td><td>600.00 ج.م</td></tr><tr><td>المدفوع</td><td>300.00 ج.م</td></tr><tr><td>الحساب الحالي (عليكم)</td><td>300.00 ج.م</td></tr>",
-        "</table>",
-        "</body></html>",
+        "<div class=\"bal\"><div class=\"row\"><span>الحساب السابق (عليكم)</span><span>100.00 ج.م</span></div>",
+        "<div class=\"row\"><span>اجمالي الفاتورة</span><span>500.00 ج.م</span></div>",
+        "<div class=\"row\"><span>الاجمالي</span><span>600.00 ج.م</span></div>",
+        "<div class=\"row\"><span>المدفوع</span><span>300.00 ج.م</span></div>",
+        "<div class=\"row last\"><span>الحساب الحالي (عليكم)</span><span>300.00 ج.م</span></div>",
+        "</div>",
+        "</body></html>"
     )
 
     private val A4_BARE = listOf(
         "<body>",
-        "<h2>محل مينا</h2>",
-        "<div>ت: <span dir=\"ltr\">01000000000</span></div>",
-        "<div>فاتورة <span dir=\"ltr\">L-CS-16730</span> — بيع آجل</div>",
+        "<div class=\"band\"><div class=\"right\"><h2>محل مينا</h2>",
+        "</div><div class=\"side\"><div>فاتورة <span dir=\"ltr\">L-CS-16730</span> — بيع آجل</div>",
+        "<div>التاريخ: ⁦28-12-2026⁩</div>",
+        "</div></div>",
+        "<div class=\"sub\"><div>ت: <span dir=\"ltr\">01000000000</span></div>",
         "<div class=\"qtytotal\">إجمالي الكمية: 6</div>",
         "<div>الطرف: </div>",
-        "<div>التاريخ: ⁦28-12-2026⁩</div>",
-        "<table>",
-        "  <tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr>",
-        "  <tr><td>شاي العروسة</td><td>2</td><td>150.00 ج.م</td><td>300.00 ج.م</td></tr><tr><td>سكر</td><td>4</td><td>55.00 ج.م</td><td>220.00 ج.م</td></tr>",
+        "</div>",
+        "<table class=\"items\">",
+        "  <tr><th class=\"ix\">م</th><th>الصنف</th><th class=\"q\">الكمية</th><th class=\"p\">السعر</th><th class=\"t\">الإجمالي</th></tr>",
+        "  <tr><td class=\"ix\">1</td><td class=\"item\">شاي العروسة</td><td class=\"q\">2</td><td class=\"p\">150.00 ج.م</td><td class=\"t\">300.00 ج.م</td></tr><tr><td class=\"ix\">2</td><td class=\"item\">سكر</td><td class=\"q\">4</td><td class=\"p\">55.00 ج.م</td><td class=\"t\">220.00 ج.م</td></tr>",
+        "  <tr class=\"sum\"><td></td><td>الأصناف</td><td></td><td></td><td class=\"t\">500.00 ج.م</td></tr>",
         "</table>",
-        "<table class=\"totals\">",
-        "  <tr><td>اجمالي الفاتورة</td><td>500.00 ج.م</td></tr><tr><td>المدفوع</td><td>300.00 ج.م</td></tr><tr><td>الباقي</td><td>300.00 ج.م</td></tr>",
-        "</table>",
-        "</body></html>",
+        "<div class=\"bal\"><div class=\"row\"><span>اجمالي الفاتورة</span><span>500.00 ج.م</span></div>",
+        "<div class=\"row\"><span>المدفوع</span><span>300.00 ج.م</span></div>",
+        "<div class=\"row last\"><span>الباقي</span><span>300.00 ج.م</span></div>",
+        "</div>",
+        "</body></html>"
     )
 
     private val THERMAL = listOf(

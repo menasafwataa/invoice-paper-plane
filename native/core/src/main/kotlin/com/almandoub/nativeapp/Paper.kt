@@ -196,52 +196,113 @@ object Paper {
         return sb.toString()
     }
 
-    /** HTML للطباعة: نفس الأرقام، بتنسيق ورقة. */
+    /**
+     * **ورقة A4/A5 بتصميم المستخدم** (اختيار مينا، ١ يناير ٢٠٢٧): شريط أسود فوق فيه اسم المحل،
+     * وتحته نوع المستند والتاريخ، وبعدين البنود، وبلوك الحساب في مستطيل وآخره سطر أسود.
+     *
+     * **مفيش رقم بيتحسب هنا**: كل الأرقام من `accountLines` · `money` · `totalQty` زي كل الورق التاني.
+     * وترتيب السطور والإظهار من [PaperTemplate] زي ما هو — الشريط بيطلع في مكان أول سطر فيه.
+     */
     fun printHtml(d: BackupStore.InvoiceDetail, ctx: Ctx): String {
         val tpl = ctx.template
+        val align = tpl.alignCss()
+        val sections = tpl.sections()
+        val acc = accountLines(d)
+        // رقم «الأصناف» تحت الجدول = نفس رقم سطر «اجمالي الفاتورة» بالحرف — مفيش حساب تاني.
+        val goodsValue = acc.firstOrNull { it.label == "اجمالي الفاتورة" }?.value ?: ""
+
+        // ——— الشريط الأسود: المحل (واللوجو) يمين · نوع المستند وتاريخه شمال ———
+        val bandRight = StringBuilder()
+        val bandLeft = StringBuilder()
+        val sub = StringBuilder()
+        for (k in sections) when (k) {
+            PaperTemplate.LOGO -> bandRight.append(logoHtml(ctx, "logo"))
+            PaperTemplate.STORE -> bandRight.append("<h2>" + esc(ctx.storeName.ifBlank { "فاتورة" }) + "</h2>\n")
+            PaperTemplate.DOC -> bandLeft.append(docLine(d))
+            PaperTemplate.DATE -> bandLeft.append(dateLine(d))
+            PaperTemplate.CONTACT -> sub.append(contactLines(ctx))
+            PaperTemplate.PARTY -> sub.append(partyLine(d, ctx))
+            PaperTemplate.QTY -> if (totalQty(d) > 0)
+                sub.append("<div class=\"qtytotal\">إجمالي الكمية: " + qtyText(totalQty(d)) + "</div>\n")
+            else -> Unit
+        }
+        val bandHtml =
+            if (bandRight.isEmpty() && bandLeft.isEmpty()) ""
+            else "<div class=\"band\"><div class=\"right\">" + bandRight + "</div><div class=\"side\">" + bandLeft + "</div></div>\n"
+        val subHtml = if (sub.isEmpty()) "" else "<div class=\"sub\">" + sub + "</div>\n"
+
         val rows = StringBuilder()
+        var ix = 0
         for (l in d.lines) {
+            ix++
             rows.append(
-                "<tr><td>" + itemCell(l, tpl) + esc(lineDiscountNote(l)) + "</td><td>${fmt(l.qty)}</td><td>${money(l.price)}</td><td>${money(l.total)}</td></tr>"
+                "<tr><td class=\"ix\">" + ix + "</td><td class=\"item\">" + itemCell(l, tpl) + esc(lineDiscountNote(l)) +
+                    "</td><td class=\"q\">" + fmt(l.qty) + "</td><td class=\"p\">" + money(l.price) +
+                    "</td><td class=\"t\">" + money(l.total) + "</td></tr>"
             )
         }
-        val align = tpl.alignCss()
-        // **سطر واحد بيتكتب في مكانه من الترتيب** — نفس اللوب لكل المخرجات.
+        val itemsHtml = """
+            <table class="items">
+              <tr><th class="ix">م</th><th>الصنف</th><th class="q">الكمية</th><th class="p">السعر</th><th class="t">الإجمالي</th></tr>
+              $rows
+              <tr class="sum"><td></td><td>الأصناف</td><td></td><td></td><td class="t">$goodsValue</td></tr>
+            </table>
+        """.trimIndent() + "\n"
+
+        // ——— بلوك الحساب: مستطيل بحدود، وآخر سطر (الحساب الحالي) أسود بنص أبيض ———
+        val balRows = StringBuilder()
+        for (i in acc.indices) {
+            val line = acc[i]
+            val cls = if (i == acc.lastIndex) "row last" else "row"
+            balRows.append("<div class=\"" + cls + "\"><span>" + esc(line.label) + "</span><span>" + esc(line.value) + "</span></div>\n")
+        }
+        val balHtml = "<div class=\"bal\">" + balRows + "</div>\n"
+
+        val headerKeys = listOf(PaperTemplate.LOGO, PaperTemplate.STORE, PaperTemplate.DOC, PaperTemplate.DATE)
+        val subKeys = listOf(PaperTemplate.CONTACT, PaperTemplate.PARTY, PaperTemplate.QTY)
         val body = StringBuilder()
-        for (key in tpl.sections()) {
+        var bandDone = false
+        var subDone = false
+        for (key in sections) {
+            if (!bandDone && headerKeys.contains(key)) {
+                body.append(bandHtml)
+                bandDone = true
+            }
+            if (!subDone && subKeys.contains(key)) {
+                body.append(subHtml)
+                subDone = true
+            }
             when (key) {
-                PaperTemplate.LOGO -> body.append(logoHtml(ctx, "logo"))
-                PaperTemplate.STORE -> body.append("<h2>" + esc(ctx.storeName.ifBlank { "فاتورة" }) + "</h2>\n")
-                PaperTemplate.CONTACT -> body.append(contactLines(ctx))
-                PaperTemplate.DOC -> body.append(docLine(d))
-                PaperTemplate.PARTY -> body.append(partyLine(d, ctx))
-                PaperTemplate.DATE -> body.append(dateLine(d))
-                PaperTemplate.ITEMS -> body.append("""
-                    <table>
-                      <tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr>
-                      $rows
-                    </table>
-                """.trimIndent() + "\n")
-                PaperTemplate.QTY -> if (totalQty(d) > 0)
-                    body.append("<div class=\"qtytotal\">إجمالي الكمية: " + qtyText(totalQty(d)) + "</div>\n")
-                PaperTemplate.BALANCE -> body.append("""
-                    <table class="totals">
-                      ${accountLines(d).joinToString("") { "<tr><td>" + esc(it.label) + "</td><td>" + esc(it.value) + "</td></tr>" }}
-                    </table>
-                """.trimIndent() + "\n")
+                PaperTemplate.ITEMS -> body.append(itemsHtml)
+                PaperTemplate.BALANCE -> body.append(balHtml)
                 PaperTemplate.NOTES -> body.append(notesBlock(d))
                 PaperTemplate.SIGNATURE -> body.append(signatureBlock())
                 PaperTemplate.QR -> body.append(qrSvg(d, ctx, 4))
+                else -> Unit
             }
         }
         return """
 <html dir="rtl"><head><meta charset="utf-8">
 <style>
-  body { font-family: sans-serif; font-size: ${px(tpl.bodyPx(PaperKind.A4))}px; text-align: $align; }
-  h2 { margin: 0 0 6px 0; }
-  table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-  th, td { border-bottom: 1px solid #ccc; padding: 4px; text-align: $align; }
-  .totals td { font-weight: bold; border: none; padding: 2px 4px; }
+  /* الخلفيات بتتطبع على الورق: من غير السطرين دول الطابعة بتشيل الشريط الأسود وتطلع ورقة بيضا. */
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { font-family: sans-serif; font-size: ${px(tpl.bodyPx(PaperKind.A4))}px; text-align: $align; color: #000; margin: 0; }
+  .band { background: #000; color: #fff; padding: 14px 16px; display: flex; justify-content: space-between; align-items: flex-start; }
+  .band .right { min-width: 0; }
+  .band h2 { margin: 0; font-size: 17px; font-weight: 700; color: #fff; }
+  .band .side { text-align: left; font-size: 12px; line-height: 1.7; }
+  .band .logo img { max-height: 40px; max-width: 160px; background: #fff; padding: 2px; }
+  .sub { padding: 10px 16px 0; font-size: 11.5px; color: #333; }
+  table.items { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  table.items th { font-size: 10.5px; font-weight: 700; color: #000; text-align: start; padding: 6px; border-bottom: 2px solid #000; }
+  table.items td { padding: 6px; font-size: 11.5px; border-bottom: 1px solid #e2e2e2; }
+  table.items tr:nth-child(odd) td { background: #f4f4f4; }
+  table.items tr.sum td { background: #ececec; font-weight: 700; border-bottom: 2px solid #000; }
+  table.items .q, table.items .p, table.items .t { text-align: left; white-space: nowrap; width: 88px; }
+  table.items .ix { width: 26px; color: #888; text-align: center; }
+  .bal { width: 55%; margin: 16px 0 0 auto; border: 1px solid #000; border-radius: 4px; overflow: hidden; }
+  .bal .row { display: flex; justify-content: space-between; padding: 6px 10px; font-size: 11.5px; border-bottom: 1px solid #e0e0e0; }
+  .bal .row.last { background: #000; color: #fff; font-weight: 700; border-bottom: none; }
   .logo img { max-height: 60px; max-width: 60%; }
   .code { font-size: 0.8em; color: #555; }
   .notes { margin-top: 8px; }
