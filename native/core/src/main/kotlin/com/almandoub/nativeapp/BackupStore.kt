@@ -2162,7 +2162,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
 
     fun vouchersPage(offset: Int, limit: Int, query: String? = null): List<VoucherRow> {
         val q = query?.trim().orEmpty()
-        val where = StringBuilder("1=1")
+        // **الشركة النشطة** قبل أي عدّ (قرار مينا ١ يناير): السندات ليها `company_id` كمان.
+        val where = StringBuilder("1=1 AND " + companyClause("y"))
         // **نطاق المندوب**: السند بيتبع فاتورته؛ السند الحر (بلا فاتورة) ظاهر للكل.
         repClause()?.let {
             where.append(" AND (y.invoice_id IS NULL OR y.invoice_id = '' OR y.invoice_id IN " +
@@ -2200,7 +2201,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     }
 
     fun countVouchers(): Int =
-        (sql.query("SELECT COUNT(*) FROM payments", emptyList<String>()).firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
+        (sql.query("SELECT COUNT(*) FROM payments WHERE " + companyClause(), emptyList<String>())
+            .firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
 
     fun voucher(id: String): Voucher? {
         val r = sql.query(
@@ -3344,6 +3346,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                    AND NOT EXISTS (
                      SELECT 1 FROM invoices i2
                      WHERE i2.type = i1.type AND i2.number = i1.number
+                       -- **نفس الشركة** (١ يناير ٢٠٢٧): رقم متساوي في شركتين مش تكرار — ده رقمين
+                       -- لمستندين مختلفين، والترقيم بقى لكل شركة لوحده.
+                       AND COALESCE(i2.company_id,'main') = COALESCE(i1.company_id,'main')
                        AND (COALESCE(NULLIF(i2.updated_at,''), i2.created_at, '') > COALESCE(NULLIF(i1.updated_at,''), i1.created_at, '')
                             OR (COALESCE(NULLIF(i2.updated_at,''), i2.created_at, '') = COALESCE(NULLIF(i1.updated_at,''), i1.created_at, '') AND i2.id > i1.id))
                    )
@@ -3435,21 +3440,33 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         for ((type, number) in numberGroups.distinct()) {
             if (number.isBlank()) continue
             step("d.kept") {
-                sql.exec("UPDATE invoices SET kept = 1 WHERE type = ? AND number = ?", listOf(type, number))
+                // **كل شركة لوحدها** (١ يناير ٢٠٢٧): نفس الرقم في شركتين مش تكرار — الترقيم بقى
+                // لكل شركة، فمعاملة رقم 00001 في شركة ٢ مش نسخة من 00001 بتاعة شركة ١.
+                val groupCompanies = try {
+                    sql.query("SELECT DISTINCT COALESCE(company_id, ?) FROM invoices WHERE type = ? AND number = ?",
+                        listOf(DEFAULT_COMPANY_ID, type, number)).mapNotNull { it.firstOrNull() as? String }
+                } catch (e: Throwable) { listOf(DEFAULT_COMPANY_ID) }
+                for (co in groupCompanies) {
+                sql.exec("UPDATE invoices SET kept = 1 WHERE type = ? AND number = ? AND COALESCE(company_id, ?) = ?",
+                    listOf(type, number, DEFAULT_COMPANY_ID, co))
                 sql.exec(
                     """UPDATE invoices SET kept = 0
-                       WHERE type = ? AND number = ? AND id NOT IN (
+                       WHERE type = ? AND number = ? AND COALESCE(company_id, ?) = ? AND id NOT IN (
                          SELECT i1.id FROM invoices i1
                          WHERE i1.type = ? AND i1.number = ?
                            AND NOT EXISTS (
                              SELECT 1 FROM invoices i2
                              WHERE i2.type = i1.type AND i2.number = i1.number
+                       -- **نفس الشركة** (١ يناير ٢٠٢٧): رقم متساوي في شركتين مش تكرار — ده رقمين
+                       -- لمستندين مختلفين، والترقيم بقى لكل شركة لوحده.
+                       AND COALESCE(i2.company_id,'main') = COALESCE(i1.company_id,'main')
                                AND (COALESCE(NULLIF(i2.updated_at,''), i2.created_at, '') > COALESCE(NULLIF(i1.updated_at,''), i1.created_at, '')
                                     OR (COALESCE(NULLIF(i2.updated_at,''), i2.created_at, '') = COALESCE(NULLIF(i1.updated_at,''), i1.created_at, '') AND i2.id > i1.id))
                            )
                        )""",
-                    listOf(type, number, type, number),
+                    listOf(type, number, co, type, number),
                 )
+                }
             }
         }
         // مستند من غير رقم: مفيش تكرار يتشال
@@ -3581,6 +3598,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                    AND NOT EXISTS (
                      SELECT 1 FROM invoices i2
                      WHERE i2.type = i1.type AND i2.number = i1.number
+                       -- **نفس الشركة** (١ يناير ٢٠٢٧): رقم متساوي في شركتين مش تكرار — ده رقمين
+                       -- لمستندين مختلفين، والترقيم بقى لكل شركة لوحده.
+                       AND COALESCE(i2.company_id,'main') = COALESCE(i1.company_id,'main')
                        AND (COALESCE(NULLIF(i2.updated_at,''), i2.created_at, '') > COALESCE(NULLIF(i1.updated_at,''), i1.created_at, '')
                             OR (COALESCE(NULLIF(i2.updated_at,''), i2.created_at, '') = COALESCE(NULLIF(i1.updated_at,''), i1.created_at, '') AND i2.id > i1.id))
                    )
@@ -4254,6 +4274,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     private fun partyWhere(f: PartyFilter): Pair<String, MutableList<Any?>> {
         val where = ArrayList<String>()
         val args = ArrayList<Any?>()
+        where.add(companyClause())
         where.add("kind = ?")
         args.add(f.kind)
         when (f.balance) {
@@ -4320,7 +4341,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val rows = if (q.isEmpty()) {
             sql.query(
                 "SELECT id, name, phone, kind, balance, COALESCE(opening_balance,0) FROM parties WHERE kind = ? " +
-                    "ORDER BY ABS(COALESCE(balance,0)) DESC, name LIMIT ? OFFSET ?",
+                    "AND " + companyClause() + " ORDER BY ABS(COALESCE(balance,0)) DESC, name LIMIT ? OFFSET ?",
                 listOf(kind, limit, offset),
             )
         } else {
@@ -4883,7 +4904,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                  COALESCE(SUM(CASE WHEN type = 'purchase' THEN COALESCE(tax_amount,0) ELSE 0 END), 0),
                  COALESCE(SUM(CASE WHEN type = 'purchase_return' THEN COALESCE(tax_amount,0) ELSE 0 END), 0)
                FROM invoices
-               WHERE COALESCE(kept,1) = 1 AND cairo_day >= ? AND cairo_day <= ?""",
+               WHERE COALESCE(kept,1) = 1 AND cairo_day >= ? AND cairo_day <= ?
+                 AND """ + companyClause(),
             listOf(fromDay, toDay),
         ).firstOrNull()
         val sales = (r?.get(0) as? Number)?.toDouble() ?: 0.0
@@ -5047,7 +5069,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     fun priceLists(): List<PriceList> = sql.query(
         "SELECT l.id, COALESCE(l.name,''), COALESCE(l.is_default,0), " +
             "(SELECT COUNT(*) FROM price_list_prices p WHERE p.list_id = l.id) " +
-            "FROM price_lists l ORDER BY COALESCE(l.is_default,0) DESC, l.name",
+            "FROM price_lists l WHERE " + companyClause("l") + " ORDER BY COALESCE(l.is_default,0) DESC, l.name",
         emptyList<String>(),
     ).map {
         PriceList(
@@ -6388,7 +6410,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         sql.query("SELECT number FROM invoices WHERE id = ? LIMIT 1", listOf(id)).firstOrNull()?.get(0) as? String
 
     fun countItems(): Int =
-        (sql.query("SELECT COUNT(*) FROM products").firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
+        (sql.query("SELECT COUNT(*) FROM products WHERE " + companyClause()).firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
 
     /**
      * **رصيد مش متطابق**: الرقم المخزّن (`products.qty`) مقابل الرقم الحقيقي (`qty_on_hand`).
@@ -6505,6 +6527,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     private fun itemWhere(f: ItemFilter): Pair<String, MutableList<Any?>> {
         val where = ArrayList<String>()
         val args = ArrayList<Any?>()
+        where.add(companyClause())
         when (f.status) {
             "out" -> where.add("COALESCE(qty_on_hand,0) <= 0.004")
             "low" -> where.add("COALESCE(qty_on_hand,0) > 0.004 AND COALESCE(min_qty,0) > 0.004 AND COALESCE(qty_on_hand,0) <= min_qty")
@@ -6592,14 +6615,16 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val q = query?.trim().orEmpty()
         val rows = if (q.isEmpty()) {
             sql.query(
-                "SELECT id, name, code, alt_code, unit, qty_on_hand, qty, min_qty FROM products WHERE 1=1$stopFilter ORDER BY name LIMIT ? OFFSET ?",
+                "SELECT id, name, code, alt_code, unit, qty_on_hand, qty, min_qty FROM products WHERE " +
+                    companyClause() + stopFilter + " ORDER BY name LIMIT ? OFFSET ?",
                 listOf(limit, offset),
             )
         } else {
             // **البحث بالكود أو الرقم البديل** — المندوب بيدوّر باللي مكتوب على العلبة.
             sql.query(
                 "SELECT id, name, code, alt_code, unit, qty_on_hand, qty, min_qty FROM products " +
-                    "WHERE (name LIKE ? OR code LIKE ? OR alt_code LIKE ? OR barcode LIKE ?)$stopFilter ORDER BY name LIMIT ? OFFSET ?",
+                    "WHERE (name LIKE ? OR code LIKE ? OR alt_code LIKE ? OR barcode LIKE ?) AND " + companyClause() +
+                    stopFilter + " ORDER BY name LIMIT ? OFFSET ?",
                 listOf("%$q%", "%$q%", "%$q%", "%$q%", limit, offset),
             )
         }
@@ -6907,7 +6932,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     )
 
     fun countInvoices(): Int {
-        val r = sql.query("SELECT COUNT(*) FROM invoices")
+        val r = sql.query("SELECT COUNT(*) FROM invoices WHERE " + companyClause())
         return (r.firstOrNull()?.firstOrNull() as? Number)?.toInt() ?: 0
     }
 
@@ -6981,6 +7006,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val where = ArrayList<String>()
         val args = ArrayList<Any?>()
         where.add("COALESCE(kept,1) = 1")
+        // **الشركة النشطة**: قبل أي عدّ أو جمع.
+        where.add(companyClause())
         // **نطاق المندوب**: فواتير غيره ما تظهرش ولا تتحسب.
         repClause()?.let { where.add(it) }
         f.fromDay?.takeIf { it.isNotBlank() }?.let { where.add("cairo_day >= ?"); args.add(it) }
@@ -7090,6 +7117,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val where = ArrayList<String>()
         val args = ArrayList<Any?>()
         where.add("type IN ('cash_sale','credit_sale')")
+        where.add(companyClause())
         if (q.isNotEmpty()) {
             val tail = q.filter { it.isDigit() }
             if (tail.isNotEmpty() && q.all { it.isDigit() }) {
@@ -7126,7 +7154,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val rows = if (q.isEmpty()) {
             sql.query(
                 "SELECT id, number, party_name, total, created_at, type, subtotal, lines_count, lines_sum FROM invoices " +
-                    "WHERE 1=1" + repAnd() + " ORDER BY created_at DESC, number_tail DESC, id DESC LIMIT ? OFFSET ?",
+                    "WHERE " + companyClause() + repAnd() + " ORDER BY created_at DESC, number_tail DESC, id DESC LIMIT ? OFFSET ?",
                 listOf(limit, offset),
             )
         } else {
@@ -7146,14 +7174,14 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 args.add(limit); args.add(offset)
                 sql.query(
                     "SELECT id, number, party_name, total, created_at, type, subtotal, lines_count, lines_sum FROM invoices " +
-                        "WHERE (" + where.joinToString(" OR ") + ")" + repAnd() +
+                        "WHERE (" + where.joinToString(" OR ") + ") AND " + companyClause() + repAnd() +
                         " ORDER BY created_at DESC, number_tail DESC, id DESC LIMIT ? OFFSET ?",
                     args,
                 )
             } else {
                 sql.query(
                     "SELECT id, number, party_name, total, created_at, type, subtotal, lines_count, lines_sum FROM invoices " +
-                        "WHERE (number LIKE ? OR party_name LIKE ?)" + repAnd() + " " +
+                        "WHERE (number LIKE ? OR party_name LIKE ?) AND " + companyClause() + repAnd() + " " +
                         "ORDER BY created_at DESC, number_tail DESC, id DESC LIMIT ? OFFSET ?",
                     listOf("%$q%", "%$q%", limit, offset),
                 )
@@ -7340,7 +7368,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     fun expenses(fromDay: String, toDay: String, limit: Int = 500): List<ExpenseRow> = sql.query(
         """SELECT id, COALESCE(description,''), COALESCE(category,''), COALESCE(amount,0),
                   COALESCE(cairo_day,''), COALESCE(created_at,'')
-           FROM expenses WHERE cairo_day >= ? AND cairo_day <= ?
+           FROM expenses WHERE cairo_day >= ? AND cairo_day <= ? AND """ + companyClause() + """
            ORDER BY cairo_day DESC, created_ms DESC LIMIT ?""",
         listOf(fromDay, toDay, limit),
     ).map {
@@ -7358,7 +7386,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     fun expenseTotal(fromDay: String, toDay: String): Double =
         Money.round2(
             (sql.query(
-                "SELECT COALESCE(SUM(amount),0) FROM expenses WHERE cairo_day >= ? AND cairo_day <= ?",
+                "SELECT COALESCE(SUM(amount),0) FROM expenses WHERE cairo_day >= ? AND cairo_day <= ? AND " + companyClause(),
                 listOf(fromDay, toDay),
             ).firstOrNull()?.get(0) as? Number)?.toDouble() ?: 0.0
         )
@@ -7557,6 +7585,16 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             onCompanyChanged?.invoke(DEFAULT_COMPANY_ID)
         }
         return null
+    }
+
+    /**
+     * **شرط الشركة النشطة** لكل استعلام قايمة/عدّ/جمع (قرار مينا ١ يناير ٢٠٢٧):
+     * الشركة بتتفلتر **قبل** الجمع مش بعده، وإلا إجمالي شركة يبقى فيه فلوس شركة تانية.
+     * القيمة نص مولّد من البرنامج (مش من المستخدم) وبتتهرّب عشان ما تكسرش الاستعلام.
+     */
+    private fun companyClause(alias: String = ""): String {
+        val col = if (alias.isEmpty()) "company_id" else alias + ".company_id"
+        return "COALESCE(" + col + ",'" + DEFAULT_COMPANY_ID + "') = '" + companyId().replace("'", "''") + "'"
     }
 
     /** **ختم الشركة على صف اتكتب**: بيحترم `company_id` الجاي من الملف، وبيختم بالشركة النشطة
