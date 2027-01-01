@@ -49,6 +49,9 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
 
         /** إصدار شكل القاعدة. لو الموجود على الجهاز بنفس الرقم، مش بنعيد إنشاء الجداول كل فتحة. */
         const val SCHEMA_VERSION = 14
+
+        /** إصدار الإضافات اللي بتتحط على قاعدة موجودة من غير مسح (مستويات الوحدة ٣ و٤ + `settings`). */
+        const val ADDITIONS = "2"
     }
 
     /**
@@ -163,6 +166,11 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             """CREATE TABLE IF NOT EXISTS products (
                 id TEXT PRIMARY KEY, name TEXT, code TEXT, qty REAL, sale_price REAL, cost_price REAL,
                 unit TEXT, min_qty REAL, unit2_name TEXT, unit2_factor REAL, unit2_price REAL,
+                -- **مستويين كمان للوحدة** (كرتونة ← شدة ← باكت ← حبة): المعامل هنا **متراكم**
+                -- من المستوى اللي تحته — ٣ شدة في الكرتونة، ١٠ باكت في الشدة، ٢٠ حبة في الباكت.
+                -- الأصناف القديمة اللي عندها مستويين بس بتفضل زي ما هي (الأعمدة دي فاضية).
+                unit3_name TEXT, unit3_factor REAL, unit3_price REAL,
+                unit4_name TEXT, unit4_factor REAL, unit4_price REAL,
                 -- الرصيد المعروض = المخزّن (qty) + صافي حركة المستندات اللي لسه ما اتطبقتش عليه.
                 -- نفس قاعدة stock-onhand.ts في البرنامج الحالي.
                 qty_delta REAL, qty_on_hand REAL, count_ms INTEGER, delta_after_count REAL
@@ -222,6 +230,34 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 locked INTEGER DEFAULT 0, created_ms INTEGER
             )"""
         )
+        // **إعدادات البرنامج** (مفتاح/قيمة): رمز العملة وغيره. جدول لوحده، مش `meta`،
+        // عشان يبقى إعداد بيقراه المستخدم مش حاجة داخلية للقاعدة.
+        sql.exec("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
+        ensureAdditions()
+    }
+
+    /**
+     * **إضافات الشكل على قاعدة موجودة** — من غير مسح ولا إعادة استيراد:
+     * مستويات الوحدة ٣ و٤ في `products` وجدول `settings`.
+     *
+     * مينا على تليفونه عنده قاعدة كاملة؛ رفع `SCHEMA_VERSION` كان معناه مسحها واستيراد تاني.
+     * فالإضافة بتتحط مرة واحدة (علامة في `meta`) وكل البيانات القديمة تفضل زي ما هي.
+     */
+    fun ensureAdditions() {
+        if (meta("schema_additions") == ADDITIONS) return
+        for (alter in listOf(
+            "ALTER TABLE products ADD COLUMN unit3_name TEXT",
+            "ALTER TABLE products ADD COLUMN unit3_factor REAL",
+            "ALTER TABLE products ADD COLUMN unit3_price REAL",
+            "ALTER TABLE products ADD COLUMN unit4_name TEXT",
+            "ALTER TABLE products ADD COLUMN unit4_factor REAL",
+            "ALTER TABLE products ADD COLUMN unit4_price REAL",
+        )) {
+            // العمود موجود خلاص (قاعدة جديدة) — مش خطأ.
+            try { sql.exec(alter) } catch (ignored: Throwable) {}
+        }
+        sql.exec("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
+        putMeta("schema_additions", ADDITIONS)
     }
 
     data class ImportStats(
@@ -509,11 +545,14 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
     private fun projectProduct(row: JSONObject, id: String?) {
         if (id == null) return
         sql.exec(
-            "INSERT OR REPLACE INTO products(id, name, code, qty, sale_price, cost_price, unit, min_qty, unit2_name, unit2_factor, unit2_price) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO products(id, name, code, qty, sale_price, cost_price, unit, min_qty, unit2_name, unit2_factor, unit2_price, " +
+                "unit3_name, unit3_factor, unit3_price, unit4_name, unit4_factor, unit4_price) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             listOf(
                 id, str(row, "name"), str(row, "code"), num(row, "qty"), num(row, "sale_price"),
                 num(row, "cost_price"), str(row, "unit"), num(row, "min_qty"),
                 str(row, "unit2_name"), num(row, "unit2_factor"), num(row, "unit2_price"),
+                str(row, "unit3_name"), num(row, "unit3_factor"), num(row, "unit3_price"),
+                str(row, "unit4_name"), num(row, "unit4_factor"), num(row, "unit4_price"),
             ),
         )
     }
@@ -783,7 +822,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
 
     // ===================== الأصناف والجرد =====================
 
-    /** صنف جديد أو معدّل: الاسم والكود والوحدتين والأسعار وحد الطلب. */
+    /** صنف جديد أو معدّل: الاسم والكود والوحدات الأربعة والأسعار وحد الطلب. */
     data class ItemDraft(
         val name: String,
         val code: String? = null,
@@ -791,6 +830,14 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val unit2Name: String? = null,
         val unit2Factor: Double = 0.0,
         val unit2Price: Double = 0.0,
+        /** المستوى التالت: المعامل **متراكم** — كام وحدة من المستوى التاني في المستوى ده. */
+        val unit3Name: String? = null,
+        val unit3Factor: Double = 0.0,
+        val unit3Price: Double = 0.0,
+        /** المستوى الرابع: نفس القاعدة — كام وحدة من المستوى التالت في المستوى ده. */
+        val unit4Name: String? = null,
+        val unit4Factor: Double = 0.0,
+        val unit4Price: Double = 0.0,
         val salePrice: Double = 0.0,
         val costPrice: Double = 0.0,
         val minQty: Double = 0.0,
@@ -807,12 +854,23 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         o.put("unit2_name", draft.unit2Name ?: JSONObject.NULL)
         o.put("unit2_factor", if (draft.unit2Factor > 1.0) draft.unit2Factor else JSONObject.NULL)
         o.put("unit2_price", if (draft.unit2Price != 0.0) draft.unit2Price else JSONObject.NULL)
+        // **المستويات ٣ و٤ بتتكتب بس لو مستخدمة**: الصنف اللي عنده مستويين صفه يفضل بنفس
+        // الحقول القديمة بالحرف، وما يتضافش عليه عمود فاضي.
+        putExtraUnit(o, 3, draft.unit3Name, draft.unit3Factor, draft.unit3Price)
+        putExtraUnit(o, 4, draft.unit4Name, draft.unit4Factor, draft.unit4Price)
         o.put("sale_price", Money.round2(draft.salePrice))
         o.put("cost_price", Money.round2(draft.costPrice))
         o.put("min_qty", Money.round2(draft.minQty))
         o.put("qty", Money.round2(draft.qty))
         o.put("source", "native")
         return o
+    }
+
+    private fun putExtraUnit(o: JSONObject, level: Int, name: String?, factor: Double, price: Double) {
+        if (name.isNullOrBlank() || factor <= 1.0) return
+        o.put("unit${level}_name", name)
+        o.put("unit${level}_factor", factor)
+        o.put("unit${level}_price", if (price != 0.0) price else JSONObject.NULL)
     }
 
     /** **إضافة صنف**: صف في الملف + الجداول + إعادة الحساب. */
@@ -2912,8 +2970,10 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val fromList = listId?.let { listPrice(it, productId) } ?: 0.0
         if (fromList > 0) return Money.round2(fromList * f)
         if (f > 1.0) {
-            val big = bigUnit(productId)
-            if (big != null && big.price > 0.0) return Money.round2(big.price)
+            // **سعر المستوى اللي معامله هو ده بالظبط** — كرتونة/شدة/باكت. المستوى اللي
+            // معامله مش مطابق ما ياخدش سعره (ده كان بيدّي سعر الكرتونة لأي معامل أكبر من ١).
+            val level = units(productId).firstOrNull { Math.abs(it.factor - f) < 0.0001 }
+            if (level != null && level.price > 0.0) return Money.round2(level.price)
         }
         val base = suggestedPrice(partyId, productId) ?: return null
         return Money.round2(base * f)
@@ -3252,11 +3312,13 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         if (changed == 0) logAdd(id, "voucher", "تعديل", "حفظ من غير تغيير", null, null)
     }
 
-    /** **سجل الصنف**: الاسم والسعر والتكلفة والكمية — اللي بيتغيّر بس. */
+    /** **سجل الصنف**: الاسم والسعر والتكلفة والكمية والوحدات — اللي بيتغيّر بس. */
     private fun itemSnapshot(id: String): Map<String, String> =
         sql.query(
             "SELECT COALESCE(name,''), COALESCE(code,''), sale_price, cost_price, qty, min_qty, " +
-                "COALESCE(unit,''), unit2_price, unit2_factor FROM products WHERE id = ? LIMIT 1",
+                "COALESCE(unit,''), unit2_price, unit2_factor, COALESCE(unit2_name,''), " +
+                "COALESCE(unit3_name,''), unit3_factor, unit3_price, " +
+                "COALESCE(unit4_name,''), unit4_factor, unit4_price FROM products WHERE id = ? LIMIT 1",
             listOf(id),
         ).firstOrNull()?.let {
             mapOf(
@@ -3269,6 +3331,13 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 "unit" to (it[6] as? String ?: ""),
                 "unit2_price" to fmtNum(it[7]),
                 "unit2_factor" to fmtNum(it[8]),
+                "unit2_name" to (it[9] as? String ?: ""),
+                "unit3_name" to (it[10] as? String ?: ""),
+                "unit3_factor" to fmtNum(it[11]),
+                "unit3_price" to fmtNum(it[12]),
+                "unit4_name" to (it[13] as? String ?: ""),
+                "unit4_factor" to fmtNum(it[14]),
+                "unit4_price" to fmtNum(it[15]),
             )
         } ?: emptyMap()
 
@@ -3277,6 +3346,11 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             "name" to "الاسم", "code" to "الكود", "sale_price" to "سعر البيع",
             "cost_price" to "سعر التكلفة", "qty" to "الكمية المخزّنة", "min_qty" to "حد الطلب",
             "unit" to "الوحدة", "unit2_price" to "سعر الوحدة الكبيرة", "unit2_factor" to "معامل الوحدة الكبيرة",
+            "unit2_name" to "اسم الوحدة الكبيرة",
+            "unit3_name" to "اسم الوحدة التالتة", "unit3_factor" to "معامل الوحدة التالتة",
+            "unit3_price" to "سعر الوحدة التالتة",
+            "unit4_name" to "اسم الوحدة الرابعة", "unit4_factor" to "معامل الوحدة الرابعة",
+            "unit4_price" to "سعر الوحدة الرابعة",
         )
         var changed = 0
         for ((key, label) in fields) {
@@ -3612,16 +3686,49 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
     /** الوحدة الكبيرة للصنف (كرتونة · شيكارة…) — الاسم والمعامل وسعرها لو متسجل. */
     data class BigUnit(val name: String, val factor: Double, val price: Double)
 
-    fun bigUnit(productId: String): BigUnit? {
+    /**
+     * **مستوى وحدة** في سلسلة الكرتونة ← الشدة ← الباكت ← حبة.
+     * `factor` = كام **وحدة صغرى** في المستوى ده (المعامل متراكم)، و`price` = 0 يعني المستوى مش مسعّر.
+     */
+    data class ProductUnit(val level: Int, val name: String, val factor: Double, val price: Double)
+
+    /**
+     * **كل مستويات الوحدة المتاحة للصنف** من الأصغر للأكبر؛ أول مستوى هو الوحدة الصغرى
+     * (معامل ١). المستوى موجود لو له اسم ومعامله أكبر من ١ والمستوى اللي تحته موجود —
+     * السلسلة ما تنفعش تكون مقطوعة (مفيش رابعة من غير تالتة).
+     *
+     * الصنف اللي عنده مستويين بس بيرجع مستويين، ومعامل المستوى التاني هو نفسه `unit2_factor`
+     * — يعني البيانات القديمة بتشتغل بالحرف زي قبل كده.
+     */
+    fun units(productId: String): List<ProductUnit> {
         val r = sql.query(
-            "SELECT COALESCE(unit2_name,''), COALESCE(unit2_factor,0), COALESCE(unit2_price,0) FROM products WHERE id = ? LIMIT 1",
+            """SELECT COALESCE(unit,''), COALESCE(sale_price,0),
+                      COALESCE(unit2_name,''), COALESCE(unit2_factor,0), COALESCE(unit2_price,0),
+                      COALESCE(unit3_name,''), COALESCE(unit3_factor,0), COALESCE(unit3_price,0),
+                      COALESCE(unit4_name,''), COALESCE(unit4_factor,0), COALESCE(unit4_price,0)
+               FROM products WHERE id = ? LIMIT 1""",
             listOf(productId),
-        ).firstOrNull() ?: return null
-        val name = r[0] as? String ?: ""
-        val factor = (r[1] as? Number)?.toDouble() ?: 0.0
-        if (name.isBlank() || factor <= 1.0) return null
-        return BigUnit(name, factor, (r[2] as? Number)?.toDouble() ?: 0.0)
+        ).firstOrNull() ?: return emptyList()
+        val baseName = (r[0] as? String)?.trim().orEmpty().ifEmpty { "قطعة" }
+        val out = ArrayList<ProductUnit>(4)
+        out.add(ProductUnit(1, baseName, 1.0, (r[1] as? Number)?.toDouble() ?: 0.0))
+        var factor = 1.0
+        for (level in 2..4) {
+            // المستوى التاني من العمودين ٢ و٣، والتالت من ٥، والرابع من ٨.
+            val i = 3 * level - 4
+            val name = (r[i] as? String)?.trim().orEmpty()
+            val step = (r[i + 1] as? Number)?.toDouble() ?: 0.0
+            val price = (r[i + 2] as? Number)?.toDouble() ?: 0.0
+            // **السلسلة متواصلة**: مستوى بلا اسم أو بمعامل ≤ ١ بيقفل اللي بعده.
+            if (name.isEmpty() || step <= 1.0) break
+            factor *= step
+            out.add(ProductUnit(level, name, factor, price))
+        }
+        return out
     }
+
+    fun bigUnit(productId: String): BigUnit? =
+        units(productId).firstOrNull { it.level == 2 }?.let { BigUnit(it.name, it.factor, it.price) }
 
     /** سعر بيع الصنف — بيتحط في سطر الفاتورة الجديدة كبداية، والمستخدم يعدّله. */
     fun salePrice(productId: String): Double =
@@ -3695,6 +3802,12 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val unit2Name: String? = null,
         val unit2Factor: Double = 0.0,
         val unit2Price: Double = 0.0,
+        val unit3Name: String? = null,
+        val unit3Factor: Double = 0.0,
+        val unit3Price: Double = 0.0,
+        val unit4Name: String? = null,
+        val unit4Factor: Double = 0.0,
+        val unit4Price: Double = 0.0,
         val salePrice: Double = 0.0,
         val costPrice: Double = 0.0,
     )
@@ -3702,7 +3815,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
     fun itemDetail(id: String): ItemDetail? {
         val head = sql.query(
             """SELECT id, name, unit, qty, qty_delta, qty_on_hand, min_qty, count_ms, delta_after_count,
-                      code, unit2_name, unit2_factor, unit2_price, sale_price, cost_price
+                      code, unit2_name, unit2_factor, unit2_price, sale_price, cost_price,
+                      unit3_name, unit3_factor, unit3_price, unit4_name, unit4_factor, unit4_price
                FROM products WHERE id = ? LIMIT 1""",
             listOf(id),
         ).firstOrNull() ?: return null
@@ -3773,6 +3887,12 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             unit2Price = (head[12] as? Number)?.toDouble() ?: 0.0,
             salePrice = (head[13] as? Number)?.toDouble() ?: 0.0,
             costPrice = (head[14] as? Number)?.toDouble() ?: 0.0,
+            unit3Name = head[15] as? String,
+            unit3Factor = (head[16] as? Number)?.toDouble() ?: 0.0,
+            unit3Price = (head[17] as? Number)?.toDouble() ?: 0.0,
+            unit4Name = head[18] as? String,
+            unit4Factor = (head[19] as? Number)?.toDouble() ?: 0.0,
+            unit4Price = (head[20] as? Number)?.toDouble() ?: 0.0,
         )
     }
 
@@ -3880,6 +4000,25 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
 
     fun setSetting(key: String, value: String) {
         putMeta("set:$key", value)
+    }
+
+    /**
+     * **إعدادات البرنامج** من جدول `settings` (مفتاح/قيمة) — رمز العملة وغيره.
+     * مفيش قيمة = `null` (الشاشة بتعرض الافتراضي)، مش نص فاضي.
+     */
+    fun appSetting(key: String): String? =
+        sql.query("SELECT value FROM settings WHERE key = ?", listOf(key))
+            .firstOrNull()?.get(0)?.let { (it as? String)?.trim()?.ifEmpty { null } }
+
+    fun setAppSetting(key: String, value: String) {
+        sql.exec("INSERT OR REPLACE INTO settings(key, value) VALUES(?,?)", listOf(key, value))
+    }
+
+    /** **رمز العملة** المحفوظ في الإعدادات، أو `null` لو المستخدم ما اختارش (الافتراضي «ج.م»). */
+    fun currencySymbol(): String? = appSetting(Currency.KEY)
+
+    fun setCurrencySymbol(symbol: String) {
+        setAppSetting(Currency.KEY, symbol.trim().ifEmpty { Currency.DEFAULT })
     }
 
     /** قراءة خام للتفريغ والفحص الخارجي (مش للشاشات). */

@@ -23,6 +23,12 @@ class ItemEditActivity : ChildActivity() {
     private lateinit var unit2: EditText
     private lateinit var factor: EditText
     private lateinit var unit2Price: EditText
+    private lateinit var unit3: EditText
+    private lateinit var factor3: EditText
+    private lateinit var unit3Price: EditText
+    private lateinit var unit4: EditText
+    private lateinit var factor4: EditText
+    private lateinit var unit4Price: EditText
     private lateinit var salePrice: EditText
     private lateinit var costPrice: EditText
     private lateinit var minQty: EditText
@@ -68,10 +74,26 @@ class ItemEditActivity : ChildActivity() {
         })
         name = field(root, "الاسم", decimal = false)
         code = field(root, "الكود (اختياري)", decimal = false)
-        unit = field(root, "الوحدة (قطعة · كيلو …)", decimal = false)
-        unit2 = field(root, "الوحدة الكبيرة (كرتونة …)", decimal = false)
-        factor = field(root, "معامل الوحدة الكبيرة (مثال: ١٢ لو الكرتونة ١٢ قطعة)")
-        unit2Price = field(root, "سعر الوحدة الكبيرة")
+        unit = field(root, "الوحدة الصغرى (حبة · قطعة …)", decimal = false)
+        unit2 = field(root, "المستوى التاني (باكت …)", decimal = false)
+        factor = field(root, "كام وحدة صغرى في المستوى التاني (مثال: ٢٠ لو الباكت ٢٠ حبة)")
+        unit2Price = field(root, "سعر المستوى التاني (اختياري)")
+        // **مستويين كمان**: كرتونة ← شدة ← باكت ← حبة. المعامل **لكل خطوة** (كام من اللي
+        // تحته في المستوى ده)، والبرنامج بيضربهم في بعض — مش معامل واحد للكل.
+        unit3 = field(root, "المستوى التالت (شدة …)", decimal = false)
+        factor3 = field(root, "كام وحدة من المستوى التاني في التالت (مثال: ١٠)")
+        unit3Price = field(root, "سعر المستوى التالت (اختياري)")
+        unit4 = field(root, "المستوى الرابع (كرتونة …)", decimal = false)
+        factor4 = field(root, "كام وحدة من المستوى التالت في الرابع (مثال: ١٢)")
+        unit4Price = field(root, "سعر المستوى الرابع (اختياري)")
+        root.addView(TextView(this).apply {
+            text = "المستويات بالترتيب من الأصغر للأكبر: حبة ← باكت ← شدة ← كرتونة. " +
+                "كل مستوى بيمسك المعامل اللي تحته (١٠ شدة × ١٢ كرتونة × ٢٠ حبة = ٢٤٠٠ حبة في الكرتونة). " +
+                "المستوى اللي مالهوش اسم أو معامله ١ بيتقفل واللي بعده كمان."
+            textSize = 12f
+            setTextColor(Tokens.textMuted)
+            setPadding(0, dp(8), 0, 0)
+        })
         salePrice = field(root, "سعر البيع")
         costPrice = field(root, "سعر التكلفة")
         minQty = field(root, "حد الطلب")
@@ -104,6 +126,12 @@ class ItemEditActivity : ChildActivity() {
         unit2.setText(d.unit2Name ?: "")
         factor.setText(if (d.unit2Factor > 1.0) Tokens.editNumber(d.unit2Factor) else "")
         unit2Price.setText(if (d.unit2Price != 0.0) Tokens.editNumber(d.unit2Price) else "")
+        unit3.setText(d.unit3Name ?: "")
+        factor3.setText(if (d.unit3Factor > 1.0) Tokens.editNumber(d.unit3Factor) else "")
+        unit3Price.setText(if (d.unit3Price != 0.0) Tokens.editNumber(d.unit3Price) else "")
+        unit4.setText(d.unit4Name ?: "")
+        factor4.setText(if (d.unit4Factor > 1.0) Tokens.editNumber(d.unit4Factor) else "")
+        unit4Price.setText(if (d.unit4Price != 0.0) Tokens.editNumber(d.unit4Price) else "")
         salePrice.setText(Tokens.editNumber(d.salePrice))
         costPrice.setText(Tokens.editNumber(d.costPrice))
         minQty.setText(Tokens.editNumber(d.minQty))
@@ -119,6 +147,12 @@ class ItemEditActivity : ChildActivity() {
         unit2Name = unit2.text.toString().trim().ifEmpty { null },
         unit2Factor = num(factor),
         unit2Price = num(unit2Price),
+        unit3Name = unit3.text.toString().trim().ifEmpty { null },
+        unit3Factor = num(factor3),
+        unit3Price = num(unit3Price),
+        unit4Name = unit4.text.toString().trim().ifEmpty { null },
+        unit4Factor = num(factor4),
+        unit4Price = num(unit4Price),
         salePrice = num(salePrice),
         costPrice = num(costPrice),
         minQty = num(minQty),

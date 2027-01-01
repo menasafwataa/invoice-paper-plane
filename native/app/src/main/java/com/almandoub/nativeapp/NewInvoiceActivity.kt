@@ -60,7 +60,8 @@ class NewInvoiceActivity : ChildActivity() {
         val qty: EditText,
         val price: EditText,
         val unitBtn: TextView?,
-        val big: BackupStore.BigUnit?,
+        /** مستويات الوحدة المتاحة للصنف من الأصغر للأكبر (حبة/باكت/شدة/كرتونة). */
+        val levels: List<BackupStore.ProductUnit>,
     )
 
     private val rows = ArrayList<Row>()
@@ -352,7 +353,7 @@ class NewInvoiceActivity : ChildActivity() {
         val priceView = Tokens.field(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             // **صيغة واحدة للأرقام في البرنامج**: 6,240.00 مش 6240.0.
-            setText(if (price == 0.0) "" else Paper.money(price))
+            setText(if (price == 0.0) "" else Paper.amount(price))
             hint = "سعر"
             textSize = 13f
             gravity = android.view.Gravity.CENTER
@@ -370,25 +371,12 @@ class NewInvoiceActivity : ChildActivity() {
         }
         row.addView(del, LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        // **الوحدة الكبيرة** (كرتونة بدل قطعة): بتغيّر الكمية على المخزون، فالسطر لازم يقولها.
-        val big = productId?.let { db.bigUnit(it) }
+        // **مستويات الوحدة** (حبة ← باكت ← شدة ← كرتونة): السطر بيختار أي مستوى، والمعامل
+        // اللي بيوصل للوحدة الصغرى هو اللي بيتخزّن على البند — فالمخزون والإجمالي يتحسبوا صح.
+        val levels = productId?.let { db.units(it) } ?: emptyList()
         var holder: Row? = null
-        val unitBtn: TextView? = if (big != null) Tokens.chip(this, unit ?: "وحدة", tappable = true).apply {
-            setOnClickListener {
-                val r = holder ?: return@setOnClickListener
-                val useBig = r.factor <= 1.0
-                r.factor = if (useBig) big.factor else 1.0
-                r.unit = if (useBig) big.name else unit
-                text = r.unit ?: "وحدة"
-                // **نفس المعادلة في الاتجاهين**: قايمة العميل × المعامل ← سعر الكرتونة ← سعر القطعة × المعامل.
-                r.productId?.let { pid ->
-                    db.lineStartPrice(partyId, pid, r.factor)?.let { p ->
-                        r.price.setText(Paper.money(p))
-                    }
-                }
-                linesDirty = true
-                recalc()
-            }
+        val unitBtn: TextView? = if (levels.size > 1) Tokens.chip(this, unit ?: levels.first().name, tappable = true).apply {
+            setOnClickListener { holder?.let { pickUnit(it) } }
         } else null
         if (unitBtn != null) {
             row.addView(unitBtn, LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -403,8 +391,8 @@ class NewInvoiceActivity : ChildActivity() {
         }
         Tokens.cardify(card)
         linesBox.addView(card)
-        val r = Row(productId, name, unit, factor, qty, priceView, unitBtn, big)
-        if (unitBtn != null && factor > 1.0) unitBtn.text = unit ?: (big?.name ?: "وحدة")
+        val r = Row(productId, name, unit, factor, qty, priceView, unitBtn, levels)
+        unitBtn?.text = unit ?: levels.firstOrNull()?.name ?: "وحدة"
         holder = r
         rows.add(r)
         del.setOnClickListener {
@@ -415,6 +403,36 @@ class NewInvoiceActivity : ChildActivity() {
         }
         linesDirty = true
         recalc()
+    }
+
+    /**
+     * **اختيار مستوى الوحدة على السطر**: حبة/باكت/شدة/كرتونة. القايمة بتقول كل مستوى
+     * بيساوي كام وحدة صغرى وبكام، والسعر اللي هيبدأ بيه السطر (نفس ترتيب `lineStartPrice`).
+     */
+    private fun pickUnit(r: Row) {
+        if (r.levels.isEmpty()) return
+        val smallest = r.levels.first().name
+        val labels = r.levels.map { l ->
+            val factorText = if (l.level == 1) "" else " · " + Paper.qtyText(l.factor) + " " + smallest
+            val price = r.productId?.let { db.lineStartPrice(partyId, it, l.factor) }
+            val priceText = price?.let { " — " + Paper.money(it) } ?: ""
+            l.name + factorText + priceText
+        }.toTypedArray()
+        Tokens.dialog(this)
+            .setTitle("الوحدة")
+            .setItems(labels) { _, which ->
+                val l = r.levels.getOrNull(which) ?: return@setItems
+                r.unit = l.name
+                r.factor = l.factor
+                r.unitBtn?.text = l.name
+                // **نفس المعادلة في الاتجاهين**: قايمة العميل × المعامل ← سعر المستوى ← سعر الصغرى × المعامل.
+                r.productId?.let { pid ->
+                    db.lineStartPrice(partyId, pid, l.factor)?.let { p -> r.price.setText(Paper.amount(p)) }
+                }
+                linesDirty = true
+                recalc()
+            }
+            .show()
     }
 
     private fun simpleWatcher() = object : android.text.TextWatcher {

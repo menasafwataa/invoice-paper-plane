@@ -76,6 +76,34 @@ class SettingsActivity : ChildActivity() {
 
         col.addView(roleCard)
 
+        // **رمز العملة**: من هنا بيتغيّر، ومنه بيظهر على كل رقم مالي في البرنامج
+        // (شاشات وتقارير ومطبوعات ومشاركة) — من غير ما حد يلمس أي رقم محفوظ.
+        val currencyCard = card()
+        currencyCard.addView(title("العملة"))
+        val currencyField = Tokens.field(this).apply {
+            hint = Currency.DEFAULT
+            textSize = 16f
+            setText(db.currencySymbol() ?: Currency.DEFAULT)
+        }
+        currencyCard.addView(currencyField)
+        val saveCurrency = Tokens.action(this, "احفظ رمز العملة", primary = true)
+        saveCurrency.setOnClickListener {
+            val symbol = currencyField.text.toString().trim().ifEmpty { Currency.DEFAULT }
+            db.setCurrencySymbol(symbol)
+            StoreInfo.setCurrency(this, symbol)
+            Currency.set(symbol)
+            android.widget.Toast.makeText(this, "رمز العملة: $symbol", android.widget.Toast.LENGTH_SHORT).show()
+            build()
+        }
+        currencyCard.addView(saveCurrency)
+        currencyCard.addView(
+            small(
+                "الرمز بيظهر على كل رقم مالي في الشاشات والتقارير والمطبوعات والمشاركة. " +
+                    "الافتراضي «${Currency.DEFAULT}»، ولو سيبته فاضي بيرجع للافتراضي."
+            )
+        )
+        col.addView(currencyCard)
+
         val versionCard = card()
         versionCard.addView(title("النسخة"))
         val code = StoreInfo.activationCode(this)

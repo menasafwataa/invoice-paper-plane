@@ -8,7 +8,17 @@ package com.almandoub.nativeapp
  */
 object Paper {
 
-    fun money(v: Double): String = String.format(java.util.Locale.US, "%,.2f", v)
+    /**
+     * **الرقم لوحده** بصيغة العرض `6,240.00` — للخانات اللي بتتحوّل لرقم تاني (خانة سعر،
+     * بحث، حساب)، لأن رمز العملة جوه خانة بيمنع قراءتها كرقم.
+     */
+    fun amount(v: Double): String = String.format(java.util.Locale.US, "%,.2f", v)
+
+    /**
+     * **الرقم + رمز العملة** `6,240.00 ج.م` — كل رقم مالي في البرنامج بيتكتب من هنا.
+     * الرمز من [Currency] (اللي بيتقرا من إعدادات البرنامج)، مش من أي مكان تاني.
+     */
+    fun money(v: Double): String = amount(v) + Currency.suffix()
 
     /** رقم أو كود في اتجاه LTR معزول — جوه نص عربي أو جوه HTML. */
     fun ltr(s: String): String = "\u2066" + s + "\u2069"

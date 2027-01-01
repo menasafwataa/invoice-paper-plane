@@ -20,6 +20,16 @@ object StoreInfo {
 
     fun firstOpenDone(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_FIRST_OPEN, false)
 
+    /**
+     * **رمز العملة**: جدول `settings` في القاعدة هو المصدر، ودي نسخة على الجهاز عشان
+     * الاستيراد والاستعادة بيبدّلوا ملف القاعدة كله — من غيرها الإعداد بيرجع للافتراضي.
+     */
+    fun currency(ctx: Context): String = prefs(ctx).getString("currency_symbol", "") ?: ""
+
+    fun setCurrency(ctx: Context, symbol: String) {
+        prefs(ctx).edit().putString("currency_symbol", symbol.trim()).apply()
+    }
+
     /** الدور والنسخة المدفوعة برضه بره القاعدة، عشان ما يتمسحوش مع تغيير شكلها. */
     /** **الحذف للمالك والمدير بس** — المشرف والمندوب ما يمسحوش مستندات. */
     fun canDelete(ctx: android.content.Context): Boolean = can(ctx, "invoice_edit_delete")

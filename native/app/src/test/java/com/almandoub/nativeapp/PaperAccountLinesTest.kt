@@ -33,6 +33,9 @@ class PaperAccountLinesTest {
         return AndroidDb.get(ctx)
     }
 
+    /** الرقم على الورقة بقى معاه رمز العملة (من `Paper.money`) — الرقم نفسه هو اللي بيتقارن. */
+    private fun amount(v: Double): String = Paper.amount(v) + Currency.suffix()
+
     private fun customer(s: BackupStore, name: String): BackupStore.PartyRow {
         val id = s.saveParty(
             BackupStore.PartyDraft(kind = "customer", name = name, phone = null, openingBalance = 1000.0)
@@ -63,15 +66,15 @@ class PaperAccountLinesTest {
         val lines = Paper.accountLines(d)
         assertEquals("عدد سطور الورقة", 5, lines.size)
         assertTrue(lines[0].label, lines[0].label.startsWith("الحساب السابق"))
-        assertEquals("1,000.00", lines[0].value)
+        assertEquals(amount(1000.00), lines[0].value)
         assertEquals("اجمالي الفاتورة", lines[1].label)
-        assertEquals("200.00", lines[1].value)
+        assertEquals(amount(200.00), lines[1].value)
         assertEquals("الاجمالي", lines[2].label)
-        assertEquals("800.00", lines[2].value)
+        assertEquals(amount(800.00), lines[2].value)
         assertEquals("المدفوع", lines[3].label)
-        assertEquals("0.00", lines[3].value)
+        assertEquals(amount(0.00), lines[3].value)
         assertTrue(lines[4].label, lines[4].label.startsWith("الحساب الحالي"))
-        assertEquals("800.00", lines[4].value)
+        assertEquals(amount(800.00), lines[4].value)
     }
 
     /** وبكاش رجع ٢٠٠: السطر الرابع بيقول «ردّ كاش 200» والخامس بيرجع ١٠٠٠. */
@@ -86,11 +89,11 @@ class PaperAccountLinesTest {
 
         val lines = Paper.accountLines(d)
         assertEquals("عدد سطور الورقة", 5, lines.size)
-        assertEquals("1,000.00", lines[0].value)
-        assertEquals("800.00", lines[2].value)
+        assertEquals(amount(1000.00), lines[0].value)
+        assertEquals(amount(800.00), lines[2].value)
         assertEquals("ردّ كاش", lines[3].label)
-        assertEquals("200.00", lines[3].value)
-        assertEquals("1,000.00", lines[4].value)
+        assertEquals(amount(200.00), lines[3].value)
+        assertEquals(amount(1000.00), lines[4].value)
     }
 
     /**

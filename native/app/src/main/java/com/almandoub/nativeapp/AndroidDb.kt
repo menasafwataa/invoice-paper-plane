@@ -253,8 +253,23 @@ object AndroidDb {
                 s.createSchema()
                 s.markSchemaReady()
             }
+            // **إضافات الشكل على قاعدة موجودة** (مستويات الوحدة ٣ و٤ + جدول `settings`):
+            // بتتحط مرة واحدة من غير مسح، عشان بيانات المستورد تفضل زي ما هي.
+            s.ensureAdditions()
+            loadCurrency(app, s)
             store = s
             return s
         }
+    }
+
+    /**
+     * **رمز العملة**: القاعدة هي المصدر (جدول `settings`)، وتفضيلات الجهاز بتحمله عبر
+     * تبديل ملف القاعدة (استيراد/استعادة). الرمز بيتحط في [Currency] قبل أي شاشة تتبني.
+     */
+    private fun loadCurrency(app: Context, s: BackupStore) {
+        val fromDb = s.currencySymbol()
+        val fromPrefs = StoreInfo.currency(app)
+        if (fromDb == null && fromPrefs.isNotEmpty()) s.setCurrencySymbol(fromPrefs)
+        Currency.set(fromDb ?: fromPrefs)
     }
 }

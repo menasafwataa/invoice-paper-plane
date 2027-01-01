@@ -324,10 +324,13 @@ object Tokens {
      * عشان لو رقم منسّق وصل لخانة أو لسطر بيتقرا تاني، الحساب ما يقفش ويسجّل صفر.
      */
     fun parseNumber(text: CharSequence?): Double? {
-        val t = (text ?: "").toString()
+        var t = (text ?: "").toString()
             .replace(",", "").replace("\u066C", "")
             .replace("\u2066", "").replace("\u2069", "").trim()
-        return t.toDoubleOrNull()
+        // **رمز العملة ما يوقفش الحساب**: رقم منسّق بلاصق فيه الرمز لو وصل لخانة، بيتقري.
+        val symbol = Currency.symbol
+        if (symbol.isNotEmpty()) t = t.replace(symbol, "")
+        return t.replace("\u00A0", "").trim().toDoubleOrNull()
     }
 
     fun rtl(view: View) {
