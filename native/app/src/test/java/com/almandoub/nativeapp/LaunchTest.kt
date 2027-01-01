@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -57,12 +58,18 @@ class LaunchTest {
     }
 
     @Test
-    fun opens_with_corrupt_database() {
+    fun opens_with_corrupt_database_fails_without_wiping_it() {
         fresh()
         dbFile().parentFile?.mkdirs()
         dbFile().writeText("this is not a database at all")
-        val store = AndroidDb.get(ctx)
-        assertEquals(0, store.countInvoices())
+        var threw = false
+        try {
+            AndroidDb.get(ctx)
+        } catch (e: Throwable) {
+            threw = true
+        }
+        assertTrue("قاعدة تالفة لازم تظهر كخطأ، مش تتشال", threw)
+        assertTrue(dbFile().exists())
     }
 
     @Test

@@ -48,7 +48,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val CAIRO: ZoneId = ZoneId.of("Africa/Cairo")
 
         /** إصدار شكل القاعدة. لو الموجود على الجهاز بنفس الرقم، مش بنعيد إنشاء الجداول كل فتحة. */
-        const val SCHEMA_VERSION = 14
+        const val SCHEMA_VERSION = 15
 
         /** إصدار الإضافات اللي بتتحط على قاعدة موجودة من غير مسح (مستويات الوحدة ٣ و٤ + `settings`). */
         const val ADDITIONS = "3"
@@ -59,12 +59,20 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
      * (مش بنستخدم `user_version` لأن `SQLiteOpenHelper` بيكتبه لوحده فبيبقى مضلّل.)
      */
     fun schemaReady(): Boolean {
-        val hasTable = sql.query(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='chunks' LIMIT 1",
-        ).isNotEmpty()
-        if (!hasTable) return false
-        val v = sql.query("SELECT value FROM meta WHERE key = 'schema_version'").firstOrNull()?.get(0) as? String
-        return v == SCHEMA_VERSION.toString()
+        return try {
+            val hasTable = sql.query(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='chunks' LIMIT 1",
+            ).isNotEmpty()
+            if (!hasTable) return false
+            val hasMeta = sql.query(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta' LIMIT 1",
+            ).isNotEmpty()
+            if (!hasMeta) return false
+            val v = sql.query("SELECT value FROM meta WHERE key = 'schema_version'").firstOrNull()?.get(0) as? String
+            v == SCHEMA_VERSION.toString()
+        } catch (e: Throwable) {
+            false
+        }
     }
 
     fun markSchemaReady() {
@@ -72,12 +80,176 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
     }
 
     /**
-     * شكل القاعدة اتغيّر: في بناء تجريبي بنمسح ونبني من جديد، والتطبيق بيرجع لشاشة الاستيراد.
-     * (في نسخة الإصدار لازم ترقية بتحافظ على البيانات — دي مش هنا.)
+     * **ترقية أمامية بتحافظ على كل صف**: بتكمّل الجداول والأعمدة الناقصة بـALTER/CREATE
+     * من غير ما تمسح أي جدول، وبتحوّل شكل `rows` القديم (0.1.0) لقطع `chunks`، وبتعيد بناء
+     * جداول العرض من النسخة الأصلية في `chunks`، وبعدين بتعيد حساب المشتقات.
+     * كلها جوه معاملة واحدة: لو حصل أي فشل القاعدة القديمة تفضل زي ما هي.
      */
-    fun dropAll() {
-        for (t in listOf("chunks", "invoice_raw", "invoices", "invoice_items", "parties", "payments", "products", "meta")) {
-            sql.exec("DROP TABLE IF EXISTS $t")
+    fun migrate() {
+        sql.transaction {
+            val hadChunks = tableExists("chunks") && chunkCount() > 0
+            val legacyRows = tableExists("rows") && countTable("rows") > 0
+            createSchema()
+            ensureColumns()
+            if (!hadChunks && legacyRows) convertLegacyRows()
+            if (chunkCount() > 0) rebuildProjectionsFromChunks()
+            computeDerived()
+            markSchemaReady()
+        }
+    }
+
+    private fun tableExists(name: String): Boolean =
+        sql.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name = ? LIMIT 1", listOf(name)).isNotEmpty()
+
+    private fun countTable(name: String): Int =
+        (sql.query("SELECT COUNT(*) FROM $name").firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
+
+    private fun chunkCount(): Int = countTable("chunks")
+
+    /** يحوّل جدول `rows` القديم (JSON نص لكل صف) إلى قطع `chunks` المضغوطة بنفس صيغة الاستيراد. */
+    private fun convertLegacyRows() {
+        val tables = sql.query("SELECT DISTINCT tbl FROM rows ORDER BY tbl")
+            .mapNotNull { it.firstOrNull() as? String }
+        for (tbl in tables) {
+            var chunkNo = 0
+            var inChunk = 0
+            val buf = StringBuilder(1 shl 20)
+            fun flush() {
+                if (inChunk == 0) return
+                val bytes = buf.toString().toByteArray(Charsets.UTF_8)
+                val out = java.io.ByteArrayOutputStream(bytes.size / 4 + 64)
+                GZIPOutputStream(out, 1 shl 15).use { it.write(bytes) }
+                sql.exec(
+                    "INSERT OR REPLACE INTO chunks(tbl, seq, rows, data) VALUES(?,?,?,?)",
+                    listOf(tbl, chunkNo, inChunk, out.toByteArray()),
+                )
+                chunkNo++
+                inChunk = 0
+                buf.setLength(0)
+            }
+            for (r in sql.query("SELECT json FROM rows WHERE tbl = ? ORDER BY seq", listOf(tbl))) {
+                val json = r.firstOrNull() as? String ?: continue
+                if (inChunk > 0) buf.append(',')
+                buf.append(json)
+                inChunk++
+                if (buf.length >= (1 shl 20)) flush()
+            }
+            flush()
+        }
+    }
+
+    /** يعيد بناء جداول العرض من النسخة الأصلية المحفوظة في `chunks` (من غير مسح `chunks`). */
+    private fun rebuildProjectionsFromChunks() {
+        // بنعيد بناء الجداول اللي ليها صفوف أصلية في chunks بس. أي جدول مش موجود هناك
+        // بيفضل زي ما هو — مفيش مسح لجدول مالوش نسخة أصلية.
+        val chunkTables = sql.query("SELECT DISTINCT tbl FROM chunks")
+            .mapNotNull { it.firstOrNull() as? String }.toSet()
+        val hasParties = "customers" in chunkTables || "suppliers" in chunkTables
+        for (t in listOf("invoices", "invoice_items", "parties", "payments", "products", "stock_movements", "price_lists", "price_list_prices")) {
+            if (t in chunkTables || (t == "parties" && hasParties)) sql.exec("DELETE FROM $t")
+        }
+        if ("invoices" in chunkTables) sql.exec("DELETE FROM invoice_raw")
+        if ("invoice_items" in chunkTables) sql.exec("DELETE FROM item_chunk")
+        for (r in sql.query("SELECT tbl, seq, data FROM chunks ORDER BY tbl, seq")) {
+            val tbl = r[0] as? String ?: continue
+            val seq = (r[1] as? Number)?.toInt() ?: continue
+            val blob = r[2] as? ByteArray ?: continue
+            if (blob.isEmpty()) continue
+            val text = GZIPInputStream(blob.inputStream(), 1 shl 15).bufferedReader(Charsets.UTF_8).use { it.readText() }
+            if (text.isBlank()) continue
+            val arr = JSONArray("[" + text + "]")
+            for (idx in 0 until arr.length()) {
+                val row = arr.getJSONObject(idx)
+                if (tbl == "invoices") {
+                    val id = row.optString("id", "").ifEmpty { null }
+                    if (id != null) sql.exec(
+                        "INSERT OR REPLACE INTO invoice_raw(id, chunk, idx) VALUES(?,?,?)",
+                        listOf(id, seq, idx),
+                    )
+                }
+                if (tbl == "invoice_items") {
+                    val inv = row.optString("invoice_id", "")
+                    if (inv.isNotEmpty()) sql.exec(
+                        "INSERT INTO item_chunk(invoice_id, seq) VALUES(?,?)",
+                        listOf(inv, seq),
+                    )
+                }
+                storeRow(tbl, row)
+            }
+        }
+    }
+
+    /** الأعمدة اللي اتضافت عبر الإصدارات: أي عمود ناقص بيتضاف بـALTER، مش بمسح الجدول. */
+    private fun ensureColumns() {
+        val cols = mapOf(
+            "invoices" to listOf(
+                "number" to "TEXT", "number_tail" to "INTEGER", "type" to "TEXT",
+                "party_id" to "TEXT", "party_name" to "TEXT", "total" to "REAL", "paid" to "REAL",
+                "created_at" to "TEXT", "cairo_day" to "TEXT", "cairo_month" to "TEXT",
+                "subtotal" to "REAL", "discount" to "REAL", "extra_charges" to "REAL", "notes" to "TEXT",
+                "payment_recorded" to "INTEGER", "refund_cash" to "REAL",
+                "party_effect" to "REAL", "effect_side" to "TEXT",
+                "kept" to "INTEGER DEFAULT 1", "party_key" to "TEXT", "stock_applied" to "INTEGER",
+                "updated_at" to "TEXT", "created_ms" to "INTEGER",
+                "remaining" to "REAL", "paid_shown" to "REAL", "overpaid" to "REAL",
+                "previous" to "REAL", "balance_after" to "REAL", "balance_block" to "TEXT",
+                "ref_invoice_id" to "TEXT", "paid_parts" to "TEXT", "extra_charges_raw" to "TEXT",
+                "lines_count" to "INTEGER", "lines_sum" to "REAL",
+            ),
+            "invoice_items" to listOf(
+                "invoice_id" to "TEXT", "product_id" to "TEXT", "product_name" to "TEXT",
+                "unit" to "TEXT", "qty" to "REAL", "price" to "REAL", "total" to "REAL",
+                "unit_cost" to "REAL", "unit_factor" to "REAL", "expiry_date" to "TEXT",
+            ),
+            "parties" to listOf(
+                "kind" to "TEXT", "name" to "TEXT", "phone" to "TEXT",
+                "opening_balance" to "REAL", "balance" to "REAL", "price_list_id" to "TEXT",
+            ),
+            "payments" to listOf(
+                "party_type" to "TEXT", "party_id" to "TEXT", "amount" to "REAL",
+                "method" to "TEXT", "created_at" to "TEXT", "invoice_id" to "TEXT",
+                "cairo_day" to "TEXT", "direction" to "TEXT", "party_key" to "TEXT",
+                "voucher_delta" to "REAL", "number" to "TEXT", "created_ms" to "INTEGER",
+            ),
+            "products" to listOf(
+                "name" to "TEXT", "code" to "TEXT", "qty" to "REAL", "sale_price" to "REAL",
+                "cost_price" to "REAL", "unit" to "TEXT", "min_qty" to "REAL",
+                "unit2_name" to "TEXT", "unit2_factor" to "REAL", "unit2_price" to "REAL",
+                "qty_delta" to "REAL", "qty_on_hand" to "REAL", "count_ms" to "INTEGER",
+                "delta_after_count" to "REAL",
+            ),
+            "stock_movements" to listOf(
+                "product_id" to "TEXT", "warehouse_id" to "TEXT", "qty" to "REAL",
+                "kind" to "TEXT", "created_at" to "TEXT", "created_ms" to "INTEGER",
+            ),
+            "activity_log" to listOf(
+                "doc_id" to "TEXT", "doc_type" to "TEXT", "action" to "TEXT", "field" to "TEXT",
+                "old_value" to "TEXT", "new_value" to "TEXT", "at_iso" to "TEXT",
+                "at_ms" to "INTEGER", "who" to "TEXT",
+            ),
+            "price_lists" to listOf(
+                "name" to "TEXT", "is_default" to "INTEGER DEFAULT 0", "created_ms" to "INTEGER",
+            ),
+            "price_list_prices" to listOf(
+                "list_id" to "TEXT", "product_id" to "TEXT", "price" to "REAL",
+            ),
+            "scheduled_messages" to listOf(
+                "party_id" to "TEXT", "party_name" to "TEXT", "phone" to "TEXT", "body" to "TEXT",
+                "due_ms" to "INTEGER", "due_iso" to "TEXT", "status" to "TEXT",
+                "created_ms" to "INTEGER", "sent_ms" to "INTEGER",
+            ),
+            "members" to listOf(
+                "name" to "TEXT", "phone" to "TEXT", "role" to "TEXT",
+                "locked" to "INTEGER DEFAULT 0", "created_ms" to "INTEGER",
+            ),
+        )
+        for ((table, defs) in cols) {
+            val existing = sql.query("PRAGMA table_info($table)")
+                .mapNotNull { it.getOrNull(1) as? String }.toSet()
+            if (existing.isEmpty()) continue
+            for ((name, type) in defs) {
+                if (name !in existing) sql.exec("ALTER TABLE $table ADD COLUMN $name $type")
+            }
         }
     }
 
@@ -96,7 +268,6 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 invoice_id TEXT NOT NULL, seq INTEGER NOT NULL
             )""",
         )
-        sql.exec("CREATE INDEX IF NOT EXISTS item_chunk_inv ON item_chunk(invoice_id)")
         sql.exec(
             """CREATE TABLE IF NOT EXISTS invoice_raw (
                 id TEXT PRIMARY KEY, chunk INTEGER NOT NULL, idx INTEGER NOT NULL
@@ -129,12 +300,6 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 lines_count INTEGER, lines_sum REAL
             )"""
         )
-        sql.exec("CREATE INDEX IF NOT EXISTS i_inv_page ON invoices(created_at DESC, number_tail DESC, id DESC)")
-        sql.exec("CREATE INDEX IF NOT EXISTS i_inv_party ON invoices(party_id)")
-        sql.exec("CREATE INDEX IF NOT EXISTS i_inv_key ON invoices(party_key)")
-        sql.exec("CREATE INDEX IF NOT EXISTS i_inv_ident ON invoices(type, number)")
-        sql.exec("CREATE INDEX IF NOT EXISTS i_inv_type_tail ON invoices(type, number_tail)")
-        sql.exec("CREATE INDEX IF NOT EXISTS i_inv_day ON invoices(cairo_day)")
         sql.exec(
             """CREATE TABLE IF NOT EXISTS invoice_items (
                 id TEXT PRIMARY KEY, invoice_id TEXT, product_id TEXT, product_name TEXT,
@@ -144,7 +309,6 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 expiry_date TEXT
             )"""
         )
-        sql.exec("CREATE INDEX IF NOT EXISTS i_line_inv ON invoice_items(invoice_id)")
         sql.exec(
             """CREATE TABLE IF NOT EXISTS parties (
                 id TEXT PRIMARY KEY, kind TEXT, name TEXT, phone TEXT, opening_balance REAL,
@@ -160,8 +324,6 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 direction TEXT, party_key TEXT, voucher_delta REAL, number TEXT, created_ms INTEGER
             )"""
         )
-        sql.exec("CREATE INDEX IF NOT EXISTS i_pay_party ON payments(party_id)")
-        sql.exec("CREATE INDEX IF NOT EXISTS i_pay_key ON payments(party_key)")
         sql.exec(
             """CREATE TABLE IF NOT EXISTS products (
                 id TEXT PRIMARY KEY, name TEXT, code TEXT, qty REAL, sale_price REAL, cost_price REAL,
@@ -182,8 +344,6 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 kind TEXT, created_at TEXT, created_ms INTEGER
             )"""
         )
-        sql.exec("CREATE INDEX IF NOT EXISTS i_mv_prod ON stock_movements(product_id)")
-        sql.exec("CREATE INDEX IF NOT EXISTS i_line_prod ON invoice_items(product_id)")
         sql.exec("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")
         // **سجل الحركة**: صف لكل حقل اتغيّر — مين، إمتى، والحقل، والقيمة قبل وبعد.
         // جوه المستند نفسه، مش قايمة عامة بتقول «تم التعديل» من غير تفاصيل.
@@ -193,7 +353,6 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 old_value TEXT, new_value TEXT, at_iso TEXT, at_ms INTEGER, who TEXT
             )"""
         )
-        sql.exec("CREATE INDEX IF NOT EXISTS i_log_doc ON activity_log(doc_id)")
         // **قوايم الأسعار**: نفس جدولين الملف (`price_lists` و`price_list_prices`) — قايمة باسم،
         // وسعر لكل صنف جواها. الفاتورة بتاخد سعر العميل من قايمته، والسعر اليدوي بيفضل زي ما هو.
         sql.exec(
@@ -206,13 +365,6 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 list_id TEXT, product_id TEXT, price REAL, PRIMARY KEY(list_id, product_id)
             )"""
         )
-        sql.exec("CREATE INDEX IF NOT EXISTS i_plp_list ON price_list_prices(list_id)")
-        // ربط العميل بقايمته: عمود على `parties`، وبيتضاف مرة واحدة على قاعدة قديمة.
-        try {
-            sql.exec("ALTER TABLE parties ADD COLUMN price_list_id TEXT", emptyList<String>())
-        } catch (ignored: Throwable) {
-            // موجود بالفعل — عادي.
-        }
         // **رسائل واتساب مجدولة**: نص جاهز لطرف في وقت محدد. البرنامج بيفضل ينبّه في وقته،
         // والمستخدم بيدوس على الرسالة فتفتح واتساب بالنص — أندرويد ما بيسمحش لتطبيق يبعت
         // واتساب لوحده من غير واتساب بزنس.
@@ -222,7 +374,6 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 due_ms INTEGER, due_iso TEXT, status TEXT, created_ms INTEGER, sent_ms INTEGER
             )"""
         )
-        sql.exec("CREATE INDEX IF NOT EXISTS i_sched_due ON scheduled_messages(due_ms)")
         // **الفريق**: الأعضاء وأدوارهم على الجهاز. القواعد نفسها في `Roles.kt` (منقولة من الويب).
         sql.exec(
             """CREATE TABLE IF NOT EXISTS members (
@@ -233,7 +384,23 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         // **إعدادات البرنامج** (مفتاح/قيمة): رمز العملة وغيره. جدول لوحده، مش `meta`،
         // عشان يبقى إعداد بيقراه المستخدم مش حاجة داخلية للقاعدة.
         sql.exec("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
+        // **الأعمدة الأولى**: الجداول القديمة بتاخد الأعمدة الناقصة قبل بناء الفهارس.
+        ensureColumns()
         ensureAdditions()
+        sql.exec("CREATE INDEX IF NOT EXISTS item_chunk_inv ON item_chunk(invoice_id)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_inv_page ON invoices(created_at DESC, number_tail DESC, id DESC)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_inv_party ON invoices(party_id)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_inv_key ON invoices(party_key)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_inv_ident ON invoices(type, number)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_inv_day ON invoices(cairo_day)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_line_inv ON invoice_items(invoice_id)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_pay_party ON payments(party_id)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_pay_key ON payments(party_key)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_mv_prod ON stock_movements(product_id)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_line_prod ON invoice_items(product_id)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_log_doc ON activity_log(doc_id)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_plp_list ON price_list_prices(list_id)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_sched_due ON scheduled_messages(due_ms)")
     }
 
     /**

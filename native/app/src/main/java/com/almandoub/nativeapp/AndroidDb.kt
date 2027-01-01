@@ -66,15 +66,43 @@ object AndroidDb {
     /** مقبض القاعدة الحالية — بنقفله قبل ما نبدّل ملف القاعدة. */
     private var helper: SQLiteOpenHelper? = null
 
-    /** قاعدة قديمة أو تالفة: تتشال، والتطبيق يفتح على شاشة الاستيراد بدل ما يقفل. */
-    fun reset(context: Context) {
+    /**
+     * **مسح مدمر بقرار المستخدم فقط**: قبل أي حذف بياخد نسخة احتياطية من ملف القاعدة
+     * (والـWAL لو موجود) ويرجّع مسارها. لو النسخة الاحتياطية فشلت، القاعدة ما بتتمسحش.
+     * ممنوع ناديه من مسار الفتح التلقائي — الفتح الفاشل يظهر كخطأ مع إعادة محاولة.
+     */
+    fun reset(context: Context): java.io.File? {
         synchronized(this) {
-            store = null
+            closeCurrent()
             val app = context.applicationContext
             val file = app.getDatabasePath(NAME)
+            var backup: java.io.File? = null
+            if (file.exists()) {
+                val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
+                    .format(java.util.Date())
+                var candidate = java.io.File(file.parentFile, file.name + ".backup-" + stamp)
+                var n = 1
+                while (candidate.exists()) {
+                    candidate = java.io.File(file.parentFile, file.name + ".backup-" + stamp + "-" + n)
+                    n++
+                }
+                try {
+                    file.copyTo(candidate, overwrite = false)
+                    for (suffix in listOf("-wal", "-shm")) {
+                        val side = java.io.File(file.path + suffix)
+                        if (side.exists()) side.copyTo(java.io.File(candidate.path + suffix), overwrite = false)
+                    }
+                    backup = candidate
+                } catch (e: Throwable) {
+                    try { candidate.delete() } catch (ignored: Throwable) {}
+                    throw IllegalStateException("مش قادر آخد نسخة احتياطية قبل المسح: ${e.message}", e)
+                }
+            }
             try { file.delete() } catch (ignored: Throwable) {}
             try { java.io.File(file.path + "-wal").delete() } catch (ignored: Throwable) {}
             try { java.io.File(file.path + "-shm").delete() } catch (ignored: Throwable) {}
+            store = null
+            return backup
         }
     }
 
@@ -116,7 +144,6 @@ object AndroidDb {
             sdb.execSQL("PRAGMA synchronous=NORMAL")
             val stagingStore = BackupStore(AndroidSql(sdb)) { staging.length() }
             if (!stagingStore.schemaReady()) {
-                stagingStore.dropAll()
                 stagingStore.createSchema()
                 stagingStore.markSchemaReady()
             }
@@ -169,7 +196,6 @@ object AndroidDb {
             sdb.execSQL("PRAGMA synchronous=NORMAL")
             val stagingStore = BackupStore(AndroidSql(sdb)) { staging.length() }
             if (!stagingStore.schemaReady()) {
-                stagingStore.dropAll()
                 stagingStore.createSchema()
                 stagingStore.markSchemaReady()
             }
@@ -228,15 +254,18 @@ object AndroidDb {
         synchronized(this) {
             store?.let { return it }
             val app = context.applicationContext
-            val helper = object : SQLiteOpenHelper(app, NAME, null, DB_VERSION) {
+            // **قاعدة تالفة ما تتمسحش**: المعالج الافتراضي في Android بيمسح ملف القاعدة.
+            // المعالج ده بيقفل الملف بس، والخطأ بيطلع للمستخدم مع إعادة محاولة.
+            val keepOnCorruption = android.database.DatabaseErrorHandler { dbObj ->
+                try { dbObj.close() } catch (ignored: Throwable) {}
+            }
+            val helper = object : SQLiteOpenHelper(app, NAME, null, DB_VERSION, keepOnCorruption) {
                 override fun onCreate(db: SQLiteDatabase) {}
 
-                // بناء تجريبي: لو الشكل اتغيّر، القاعدة تتبني من جديد والملف يستورد تاني.
-                // (في نسخة الإصدار لازم ترقية بتحافظ على البيانات.)
+                // **مفيش مسح هنا**: الترقية الحقيقية اللي بتحافظ على كل صف بتحصل في
+                // BackupStore.migrate() تحت. SQLiteOpenHelper بيحدّث user_version لوحده.
                 override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-                    for (t in listOf("rows", "chunks", "invoice_raw", "invoices", "invoice_items", "parties", "payments", "products", "meta")) {
-                        db.execSQL("DROP TABLE IF EXISTS $t")
-                    }
+                    // لا تمسح أي جدول. migrate() هي اللي بتكمّل الشكل الجديد.
                 }
             }
             this.helper = helper
@@ -249,9 +278,7 @@ object AndroidDb {
                 app.getDatabasePath(NAME).length()
             }
             if (!s.schemaReady()) {
-                s.dropAll()
-                s.createSchema()
-                s.markSchemaReady()
+                s.migrate()
             }
             // **إضافات الشكل على قاعدة موجودة** (مستويات الوحدة ٣ و٤ + جدول `settings`):
             // بتتحط مرة واحدة من غير مسح، عشان بيانات المستورد تفضل زي ما هي.

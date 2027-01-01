@@ -43,6 +43,8 @@ class MainActivity : Activity() {
     private var chipsRow: LinearLayout? = null
     private var pssLogged = false
     private var cancelImport: Button? = null
+    private var retryButton: Button? = null
+    private var resetButton: Button? = null
     private val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private val t0 = SystemClock.uptimeMillis()
@@ -87,6 +89,18 @@ class MainActivity : Activity() {
             text = "بيفتح…"
         }
         root.addView(stats)
+        retryButton = Button(this).apply {
+            text = "إعادة المحاولة"
+            visibility = View.GONE
+            setOnClickListener { openDatabase() }
+        }
+        root.addView(retryButton)
+        resetButton = Button(this).apply {
+            text = "قاعدة جديدة (بعد نسخة احتياطية)"
+            visibility = View.GONE
+            setOnClickListener { confirmReset() }
+        }
+        root.addView(resetButton)
 
         // **رقم البطل**: مبيعات النهاردة في لوحة كريمي غاطسة جوه بلاطة كحلي (وصفة الثيم:
         // حافة حادة + خط أبيض رفيع + ظل ناعم واحد). الرقم أعلى صوت في الشاشة، والباقي تحته.
@@ -378,63 +392,10 @@ class MainActivity : Activity() {
 
         setContentView(frame)
 
-        // **الفتح ما يقفلش التطبيق أبدًا** (٣٠ ديسمبر ٢٠٢٦): أي قاعدة قديمة أو تالفة تتشال،
-        // والشاشة تفضل مفتوحة على الاستيراد. ولو حصل خطأ، نصه بيظهر على الشاشة عشان يتبعت.
+        // **الفتح ما يقفلش التطبيق أبدًا**: الترقية بتحافظ على البيانات، ولو القاعدة تالفة
+        // أو الفتح فشل بنعرض الخطأ وزرار إعادة محاولة — ممنوع أي مسح تلقائي.
         installCrashLog()
-        Thread {
-            val openStart = SystemClock.uptimeMillis()
-            var failure: String? = null
-            try {
-                if (!AndroidDb.schemaLooksCurrent(this)) AndroidDb.reset(this)
-                db = AndroidDb.get(this)
-                count = db.countInvoices()
-            } catch (e: Throwable) {
-                failure = describe(e)
-                try {
-                    AndroidDb.reset(this)
-                    db = AndroidDb.get(this)
-                    count = db.countInvoices()
-                    failure = null
-                } catch (e2: Throwable) {
-                    failure = describe(e2)
-                }
-            }
-            dbOpenMs = SystemClock.uptimeMillis() - openStart
-            val err = failure
-            runOnUiThread {
-                if (err != null) {
-                    stats.text = "مشكلة في القاعدة: $err"
-                    stats.setTextColor(Tokens.negative)
-                    return@runOnUiThread
-                }
-                loadPage()
-                if (count == 0) {
-                    stats.text = "مفيش بيانات — «استورد نسخة» أول زرار في الشريط اللي فوق، جيب ملف .json.gz"
-                    // **صفر مش شرطة**: الشرطة بتتقرا «مش محسوب»، والصفر هو الحقيقة.
-                    heroAmount?.text = Tokens.money(0.0)
-                    heroAmount?.setTextColor(Tokens.creamNumber)
-                    heroCaption?.text = "المستحق على العملاء"
-                } else {
-                    val check = db.importCheckLine() ?: ""
-                    stats.text = if (check.isEmpty()) "فواتير: $count" else "فواتير: $count · $check"
-                    // **رقم البطل = المستحق على العملاء** (زي التصميم اللي مينا وافق عليه)،
-                    // وتحته ٣ شيبس: عليهم · مصفّرين · ليهم. من نفس دالة الأرصدة، مش حساب تاني.
-                    try {
-                        val rc = db.receivables()
-                        heroAmount?.text = Tokens.money(rc.owed)
-                        heroAmount?.setTextColor(if (rc.owed > 0) Tokens.creamNumber else Tokens.creamLabel)
-                        heroCaption?.text = "المستحق على العملاء"
-                        chipsRow?.removeAllViews()
-                        chipsRow?.addView(heroChip("${rc.debtors} عليهم", Tokens.coralDark))
-                        chipsRow?.addView(heroChip("${rc.settled} مصفّر", Tokens.accentDark))
-                        chipsRow?.addView(heroChip("${rc.creditors} لهم", Tokens.violetDark))
-                        chipsRow?.visibility = View.VISIBLE
-                    } catch (e: Throwable) {
-                        heroAmount?.text = "—"
-                    }
-                }
-            }
-        }.start()
+        openDatabase()
 
         search.addTextChangedListener(object : TextWatcher {
             private var last = 0L
@@ -451,6 +412,90 @@ class MainActivity : Activity() {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
         })
+    }
+
+    private fun openDatabase() {
+        retryButton?.visibility = View.GONE
+        resetButton?.visibility = View.GONE
+        stats.setTextColor(Tokens.textFaint)
+        stats.text = "بيفتح…"
+        Thread {
+            val openStart = SystemClock.uptimeMillis()
+            try {
+                val opened = AndroidDb.get(this)
+                val c = opened.countInvoices()
+                dbOpenMs = SystemClock.uptimeMillis() - openStart
+                runOnUiThread {
+                    db = opened
+                    count = c
+                    loadPage()
+                    if (count == 0) {
+                        stats.text = "مفيش بيانات — «استورد نسخة» أول زرار في الشريط اللي فوق، جيب ملف .json.gz"
+                        // **صفر مش شرطة**: الشرطة بتتقرا «مش محسوب»، والصفر هو الحقيقة.
+                        heroAmount?.text = Tokens.money(0.0)
+                        heroAmount?.setTextColor(Tokens.creamNumber)
+                        heroCaption?.text = "المستحق على العملاء"
+                    } else {
+                        val check = db.importCheckLine() ?: ""
+                        stats.text = if (check.isEmpty()) "فواتير: $count" else "فواتير: $count · $check"
+                        // **رقم البطل = المستحق على العملاء** (زي التصميم اللي مينا وافق عليه)،
+                        // وتحته ٣ شيبس: عليهم · مصفّرين · ليهم. من نفس دالة الأرصدة، مش حساب تاني.
+                        try {
+                            val rc = db.receivables()
+                            heroAmount?.text = Tokens.money(rc.owed)
+                            heroAmount?.setTextColor(if (rc.owed > 0) Tokens.creamNumber else Tokens.creamLabel)
+                            heroCaption?.text = "المستحق على العملاء"
+                            chipsRow?.removeAllViews()
+                            chipsRow?.addView(heroChip("${rc.debtors} عليهم", Tokens.coralDark))
+                            chipsRow?.addView(heroChip("${rc.settled} مصفّر", Tokens.accentDark))
+                            chipsRow?.addView(heroChip("${rc.creditors} لهم", Tokens.violetDark))
+                            chipsRow?.visibility = View.VISIBLE
+                        } catch (e: Throwable) {
+                            heroAmount?.text = "—"
+                        }
+                    }
+                }
+            } catch (e: Throwable) {
+                val err = describe(e)
+                runOnUiThread {
+                    stats.text = "مشكلة في القاعدة: $err — بياناتك زي ما هي. دوس «إعادة المحاولة»."
+                    stats.setTextColor(Tokens.negative)
+                    retryButton?.visibility = View.VISIBLE
+                    resetButton?.visibility = View.VISIBLE
+                }
+            }
+        }.start()
+    }
+
+    /** مسح مدمر بقرار صريح من المستخدم: بنأكد الأول، وبعدين بناخد نسخة احتياطية قبل الحذف. */
+    private fun confirmReset() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("قاعدة جديدة")
+            .setMessage("هناخد نسخة احتياطية من القاعدة الحالية الأول، وبعدين نبدأ قاعدة جديدة. تحب نكمل؟")
+            .setPositiveButton("امسح وابدأ") { _, _ -> resetAndOpen() }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun resetAndOpen() {
+        retryButton?.visibility = View.GONE
+        resetButton?.visibility = View.GONE
+        stats.setTextColor(Tokens.textFaint)
+        stats.text = "بياخد نسخة احتياطية…"
+        Thread {
+            try {
+                AndroidDb.reset(this)
+                runOnUiThread { openDatabase() }
+            } catch (e: Throwable) {
+                val err = describe(e)
+                runOnUiThread {
+                    stats.text = "المسح اتوقف: $err — القاعدة زي ما هي."
+                    stats.setTextColor(Tokens.negative)
+                    retryButton?.visibility = View.VISIBLE
+                    resetButton?.visibility = View.VISIBLE
+                }
+            }
+        }.start()
     }
 
     private fun describe(e: Throwable): String =
