@@ -33,6 +33,8 @@ object Reports {
         AGING("أعمار الديون"),
         /** **العملاء اللي عليهم فلوس** — اللي بيحصّل بيه كل يوم. */
         DEBTORS("العملاء اللي عليهم فلوس"),
+        /** **كل الأصناف** — مش أعلى ٢٠. */
+        ALL_ITEMS("تقرير كل الأصناف"),
     }
 
     enum class Tone { NORMAL, GOOD, BAD }
@@ -115,6 +117,7 @@ object Reports {
         Kind.TAX -> tax(db, from, to, now)
         Kind.AGING -> aging(db, from, to, today, now)
         Kind.DEBTORS -> debtors(db, from, to, now)
+        Kind.ALL_ITEMS -> allItems(db, from, to, now)
     }
 
     private fun stub(kind: Kind, from: String, to: String, now: Instant, note: String): Sheet =
@@ -291,6 +294,75 @@ object Reports {
                 ),
             ),
             if (rows.size >= 300) "أول ٣٠٠ عميل بالبيع — الأقل مش معروض." else "",
+        )
+    }
+
+    // ------------------------------------------------------------------ كل الأصناف
+
+    /**
+     * **تقرير كل الأصناف** (#116): مش «أعلى ٢٠» — **كل الأصناف** برصيدها وسعرها وقيمتها.
+     *
+     * قيمة كل صنف = المعروض × السعر (بيع وتكلفة)، والفرق بينهم. الأصناف اللي مالهاش تكلفة
+     * واللي رصيدها بالسالب بيتقالوا صريح في الملخص والملاحظة.
+     */
+    private fun allItems(db: BackupStore, from: String, to: String, now: Instant): Sheet {
+        val rows = db.reportRows(
+            """SELECT COALESCE(name,''), COALESCE(code,''), COALESCE(unit,''),
+                      COALESCE(qty_on_hand,0), COALESCE(sale_price,0), COALESCE(cost_price,0)
+               FROM products
+               ORDER BY COALESCE(qty_on_hand,0) * COALESCE(sale_price,0) DESC, name ASC""",
+            emptyList(),
+        )
+        if (rows.isEmpty()) {
+            return stub(Kind.ALL_ITEMS, from, to, now, "مفيش أصناف مسجّلة.")
+        }
+        var totalSale = 0.0
+        var totalCost = 0.0
+        var uncosted = 0
+        var negative = 0
+        val out = rows.map { r ->
+            val qty = Money.round2(d(r.getOrNull(3)))
+            val sale = d(r.getOrNull(4))
+            val cost = d(r.getOrNull(5))
+            val saleValue = Money.round2(qty * sale)
+            val costValue = Money.round2(qty * cost)
+            totalSale += saleValue
+            totalCost += costValue
+            if (qty > 0.004 && cost <= 0) uncosted++
+            if (qty < -0.004) negative++
+            listOf(
+                s(r.getOrNull(0)),
+                s(r.getOrNull(1)),
+                Paper.qtyText(qty),
+                s(r.getOrNull(2)),
+                Paper.money(sale),
+                Paper.money(cost),
+                Paper.money(saleValue),
+                Paper.money(costValue),
+                Paper.money(Money.round2(saleValue - costValue)),
+            )
+        }
+        val notes = ArrayList<String>()
+        if (uncosted > 0) notes.add("$uncosted صنف عليه رصيد ومالوش تكلفة — فرق قيمته مش ربح حقيقي.")
+        if (negative > 0) notes.add("$negative صنف رصيده بالسالب — قيمته بالسالب في المجموع.")
+        return Sheet(
+            Kind.ALL_ITEMS, Kind.ALL_ITEMS.title, from, to, stamp(now),
+            listOf(
+                Line("عدد الأصناف", out.size.toString()),
+                Line("قيمة المخزون بالبيع", Paper.money(Money.round2(totalSale))),
+                Line("قيمة المخزون بالتكلفة", Paper.money(Money.round2(totalCost))),
+                Line("الفرق", Paper.money(Money.round2(totalSale - totalCost)), strong = true),
+                Line("أصناف من غير تكلفة", uncosted.toString()),
+            ),
+            listOf(
+                Block(
+                    "الأصناف",
+                    listOf("الصنف", "الكود", "المعروض", "الوحدة", "سعر البيع", "التكلفة", "قيمة بالبيع", "قيمة بالتكلفة", "الفرق"),
+                    out,
+                    notes.joinToString(" ").ifBlank { null },
+                ),
+            ),
+            notes.joinToString(" "),
         )
     }
 
