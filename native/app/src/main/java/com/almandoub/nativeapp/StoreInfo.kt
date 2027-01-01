@@ -191,12 +191,89 @@ object StoreInfo {
         currentRepScope(roleOf(ctx), deviceMemberId(ctx), isLocalOnly(ctx))
 
     /**
-     * **الدور من التخزين المشفّر** (مفتاح من Android Keystore). الجهاز اللي عليه دور قديم
-     * (نص عادي) بيتحول للشكل المشفّر بنفس القيمة — مفيش حد بيتغيّر دوره بالترقية.
-     * لو الـKeystore مش متاح، بنرجع للقيمة القديمة زي ما هي (ما بنقفلش البرنامج).
+     * **كاش الدور في الذاكرة** (`D11`، ١ يناير ٢٠٢٧).
+     *
+     * المشكلة اللي بيقفلها: `role()` كان بينادي `SecureStore.migrate` كل مرة، و`can()` بتنادي
+     * `roleOf()` — يعني **كل فحص صلاحية في كل شاشة** كان بيفتح الـAndroid Keystore على الخيط
+     * الرئيسي، وكمان كل دوسة على ميزة مدفوعة (عبر `PaidGate`). على تليفون ضعيف ده تعليق محسوس.
+     *
+     * دلوقتي: الدور بيتقرا **مرة واحدة** (وقت التهيئة على خيط خلفي في [AlmandoubApp])، وبعد كده
+     * كل النداءات من الذاكرة. الكاش بيتفضّى عند تغيير الدور أو استرداد الملكية.
      */
-    fun role(ctx: Context): String =
+    @Volatile
+    private var roleCache: String? = null
+
+    /** خيط قراءة الدور — النداء الأول بس بيوصله. */
+    private val roleThread: java.util.concurrent.ExecutorService =
+        java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "almandoub-role").apply { isDaemon = true }
+        }
+
+    private const val ROLE_TIMEOUT_SECONDS = 3L
+
+    /** آخر قراءة عدّت المهلة — الشاشة اللي بعدها هتقرا تاني بدل ما تفضل على قيمة ناقصة. */
+    @Volatile
+    internal var lastRoleTimedOut: Boolean = false
+        private set
+
+    /** للتست: اسم الخيط اللي قرا الدور آخر مرة. */
+    @androidx.annotation.VisibleForTesting
+    @Volatile
+    internal var lastRoleThread: String? = null
+
+    private fun readRole(ctx: Context): String = try {
         SecureStore.migrate(ctx, "role") ?: "owner"
+    } catch (e: Throwable) {
+        // الـKeystore مش متاح: القيمة القديمة زي ما هي — ما بنقفلش البرنامج.
+        "owner"
+    }
+
+    /**
+     * **الدور** — من الكاش. أول نداء بس بيلمس الـKeystore، ولو الطلب جاي من الخيط الرئيسي
+     * بيحصل على خيط خلفي بمهلة (٣ ثواني). لو عدّت المهلة، الحكم بيبقى **أقل صلاحية**
+     * (`rep`) ومن غير كاش، عشان ما نديش صلاحيات مالك بالغلط.
+     */
+    fun role(ctx: Context): String {
+        roleCache?.let { return it }
+        val onMain = try {
+            android.os.Looper.myLooper() != null &&
+                android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+        } catch (e: Throwable) {
+            false
+        }
+        if (!onMain) {
+            val value = readRole(ctx)
+            roleCache = value
+            return value
+        }
+        val future = roleThread.submit(java.util.concurrent.Callable {
+            lastRoleThread = Thread.currentThread().name
+            readRole(ctx)
+        })
+        return try {
+            val value = future.get(ROLE_TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
+            lastRoleTimedOut = false
+            roleCache = value
+            value
+        } catch (e: java.util.concurrent.TimeoutException) {
+            future.cancel(true)
+            lastRoleTimedOut = true
+            Role.REP.key
+        } catch (e: Throwable) {
+            lastRoleTimedOut = true
+            Role.REP.key
+        }
+    }
+
+    /** **تهيئة**: بيقرا الدور مرة واحدة على الخيط اللي بيتنادى منه (بيفتح البرنامج أسرع). */
+    fun warmRole(ctx: Context) {
+        role(ctx)
+    }
+
+    /** يفضّى الكاش — بيتنادى عند أي تغيير في الدور. */
+    fun invalidateRole() {
+        roleCache = null
+    }
 
     /**
      * **تغيير دور الجهاز — البوابة الوحيدة**.
@@ -217,6 +294,7 @@ object StoreInfo {
         if (!SecureStore.put(ctx, "role", next.key)) {
             prefs(ctx).edit().putString("role", next.key).apply()
         }
+        invalidateRole()
         return null
     }
 
@@ -237,6 +315,7 @@ object StoreInfo {
         if (!SecureStore.put(ctx, "role", Role.OWNER.key)) {
             prefs(ctx).edit().putString("role", Role.OWNER.key).apply()
         }
+        invalidateRole()
         prefs(ctx).edit().putString("owner_recovery_at", LicenseStore.today(ctx)).apply()
     }
 

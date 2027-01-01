@@ -32,6 +32,20 @@ object SecureStore {
     @Volatile
     private var keyFailure: Throwable? = null
 
+    /**
+     * **عدد نداءات الـKeystore** (`D11`، ١ يناير ٢٠٢٧) — للتشخيص والتست.
+     *
+     * القاعدة اللي الحارس بيمنعها: مفيش نداء Keystore من الخيط الرئيسي بعد التهيئة الأولى.
+     * الاختبار بيعدّ النداءات قبل وبعد ٢٠ فحص صلاحية وبيتأكد إن الفرق صفر.
+     */
+    @Volatile
+    internal var keystoreCalls: Int = 0
+        private set
+
+    /** نتيجة [available] بعد أول مرة — بتتحسب مرة واحدة (وقت التهيئة على خيط خلفي). */
+    @Volatile
+    private var availableCache: Boolean? = null
+
     /** مفتاح برمجي احتياطي لما الـKeystore مش موجود (بيئات اختبار/أجهزة نادرة). */
     private const val SOFTWARE_KEY = "sw_key_v1"
 
@@ -77,6 +91,7 @@ object SecureStore {
     }
 
     private fun keystoreKey(): SecretKey {
+        keystoreCalls += 1
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
         val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
@@ -91,12 +106,22 @@ object SecureStore {
         return gen.generateKey()
     }
 
-    /** هل التخزين محمي فعلاً بالـKeystore (مش بالمفتاح البرمجي)؟ */
-    fun available(ctx: Context): Boolean = try {
-        keystoreKey(); true
-    } catch (e: Throwable) {
-        keyFailure = e
-        false
+    /**
+     * هل التخزين محمي فعلاً بالـKeystore (مش بالمفتاح البرمجي)؟
+     *
+     * **النتيجة بتتكاش**: الجواب ما بيتغيّرش خلال تشغيل البرنامج، والشاشة بتسأل عنه وقت الفتح.
+     * التهيئة بتحصل مرة واحدة على خيط خلفي ([AlmandoubApp])، فالسؤال بعد كده ما بيلمسش الـKeystore.
+     */
+    fun available(ctx: Context): Boolean {
+        availableCache?.let { return it }
+        val result = try {
+            keystoreKey(); true
+        } catch (e: Throwable) {
+            keyFailure = e
+            false
+        }
+        availableCache = result
+        return result
     }
 
     fun failure(): String? = keyFailure?.message

@@ -66,21 +66,31 @@ class LicenseMoveActivity : ChildActivity() {
             button.isEnabled = false
             result.setTextColor(Tokens.textSecondary)
             result.text = "بتحقق من الكود…"
-            val outcome = LicenseStore.move(this, codeField.text.toString(), fpField.text.toString())
-            button.isEnabled = true
-            when (outcome) {
-                is LicenseStore.MoveOutcome.Ok -> {
-                    result.text = "تم النقل — النسخة المدفوعة مفعّلة لحد " + Tokens.ltr(outcome.expires) + "."
-                    result.setTextColor(Tokens.positive)
-                    // الشاشة بتتقفل بعد شوية عشان المستخدم يشوف الرسالة، وبعدها الإعدادات
-                    // بتعيد بناء نفسها من الحالة الجديدة.
-                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ finish() }, 1800)
+            val code = codeField.text.toString()
+            val fingerprint = fpField.text.toString()
+            // **الشغل كله على خيط خلفي**: التحقق (Ed25519) والحفظ (Keystore). الخيط الرئيسي
+            // ما بيستناش، والنص «بتحقق…» بيترسم فعلًا بدل ما الشاشة تتجمّد لحد ما يخلص.
+            Thread({
+                val outcome = LicenseStore.move(this, code, fingerprint)
+                runOnUiThread {
+                    button.isEnabled = true
+                    when (outcome) {
+                        is LicenseStore.MoveOutcome.Ok -> {
+                            result.text = "تم النقل — النسخة المدفوعة مفعّلة لحد " +
+                                Tokens.ltr(outcome.expires) + "."
+                            result.setTextColor(Tokens.positive)
+                            // الشاشة بتتقفل بعد شوية عشان المستخدم يشوف الرسالة، وبعدها
+                            // الإعدادات بتعيد بناء نفسها من الحالة الجديدة.
+                            android.os.Handler(android.os.Looper.getMainLooper())
+                                .postDelayed({ finish() }, 1800)
+                        }
+                        is LicenseStore.MoveOutcome.Bad -> {
+                            result.text = outcome.reason
+                            result.setTextColor(Tokens.negative)
+                        }
+                    }
                 }
-                is LicenseStore.MoveOutcome.Bad -> {
-                    result.text = outcome.reason
-                    result.setTextColor(Tokens.negative)
-                }
-            }
+            }, "license-move").apply { isDaemon = true }.start()
         }
         card.addView(button)
         card.addView(result)

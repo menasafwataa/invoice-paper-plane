@@ -45,6 +45,14 @@ class AlmandoubApp : App() {
         try {
             Thread {
                 try {
+                    // **الدور وتوفر التخزين المحمي مرة واحدة هنا** (`D11`): قبل كده كان كل فحص
+                    // صلاحية بيفتح الـKeystore على الخيط الرئيسي. التهيئة دي بتخلي النداءات
+                    // اللي بعدها من الذاكرة.
+                    try {
+                        StoreInfo.warmRole(this)
+                        SecureStore.available(this)
+                    } catch (ignored: Throwable) {
+                    }
                     EncryptedDb.loadLibraries(this)
                     // نفس رقم الشكل اللي في AndroidDb (DB_VERSION) — القفل في EncryptedDb بيمنع
                     // أي تعارض لو شاشة فتحت القاعدة في نفس اللحظة.
