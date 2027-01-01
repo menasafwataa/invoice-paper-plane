@@ -128,6 +128,11 @@
         <activity android:name=".PriceListsActivity" android:exported="false" android:label="قوايم الأسعار" />
         <activity android:name=".LabelActivity" android:exported="false" android:label="طباعة ليبل" />
         <activity android:name=".MessagesActivity" android:exported="false" android:label="رسائل مجدولة" />
+        <!-- **الشاشات الأربعة**: الشيكات · العهدة · الزيارات · المخازن والتحويل. -->
+        <activity android:name=".ChequesActivity" android:exported="false" android:label="الشيكات" />
+        <activity android:name=".CustodyActivity" android:exported="false" android:label="العهدة والسلف" />
+        <activity android:name=".VisitsActivity" android:exported="false" android:label="الزيارات" />
+        <activity android:name=".WarehousesActivity" android:exported="false" android:label="المخازن والتحويل" />
 
         <activity
             android:name=".BarcodeScanActivity"
