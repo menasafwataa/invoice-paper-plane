@@ -622,6 +622,10 @@ class MainActivity : Activity() {
         barViews.add(actionTile("بحث الأصناف", R.drawable.ic_scan_camera, Tokens.info, Tokens.skyDark) {
             startActivity(Intent(this, ItemsCatalogActivity::class.java).putExtra("search", true))
         })
+        // **حركة الصنف**: نفس كارت الصنف، بس بيبدأ بمنتقي صنف.
+        barViews.add(actionTile("حركة الصنف", R.drawable.ic_activity, Tokens.purchase, Tokens.violetDark) {
+            startActivity(Intent(this, ItemActivity::class.java))
+        })
         // **المصروفات**: شاشة المصروفات الموجودة.
         barViews.add(actionTile("المصروفات", R.drawable.ic_expense, Tokens.negative, Tokens.coralDark) {
             startActivity(Intent(this, ExpensesActivity::class.java))
