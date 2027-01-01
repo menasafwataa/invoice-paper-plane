@@ -275,6 +275,29 @@ class InvoiceActivity : ChildActivity() {
         a4.setOnClickListener { printInvoice(detail) }
         actions.addView(share); actions.addView(print); actions.addView(a4)
         col.addView(actions)
+        // **صف تاني**: دفع ونسخ — الصف الأول مليان، والزرار الخامس بيتداس غلط.
+        val actions2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 8, 0, 0) }
+        val pay = Tokens.action(this, "دفع")
+        pay.setOnClickListener {
+            // سند جديد مربوط بالفاتورة: الطرف والاتجاه من الفاتورة، والمبلغ بيكتبه المستخدم.
+            startActivity(
+                android.content.Intent(this, VoucherActivity::class.java).apply {
+                    putExtra("party", detail.partyId)
+                    putExtra("partyName", detail.partyName)
+                    putExtra("partyType", if (detail.effectSide == "supplier") "supplier" else "customer")
+                    putExtra("direction", if (detail.effectSide == "supplier") "out" else "in")
+                    putExtra("invoice", detail.id)
+                }
+            )
+        }
+        val copy = Tokens.action(this, "نسخ الفاتورة")
+        copy.setOnClickListener {
+            startActivity(
+                android.content.Intent(this, NewInvoiceActivity::class.java).putExtra("copy", detail.id)
+            )
+        }
+        actions2.addView(pay); actions2.addView(copy)
+        col.addView(actions2)
 
         ActivityLogView.build(this, detail.id)?.let { col.addView(it) }
     }

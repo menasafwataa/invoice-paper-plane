@@ -196,6 +196,8 @@ class NewInvoiceActivity : ChildActivity() {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
         invoiceId = intent.getStringExtra("id")
+        // **نسخ فاتورة**: نفس البنود والطرف، بس مستند جديد — من غير رقم ولا إجمالي ولا تاريخ محفوظ.
+        val copyFrom = if (invoiceId == null) intent.getStringExtra("copy") else null
         // **الشاشة الأول، والقاعدة بعدين** (١ يناير ٢٠٢٧): قبل كده كان `AndroidDb.get` بيتنادى
         // على الـmain thread قبل ما أي حاجة تترسم — ولما القاعدة تحتاج `migrate()` كامل
         // (٦.٣ ثانية على ١٠ آلاف فاتورة) البرنامج كان بيتجمّد قبل ما الشاشة تظهر أصلًا.
@@ -213,6 +215,18 @@ class NewInvoiceActivity : ChildActivity() {
                     // **النسبة من إعداد الشركة** — مفيش ١٤ محفورة في الكود، والافتراضي صفر.
                     taxRate = db.taxRate()
                     invoiceId?.let { load(it) }
+                    // **نسخ فاتورة**: بنحمّل البنود والطرف من المستند الأصلي، وبعدين بنمسح كل حاجة
+                    // بتخليه «تعديل»: الرقم، الإجمالي المحفوظ، الضريبة المحفوظة، الأصل، والتاريخ.
+                    if (copyFrom != null) {
+                        load(copyFrom)
+                        invoiceId = null
+                        storedTotal = null
+                        storedTax = null
+                        refInvoiceId = null
+                        invoiceDate = null
+                        linesDirty = true
+                        dateView?.text = dateLabel()
+                    }
                     refreshAvailable()
                     recalc()
                 } catch (ignored: Throwable) {

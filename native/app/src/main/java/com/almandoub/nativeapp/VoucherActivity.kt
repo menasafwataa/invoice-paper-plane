@@ -48,6 +48,9 @@ class VoucherActivity : ChildActivity() {
         try {
             buildUi()
             voucherId?.let { load(it) }
+            // **سند جديد من شاشة الفاتورة**: الطرف والفاتورة جايين مع الـintent، والمستخدم بيكتب
+            // المبلغ. مش تعديل سند — مستند جديد مربوط بالفاتورة.
+            if (voucherId == null) prefillFromInvoice()
         } catch (e: Throwable) {
             setContentView(TextView(this).apply { text = "خطأ: ${e.message}"; setPadding(24, 48, 24, 24) })
         }
@@ -238,6 +241,25 @@ class VoucherActivity : ChildActivity() {
         Tokens.dialog(this).setTitle("اربط بفاتورة")
             .setView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(input); addView(scroll) })
             .setNegativeButton("إلغاء", null).show()
+    }
+
+    /** تعبئة سند جديد من الفاتورة اللي جاي منها المستخدم. */
+    private fun prefillFromInvoice() {
+        try {
+            intent.getStringExtra("party")?.let { id ->
+                partyId = id
+                partyName.setText(intent.getStringExtra("partyName") ?: "")
+            }
+            intent.getStringExtra("partyType")?.let { partyType = it }
+            intent.getStringExtra("direction")?.let { direction = it }
+            intent.getStringExtra("invoice")?.let { inv ->
+                invoiceId = inv
+                invoiceView.text = "مربوط بفاتورة: " + Tokens.ltr(db.invoiceNumber(inv) ?: inv)
+            }
+            paint()
+        } catch (ignored: Throwable) {
+            // تعبئة اختيارية: أي حاجة ناقصة والمستخدم بيكمّل بإيده.
+        }
     }
 
     private fun load(id: String) {
