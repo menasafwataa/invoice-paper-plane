@@ -691,8 +691,13 @@ class NewInvoiceActivity : ChildActivity() {
             android.widget.Toast.makeText(this, "الكمية لازم تكون أكبر من صفر", android.widget.Toast.LENGTH_SHORT).show()
             return
         }
-        // **نفس سطر المنتقي**: السعر من محرك التسعير، والمكتوب بإيد المستخدم بيمشي.
-        val suggested = db.suggestedPrice(partyId, item.id) ?: db.salePrice(item.id)
+        // **نفس تفريع المنتقي بالحرف**: الشراء بيبدأ بسعر الشراء مش بسعر البيع — وإلا التكلفة
+        // اللي بتتخزن على الصنف تبقى سعر البيع والفاتورة على المورد تطلع بضعف المبلغ.
+        val suggested = if (type == "purchase" || type == "purchase_return") {
+            db.purchaseStartPrice(item.id, partyId).price
+        } else {
+            db.suggestedPrice(partyId, item.id) ?: db.salePrice(item.id)
+        }
         val typed = Tokens.parseNumber(inlinePrice.text.toString()) ?: 0.0
         val price = if (typed > 0.0) typed else suggested
         val cost = db.lineUnitCost(type, item.id, qty, price, null)
@@ -917,6 +922,10 @@ class NewInvoiceActivity : ChildActivity() {
             namedChip.background = Tokens.plate(this, Tokens.surface, Tokens.border)
             namedChip.setTextColor(Tokens.textPrimary)
             partyRowView.visibility = View.GONE
+            // **«بيع سريع» معناها بدون طرف فعلًا**: فضّي الطرف المختار، وإلا فاتورة بيع سريع
+            // بتتحفظ على عميل مخفي وتتحسب على رصيده.
+            partyId = null
+            partyName.text = ""
             pickProduct()
         }
         namedChip.setOnClickListener {

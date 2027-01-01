@@ -133,6 +133,9 @@ object StoreInfo {
         if (!SecureStore.put(ctx, "role", role.key)) {
             prefs(ctx).edit().putString("role", role.key).apply()
         }
+        // **كاش الدور لازم يتفضّى قبل `syncRepScope`**: `roleOf` كانت بترجّع الدور القديم
+        // فالنطاق بيتحسب على OWNER والقاعدة المفتوحة تفضل مش بتفلتر (عيب ٥٤ من ناحية تانية).
+        invalidateRole()
         setDeviceMemberId(ctx, clean)
         // **النطاق في القاعدة المفتوحة كمان** (عيب ٥٤): القاعدة بتقراه مرة واحدة وقت الفتح،
         // فجهاز اتحوّل لعضو كان بيفضل بنطاقه القديم لحد ما التطبيق يتقفل.
