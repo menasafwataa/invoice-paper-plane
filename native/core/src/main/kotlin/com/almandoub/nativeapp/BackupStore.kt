@@ -52,6 +52,15 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
 
         /** إصدار الإضافات اللي بتتحط على قاعدة موجودة من غير مسح (مستويات الوحدة ٣ و٤ + `settings`). */
         const val ADDITIONS = "3"
+
+        /** مفتاح بنود المصروفات في جدول `settings` — بند في كل سطر. */
+        const val CATEGORY_KEY = "expense_categories"
+
+        /** بنود البداية؛ المستخدم بيقدر يضيف عليها زي ما يحب. */
+        val DEFAULT_CATEGORIES = listOf(
+            "إيجار", "كهربا", "نت", "بترول", "مواصلات", "مرتبات", "تليفون",
+            "صيانة", "تغذية", "نثريات",
+        )
     }
 
     /**
@@ -384,6 +393,14 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         // **إعدادات البرنامج** (مفتاح/قيمة): رمز العملة وغيره. جدول لوحده، مش `meta`،
         // عشان يبقى إعداد بيقراه المستخدم مش حاجة داخلية للقاعدة.
         sql.exec("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
+        // **المصروفات**: البند والمبلغ والملاحظة. بتتخصم في صافي الربح بس، **وما بتلمسش رصيد
+        // أي طرف** — المصروف مش فاتورة ولا سند. نفس أعمدة جدول `expenses` في ملف النسخة.
+        sql.exec(
+            """CREATE TABLE IF NOT EXISTS expenses (
+                id TEXT PRIMARY KEY, description TEXT, category TEXT, amount REAL,
+                created_at TEXT, cairo_day TEXT, created_ms INTEGER
+            )"""
+        )
         // **الأعمدة الأولى**: الجداول القديمة بتاخد الأعمدة الناقصة قبل بناء الفهارس.
         ensureColumns()
         ensureAdditions()
@@ -426,6 +443,15 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             try { sql.exec(alter) } catch (ignored: Throwable) {}
         }
         sql.exec("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
+        // **المصروفات على قاعدة موجودة**: الجدول بيتضاف من غير رفع رقم شكل القاعدة — مفيش مسح
+        // ولا إعادة استيراد، والبيانات اللي على التليفون تفضل زي ما هي.
+        sql.exec(
+            """CREATE TABLE IF NOT EXISTS expenses (
+                id TEXT PRIMARY KEY, description TEXT, category TEXT, amount REAL,
+                created_at TEXT, cairo_day TEXT, created_ms INTEGER
+            )"""
+        )
+        sql.exec("CREATE INDEX IF NOT EXISTS i_exp_day ON expenses(cairo_day)")
         // **فهرس رقم المستند**: `nextInvoiceNumber` كان بيمسح الجدول كله مرتين في كل حفظ.
         sql.exec("CREATE INDEX IF NOT EXISTS i_inv_type_tail ON invoices(type, number_tail)")
         putMeta("schema_additions", ADDITIONS)
@@ -630,7 +656,24 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             "stock_movements" -> projectMovement(row, id)
             "price_lists" -> projectPriceList(row, id)
             "price_list_prices" -> projectListPrice(row)
+            "expenses" -> projectExpense(row, id)
         }
+    }
+
+    /**
+     * **مصروف من ملف النسخة**: البند والمبلغ والملاحظة. تاريخه بيتحوّل ليوم القاهرة زي كل
+     * المستندات، عشان تقرير الفترة يقراه بنفس القاعدة.
+     */
+    private fun projectExpense(row: JSONObject, id: String?) {
+        if (id == null) return
+        val at = str(row, "created_at")
+        sql.exec(
+            "INSERT OR REPLACE INTO expenses(id, description, category, amount, created_at, cairo_day, created_ms) VALUES(?,?,?,?,?,?,?)",
+            listOf(
+                id, str(row, "description"), str(row, "category"), num(row, "amount"),
+                at, cairoDay(at), epochMs(at),
+            ),
+        )
     }
 
     private fun projectInvoice(row: JSONObject, id: String?) {
@@ -4451,6 +4494,119 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
 
     /** قراءة خام للتفريغ والفحص الخارجي (مش للشاشات). */
     fun dumpQuery(query: String, args: List<Any?> = emptyList()): List<List<Any?>> = sql.query(query, args)
+
+    // ---------------------------------------------------------------- المصروفات
+
+    /**
+     * **المصروف**: بند ومبلغ ويوم وملاحظة. مش مستند ولا سند — ما بيحرّكش رصيد أي طرف،
+     * وبيدخل في مكان واحد بس: سطر «المصروفات» في تقرير صافي الربح.
+     */
+    data class ExpenseRow(
+        val id: String,
+        val description: String,
+        val category: String,
+        val amount: Double,
+        /** يوم القاهرة `YYYY-MM-DD` — نفس مفتاح الفترة اللي كل التقارير بتقرا بيه. */
+        val day: String,
+        val createdAt: String,
+    )
+
+    /** مصروفات الفترة، الأحدث الأول. */
+    fun expenses(fromDay: String, toDay: String, limit: Int = 500): List<ExpenseRow> = sql.query(
+        """SELECT id, COALESCE(description,''), COALESCE(category,''), COALESCE(amount,0),
+                  COALESCE(cairo_day,''), COALESCE(created_at,'')
+           FROM expenses WHERE cairo_day >= ? AND cairo_day <= ?
+           ORDER BY cairo_day DESC, created_ms DESC LIMIT ?""",
+        listOf(fromDay, toDay, limit),
+    ).map {
+        ExpenseRow(
+            id = it[0] as String,
+            description = it[1] as? String ?: "",
+            category = it[2] as? String ?: "",
+            amount = Money.round2((it[3] as? Number)?.toDouble() ?: 0.0),
+            day = it[4] as? String ?: "",
+            createdAt = it[5] as? String ?: "",
+        )
+    }
+
+    /** مجموع المصروفات في الفترة — الرقم اللي بيدخل في صافي الربح. */
+    fun expenseTotal(fromDay: String, toDay: String): Double =
+        Money.round2(
+            (sql.query(
+                "SELECT COALESCE(SUM(amount),0) FROM expenses WHERE cairo_day >= ? AND cairo_day <= ?",
+                listOf(fromDay, toDay),
+            ).firstOrNull()?.get(0) as? Number)?.toDouble() ?: 0.0
+        )
+
+    /**
+     * **حفظ مصروف**: الصف بيتكتب في ملف النسخة (القطع) وفي الجدول المقروء مع بعض، عشان يطلع
+     * مع النسخة الاحتياطية ويرجع بيها زي أي مستند — من غير إعادة حساب أي رصيد (المصروف
+     * ما بيلمسش طرف).
+     */
+    fun saveExpense(
+        description: String,
+        category: String,
+        amount: Double,
+        day: String,
+        id: String = java.util.UUID.randomUUID().toString(),
+    ): String {
+        val cleanDay = cairoDay(day)
+        val row = JSONObject()
+        row.put("id", id)
+        row.put("description", description.trim())
+        row.put("category", category.trim())
+        row.put("amount", Money.round2(amount))
+        row.put("created_at", cleanDay)
+        row.put("created_by", "local")
+        sql.transaction {
+            appendRow("expenses", row)
+            projectExpense(row, id)
+        }
+        return id
+    }
+
+    /** حذف مصروف — الصف بيتشال من الملف ومن الجدول، ومفيش رقم تاني بيتغيّر. */
+    fun deleteExpense(id: String): Boolean {
+        val exists = sql.query("SELECT 1 FROM expenses WHERE id = ? LIMIT 1", listOf(id)).isNotEmpty()
+        if (!exists) return false
+        sql.transaction {
+            val seq = chunkOf("expenses", id)
+            if (seq != null) rewriteRows("expenses", { it.optString("id") == id }, emptyList(), setOf(seq))
+            sql.exec("DELETE FROM expenses WHERE id = ?", listOf(id))
+        }
+        return true
+    }
+
+    /** بنود المصروفات اللي المستخدم كتبها — قابلة للتعديل: أي بند جديد بيتضاف للقايمة. */
+    fun expenseCategories(): List<String> =
+        (appSetting(CATEGORY_KEY) ?: "")
+            .split('\n')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .ifEmpty { DEFAULT_CATEGORIES }
+
+    fun addExpenseCategory(name: String) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        val list = expenseCategories().toMutableList()
+        if (list.any { it == clean }) return
+        list.add(clean)
+        setAppSetting(CATEGORY_KEY, list.joinToString("\n"))
+    }
+
+    /**
+     * **قراءة فقط لملفات التقارير في نفس الوحدة**: التقارير بتقرا من نفس الجداول اللي كل
+     * شاشة بتقرا منها، ومش بتكتب أي رقم. (مش للشاشات — للتقارير جوه `core`.)
+     */
+    internal fun reportRows(query: String, args: List<Any?> = emptyList()): List<List<Any?>> =
+        sql.query(query, args)
+
+    /**
+     * **هل الفاتورة شايلة مندوب؟** (`invoices.rep_id` جاي في PR #547). لو العمود لسه مش موجود،
+     * تقرير «المبيعات حسب مندوب المبيعات» بيقول كده بدل ما يطلّع رقم مخترع.
+     */
+    fun hasRepColumn(): Boolean = sql.query("PRAGMA table_info(invoices)")
+        .any { (it.getOrNull(1) as? String) == "rep_id" }
 
     private fun tableOrder(): List<String> {
         val raw = meta("table_order") ?: return emptyList()

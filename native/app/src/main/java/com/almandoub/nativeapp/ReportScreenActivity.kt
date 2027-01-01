@@ -1,0 +1,221 @@
+package com.almandoub.nativeapp
+
+import android.content.Context
+import android.graphics.Typeface
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import java.time.Instant
+
+/**
+ * **شاشة أي تقرير**: بتفتح بالفترة اللي جاية من شاشة التقارير، وبتقرا تقريرها من `Reports`
+ * (نفس الرقم اللي على الشاشة هو اللي على الورق)، وبتطبع A4 أو حراري ٨٠ مم.
+ *
+ * الشاشة بتظهر فورًا وبعدين الصفوف بتيجي من الخلفية — مفيش شاشة تحميل ولا «بيتم التحميل…».
+ */
+class ReportScreenActivity : ChildActivity() {
+
+    private lateinit var col: LinearLayout
+    private lateinit var head: LinearLayout
+    private val started = SystemClock.uptimeMillis()
+    private var sheet: Reports.Sheet? = null
+    private var kind: Reports.Kind = Reports.Kind.PROFIT
+    private var from: String = ""
+    private var to: String = ""
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        kind = try {
+            Reports.Kind.valueOf(intent.getStringExtra("kind") ?: Reports.Kind.PROFIT.name)
+        } catch (e: Throwable) {
+            Reports.Kind.PROFIT
+        }
+        from = intent.getStringExtra("from") ?: "2000-01-01"
+        to = intent.getStringExtra("to") ?: "2100-01-01"
+        try {
+            buildUi()
+        } catch (e: Throwable) {
+            setContentView(TextView(this).apply { text = "خطأ: ${e.message}"; setPadding(24, 48, 24, 24) })
+        }
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun buildUi() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(12), dp(8), dp(12), 0)
+        }
+        bar.addView(Tokens.action(this, "طباعة A4").apply { setOnClickListener { print(false) } },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(Tokens.action(this, "حراري ٨٠ مم").apply { setOnClickListener { print(true) } },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(bar)
+
+        head = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(16), dp(10), dp(16), 0)
+        }
+        root.addView(head)
+
+        col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(16), dp(4), dp(16), dp(40))
+        }
+        val scroll = ScrollView(this)
+        scroll.addView(col)
+        scroll.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        root.addView(scroll)
+        setContentView(root)
+
+        head.addView(TextView(this).apply {
+            text = kind.title
+            textSize = 20f
+            setTextColor(Tokens.textPrimary)
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, dp(6), 0, dp(4))
+        })
+        head.addView(TextView(this).apply {
+            text = "الفترة: " + Period.custom(from, to).label
+            textSize = 13f
+            setTextColor(Tokens.textMuted)
+        })
+        load()
+    }
+
+    private fun load() {
+        col.removeAllViews()
+        col.addView(TextView(this).apply {
+            text = "بيقرا المستندات…"
+            textSize = 13f
+            setTextColor(Tokens.textMuted)
+            setPadding(0, dp(6), 0, dp(2))
+        })
+        Thread {
+            val s = try {
+                val db = AndroidDb.get(this)
+                val today = dateText(Instant.now().toString())
+                val day = try { cairoDay(Instant.now().toString()) } catch (e: Throwable) { "" }
+                Reports.sheet(db, kind, from, to, day.ifBlank { today })
+            } catch (e: Throwable) {
+                runOnUiThread {
+                    col.removeAllViews()
+                    col.addView(TextView(this).apply {
+                        text = "مش قادر يقرا التقرير: ${e.message}"
+                        textSize = 14f
+                        setTextColor(Tokens.negative)
+                        setPadding(0, dp(8), 0, dp(8))
+                    })
+                }
+                return@Thread
+            }
+            runOnUiThread { paint(s) }
+        }.start()
+    }
+
+    private fun paint(s: Reports.Sheet) {
+        sheet = s
+        col.removeAllViews()
+
+        // **الملخص**: كل سطر اسمه ورقمه، وصافي الربح هو الصوت الأعلى.
+        val card = Tokens.card(this)
+        for (line in s.summary) {
+            card.addView(row(line))
+        }
+        if (s.summary.isNotEmpty()) col.addView(card)
+
+        if (s.summary.isEmpty() && s.blocks.all { it.rows.isEmpty() }) {
+            col.addView(TextView(this).apply {
+                text = if (s.note.isNotBlank()) s.note else "مفيش حركة في الفترة دي."
+                textSize = 14f
+                setTextColor(Tokens.textMuted)
+                setPadding(0, dp(10), 0, dp(10))
+            })
+        }
+
+        for (block in s.blocks) {
+            if (block.rows.isEmpty()) continue
+            col.addView(TextView(this).apply {
+                text = block.title + " · " + block.rows.size
+                textSize = 17f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(Tokens.textPrimary)
+                setPadding(0, dp(14), 0, dp(6))
+            })
+            for (r in block.rows) {
+                col.addView(TextView(this).apply {
+                    text = r.joinToString(" · ")
+                    textSize = 14f
+                    setTextColor(Tokens.textBody)
+                    setPadding(0, dp(6), 0, dp(6))
+                })
+            }
+            if (!block.note.isNullOrBlank()) col.addView(small(block.note!!))
+        }
+
+        if (s.note.isNotBlank() && s.summary.isNotEmpty()) col.addView(small(s.note))
+        col.addView(small("فتح الشاشة: ${SystemClock.uptimeMillis() - started} مللي"))
+    }
+
+    private fun row(line: Reports.Line): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        val label = TextView(this).apply {
+            text = line.label
+            textSize = if (line.strong) 16f else 14f
+            setTextColor(if (line.strong) Tokens.textPrimary else Tokens.textMuted)
+            if (line.strong) setTypeface(typeface, Typeface.BOLD)
+        }
+        val value = TextView(this).apply {
+            text = line.value
+            textSize = if (line.strong) 18f else 15f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(
+                when (line.tone) {
+                    Reports.Tone.GOOD -> Tokens.positive
+                    Reports.Tone.BAD -> Tokens.negative
+                    else -> Tokens.textPrimary
+                },
+            )
+            gravity = android.view.Gravity.END
+        }
+        box.addView(label, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        box.addView(value)
+        return box
+    }
+
+    private fun small(t: String): TextView = TextView(this).apply {
+        text = t
+        textSize = 12f
+        setTextColor(Tokens.textMuted)
+        setPadding(0, dp(8), 0, dp(4))
+    }
+
+    /** نفس الورق اللي `Reports.html` بيرسمه: A4 أو رول ٨٠ مم، بالأرقام اللي على الشاشة. */
+    private fun print(thermal: Boolean) {
+        val s = sheet ?: return
+        val html = Reports.html(s, StoreInfo.name(this), thermal)
+        val web = android.webkit.WebView(this)
+        web.settings.javaScriptEnabled = false
+        web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+        web.webViewClient = object : android.webkit.WebViewClient() {
+            override fun onPageFinished(view: android.webkit.WebView, url: String) {
+                val pm = getSystemService(Context.PRINT_SERVICE) as android.print.PrintManager
+                pm.print(s.title, view.createPrintDocumentAdapter("report-" + s.kind.name.lowercase()), null)
+            }
+        }
+    }
+}

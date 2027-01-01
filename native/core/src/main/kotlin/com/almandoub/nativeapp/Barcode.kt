@@ -92,4 +92,49 @@ object Barcode {
 
     /** عرض الباركود بالموديول — للتحقق إنه دخل في مقاس الليبل. */
     fun modules(pattern: String): Int = pattern.sumOf { it.digitToInt() }
+
+    /**
+     * **الماسح**: بيقرا الكود من البارات نفسها اللي اترسمت على الورق — عكس `code128B`/`digits`.
+     *
+     * ده الاختبار الحقيقي لليبل: مش إننا ولّدنا نمط، لكن إن النمط المطبوع لما يترجع لعناصر
+     * ووزن التحقق يطلع **نفس الكود** اللي المستخدم كتبه. بيرجّع `null` لو النمط مقطوع أو
+     * التحقق غلط — يعني الباركود ما يتقراش.
+     */
+    fun decode(pattern: String): String? {
+        if (pattern.isEmpty() || !pattern.endsWith(STOP)) return null
+        val body = pattern.dropLast(STOP.length)
+        if (body.isEmpty() || body.length % 6 != 0) return null
+        val values = ArrayList<Int>(body.length / 6)
+        var i = 0
+        while (i < body.length) {
+            val v = WIDTHS.indexOf(body.substring(i, i + 6))
+            if (v < 0) return null
+            values.add(v)
+            i += 6
+        }
+        if (values.size < 2) return null
+        val check = values.removeAt(values.size - 1)
+        if (checksum(values) != check) return null
+        return when (values[0]) {
+            START_B -> {
+                val sb = StringBuilder()
+                for (k in 1 until values.size) {
+                    val v = values[k]
+                    if (v < 0 || v > 94) return null
+                    sb.append((v + 32).toChar())
+                }
+                sb.toString()
+            }
+            START_C -> {
+                val sb = StringBuilder()
+                for (k in 1 until values.size) {
+                    val v = values[k]
+                    if (v < 0 || v > 99) return null
+                    sb.append(v.toString().padStart(2, '0'))
+                }
+                sb.toString()
+            }
+            else -> null
+        }
+    }
 }
