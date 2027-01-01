@@ -55,7 +55,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         const val SCHEMA_VERSION = 15
 
         /** إصدار الإضافات اللي بتتحط على قاعدة موجودة من غير مسح (مستويات الوحدة ٣ و٤ + `settings` + الباركود + الضريبة + عروض الكميات). */
-        const val ADDITIONS = "5"
+        const val ADDITIONS = "7"
 
         /** إصدار فهرس بحث الأطراف — لو اتغيّر، الفهرس بيتبني من جديد أول بحث. */
         const val PARTY_INDEX_VERSION = "1"
@@ -500,11 +500,24 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         sql.exec("CREATE INDEX IF NOT EXISTS i_inv_total ON invoices(total)")
         sql.exec("CREATE INDEX IF NOT EXISTS i_inv_remaining ON invoices(remaining)")
         sql.exec("CREATE INDEX IF NOT EXISTS i_inv_name ON invoices(party_name)")
-        sql.exec("CREATE INDEX IF NOT EXISTS i_inv_rem_day ON invoices(remaining, cairo_day)")
+        // **(cairo_day, ...)**: الفلتر المركّب بيبدأ من التاريخ. الفهرس القديم (remaining, cairo_day)
+        // كان بيخلي المخطّط يقرا كل اللي عليه فلوس (أغلب المليون) قبل ما يفلتر بالتاريخ.
+        sql.exec("CREATE INDEX IF NOT EXISTS i_inv_day_rem ON invoices(cairo_day, remaining)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_inv_day_type ON invoices(cairo_day, type)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_inv_party_day ON invoices(party_id, cairo_day)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_pay_day ON payments(cairo_day)")
+        // **ترتيب السندات بالأحدث**: من غير الفهرس ده كل قايمة سندات بتعمل مسح وفرز للجدول كله.
+        sql.exec("CREATE INDEX IF NOT EXISTS i_pay_created ON payments(created_ms DESC)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_pay_amount ON payments(amount)")
         sql.exec("CREATE INDEX IF NOT EXISTS i_party_name ON parties(name)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_party_kind_name ON parties(kind, name)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_prod_name ON products(name)")
         sql.exec("CREATE INDEX IF NOT EXISTS i_party_balance ON parties(balance)")
         // **فهرس الباركود**: المسح بالكاميرا بيدور على الصنف بالباركود في كل صنف.
         sql.exec("CREATE INDEX IF NOT EXISTS i_prod_barcode ON products(barcode)")
+        // **إحصائيات للمخطّط**: من غيرها SQLite بيفتكر إن `type` فلتر قوي (بدون أرقام) فيبدأ
+        // من فهرس النوع ويمسح ٨٠٠ ألف صف بدل ما يبدأ من مدى التاريخ. ANALYZE مرة واحدة.
+        try { sql.exec("ANALYZE") } catch (ignored: Throwable) {}
         putMeta("schema_additions", ADDITIONS)
     }
 
@@ -689,6 +702,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             computeDerived()
             // الأطراف اتغيّرت كلها: الفهرس يتبني من جديد (بيتبني أول بحث).
             putMeta("party_index", "")
+            // إحصائيات جديدة بعد استيراد كبير — الفلترة والترتيب بيعتمدوا عليها.
+            try { sql.exec("ANALYZE") } catch (ignored: Throwable) {}
             writeImportCheck()
         }
 
@@ -1209,7 +1224,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             val obj = itemJson(id, draft)
             appendRow("products", obj)
             projectProduct(obj, id)
-            computeDerived()
+            recomputeStock(listOf(id))  // مخزون الصنف ده بس، مش القاعدة كلها
             logAdd(id, "item", "إنشاء", "الصنف", null, draft.name)
         }
         return id
@@ -1225,7 +1240,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             if (seq != null) rewriteRows("products", { it.optString("id") == id }, listOf(obj), setOf(seq))
             else appendRow("products", obj)
             projectProduct(obj, id)
-            computeDerived()
+            recomputeStock(listOf(id))  // مخزون الصنف ده بس، مش القاعدة كلها
             logItemChanges(id, beforeItem, itemSnapshot(id))
         }
         return true
@@ -1243,7 +1258,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             val seq = chunkOf("products", id)
             if (seq != null) rewriteRows("products", { it.optString("id") == id }, emptyList(), setOf(seq))
             sql.exec("DELETE FROM products WHERE id = ?", listOf(id))
-            computeDerived()
+            recomputeStock(listOf(id))  // مخزون الصنف ده بس، مش القاعدة كلها
         }
         return null
     }
@@ -1280,7 +1295,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 projectMovement(move, move.optString("id"))
                 changed++
             }
-            if (changed > 0) computeDerived()
+            if (changed > 0) recomputeStock(null)  // الجرد بيغيّر count_ms: المخزون كله مرة واحدة
         }
         return changed
     }
@@ -1443,6 +1458,81 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     )
 
     /** **قايمة السندات**: الأحدث الأول، والبحث بالرقم أو اسم الطرف أو المبلغ. */
+    /**
+     * **فلتر قايمة السندات**: بحث + تاريخ + نوع الطرف + اتجاه + ترتيب.
+     * الترتيب: `date_desc` (الافتراضي) · `date_asc` · `amount_desc` · `amount_asc` · `name_asc`.
+     */
+    data class VoucherFilter(
+        val query: String? = null,
+        val fromDay: String? = null,
+        val toDay: String? = null,
+        val partyType: String? = null,
+        val direction: String? = null,
+        val sort: String = "date_desc",
+    )
+
+    private fun voucherWhere(f: VoucherFilter): Pair<String, MutableList<Any?>> {
+        val where = ArrayList<String>()
+        val args = ArrayList<Any?>()
+        where.add("1=1")
+        f.fromDay?.takeIf { it.isNotBlank() }?.let { where.add("y.cairo_day >= ?"); args.add(it) }
+        f.toDay?.takeIf { it.isNotBlank() }?.let { where.add("y.cairo_day <= ?"); args.add(it) }
+        f.partyType?.takeIf { it.isNotBlank() }?.let { where.add("y.party_type = ?"); args.add(it) }
+        f.direction?.takeIf { it.isNotBlank() }?.let { where.add("y.direction = ?"); args.add(it) }
+        val q = f.query?.trim().orEmpty()
+        if (q.isNotEmpty()) {
+            where.add("(COALESCE(y.number,'') LIKE ? OR COALESCE(p.name,'') LIKE ? OR CAST(COALESCE(y.amount,0) AS TEXT) LIKE ?)")
+            args.add("%$q%"); args.add("%$q%"); args.add("%$q%")
+        }
+        return where.joinToString(" AND ") to args
+    }
+
+    private fun voucherOrder(sort: String): String = when (sort) {
+        "date_asc" -> "y.created_ms ASC, y.id ASC"
+        "amount_desc" -> "COALESCE(y.amount,0) DESC, y.id DESC"
+        "amount_asc" -> "COALESCE(y.amount,0) ASC, y.id DESC"
+        "name_asc" -> "COALESCE(p.name,'') ASC, y.id DESC"
+        // **العمود نفسه مش COALESCE**: الترتيب على تعبير بيمنع SQLite من استخدام فهرس
+        // `created_ms`، وكل قايمة سندات كانت بتعمل مسح وفرز للجدول كله. والترتيب واحد:
+        // الصف اللي تاريخه NULL بيتعامل كأنه صفر في الحالتين.
+        else -> "y.created_ms DESC, y.id DESC"
+    }
+
+    fun countVouchersFiltered(f: VoucherFilter): Int {
+        val (where, args) = voucherWhere(f)
+        return (sql.query(
+            "SELECT COUNT(*) FROM payments y LEFT JOIN parties p ON p.id = y.party_key WHERE $where",
+            args,
+        ).firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
+    }
+
+    fun pageVouchersFiltered(offset: Int, limit: Int, f: VoucherFilter): List<VoucherRow> {
+        val (where, args) = voucherWhere(f)
+        args.add(limit); args.add(offset)
+        return sql.query(
+            """SELECT y.id, COALESCE(y.number,''), COALESCE(p.name, ''), COALESCE(y.amount,0),
+                      COALESCE(y.direction,''), COALESCE(y.cairo_day,''), COALESCE(y.method,''),
+                      (SELECT i.number FROM invoices i WHERE i.id = y.invoice_id LIMIT 1),
+                      COALESCE(y.voucher_delta, 0)
+               FROM payments y LEFT JOIN parties p ON p.id = y.party_key
+               WHERE $where
+               ORDER BY """ + voucherOrder(f.sort) + " LIMIT ? OFFSET ?",
+            args,
+        ).map {
+            VoucherRow(
+                id = it[0] as String,
+                number = it[1] as? String ?: "",
+                partyName = it[2] as? String ?: "",
+                amount = (it[3] as? Number)?.toDouble() ?: 0.0,
+                direction = it[4] as? String ?: "",
+                day = it[5] as? String ?: "",
+                method = it[6] as? String ?: "",
+                invoiceNumber = (it[7] as? String)?.ifBlank { null },
+                delta = (it[8] as? Number)?.toDouble() ?: 0.0,
+            )
+        }
+    }
+
     fun vouchersPage(offset: Int, limit: Int, query: String? = null): List<VoucherRow> {
         val q = query?.trim().orEmpty()
         val where = StringBuilder("1=1")
@@ -1460,7 +1550,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                       COALESCE(y.voucher_delta, 0)
                FROM payments y LEFT JOIN parties p ON p.id = y.party_key
                WHERE $where
-               ORDER BY COALESCE(y.created_ms,0) DESC, y.id DESC LIMIT ? OFFSET ?""",
+               ORDER BY y.created_ms DESC, y.id DESC LIMIT ? OFFSET ?""",
             args,
         ).map {
             VoucherRow(
@@ -3136,6 +3226,67 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         (sql.query("SELECT COUNT(*) FROM parties WHERE kind = ?", listOf(kind))
             .firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
 
+    /**
+     * **فلتر قايمة الأطراف**: بحث + نوع + ترتيب — كله في SQL على كل النتائج.
+     * الترتيب: `balance_desc` (الأكبر مديونية، الافتراضي) · `balance_asc` · `name_asc` · `name_desc`.
+     */
+    data class PartyFilter(
+        val kind: String = "customer",
+        val query: String? = null,
+        val sort: String = "balance_desc",
+        /** `debtor` عليه فلوس · `creditor` ليه فلوس · `settled` مصفّى. */
+        val balance: String? = null,
+    )
+
+    private fun partyWhere(f: PartyFilter): Pair<String, MutableList<Any?>> {
+        val where = ArrayList<String>()
+        val args = ArrayList<Any?>()
+        where.add("kind = ?")
+        args.add(f.kind)
+        when (f.balance) {
+            "debtor" -> where.add("COALESCE(balance,0) > 0.004")
+            "creditor" -> where.add("COALESCE(balance,0) < -0.004")
+            "settled" -> where.add("ABS(COALESCE(balance,0)) <= 0.004")
+        }
+        val q = f.query?.trim().orEmpty()
+        if (q.isNotEmpty()) {
+            where.add("(name LIKE ? OR phone LIKE ?)")
+            args.add("%$q%"); args.add("%$q%")
+        }
+        return where.joinToString(" AND ") to args
+    }
+
+    private fun partyOrder(sort: String): String = when (sort) {
+        "balance_asc" -> "COALESCE(balance,0) ASC, name ASC"
+        "name_asc" -> "name ASC"
+        "name_desc" -> "name DESC"
+        else -> "ABS(COALESCE(balance,0)) DESC, name ASC"
+    }
+
+    fun countPartiesFiltered(f: PartyFilter): Int {
+        val (where, args) = partyWhere(f)
+        return (sql.query("SELECT COUNT(*) FROM parties WHERE $where", args).firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
+    }
+
+    fun pagePartiesFiltered(offset: Int, limit: Int, f: PartyFilter): List<PartyRow> {
+        val (where, args) = partyWhere(f)
+        args.add(limit); args.add(offset)
+        return sql.query(
+            "SELECT id, name, phone, kind, balance, COALESCE(opening_balance,0) FROM parties WHERE $where " +
+                "ORDER BY " + partyOrder(f.sort) + " LIMIT ? OFFSET ?",
+            args,
+        ).map {
+            PartyRow(
+                id = it[0] as String,
+                name = it[1] as? String ?: "",
+                phone = it[2] as? String,
+                kind = it[3] as? String ?: "customer",
+                balance = Money.round2((it[4] as? Number)?.toDouble() ?: 0.0),
+                opening = Money.round2((it[5] as? Number)?.toDouble() ?: 0.0),
+            )
+        }
+    }
+
     /** قايمة العملاء أو الموردين بالرصيد، الأكبر مديونية فوق. */
     fun partiesPage(offset: Int, limit: Int, kind: String, query: String? = null): List<PartyRow> {
         val q = query?.trim().orEmpty()
@@ -4752,6 +4903,66 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
 
     fun countItems(): Int =
         (sql.query("SELECT COUNT(*) FROM products").firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
+
+    /**
+     * **فلتر قايمة الأصناف**: بحث + حالة المخزون + ترتيب.
+     * الحالة: `out` خلص · `low` وصل حد الطلب · `in` فيه رصيد.
+     * الترتيب: `name_asc` (الافتراضي) · `name_desc` · `qty_desc` · `qty_asc`.
+     */
+    data class ItemFilter(
+        val query: String? = null,
+        val status: String? = null,
+        val sort: String = "name_asc",
+    )
+
+    private fun itemWhere(f: ItemFilter): Pair<String, MutableList<Any?>> {
+        val where = ArrayList<String>()
+        val args = ArrayList<Any?>()
+        when (f.status) {
+            "out" -> where.add("COALESCE(qty_on_hand,0) <= 0.004")
+            "low" -> where.add("COALESCE(qty_on_hand,0) > 0.004 AND COALESCE(min_qty,0) > 0.004 AND COALESCE(qty_on_hand,0) <= min_qty")
+            "in" -> where.add("COALESCE(qty_on_hand,0) > 0.004")
+        }
+        val q = f.query?.trim().orEmpty()
+        if (q.isNotEmpty()) {
+            where.add("(name LIKE ? OR code LIKE ? OR barcode LIKE ?)")
+            args.add("%$q%"); args.add("%$q%"); args.add("%$q%")
+        }
+        if (where.isEmpty()) where.add("1=1")
+        return where.joinToString(" AND ") to args
+    }
+
+    private fun itemOrder(sort: String): String = when (sort) {
+        "name_desc" -> "name DESC"
+        "qty_desc" -> "COALESCE(qty_on_hand,0) DESC, name ASC"
+        "qty_asc" -> "COALESCE(qty_on_hand,0) ASC, name ASC"
+        else -> "name ASC"
+    }
+
+    fun countItemsFiltered(f: ItemFilter): Int {
+        val (where, args) = itemWhere(f)
+        return (sql.query("SELECT COUNT(*) FROM products WHERE $where", args).firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
+    }
+
+    fun pageItemsFiltered(offset: Int, limit: Int, f: ItemFilter): List<ItemRow> {
+        val (where, args) = itemWhere(f)
+        args.add(limit); args.add(offset)
+        return sql.query(
+            "SELECT id, name, code, unit, qty_on_hand, qty, min_qty FROM products WHERE $where " +
+                "ORDER BY " + itemOrder(f.sort) + " LIMIT ? OFFSET ?",
+            args,
+        ).map {
+            ItemRow(
+                id = it[0] as String,
+                name = it[1] as? String ?: "",
+                code = it[2] as? String,
+                unit = it[3] as? String,
+                onHand = Money.round2((it[4] as? Number)?.toDouble() ?: 0.0),
+                stored = (it[5] as? Number)?.toDouble() ?: 0.0,
+                minQty = (it[6] as? Number)?.toDouble() ?: 0.0,
+            )
+        }
+    }
 
     fun itemsPage(offset: Int, limit: Int, query: String? = null): List<ItemRow> {
         val q = query?.trim().orEmpty()
