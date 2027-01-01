@@ -906,6 +906,10 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             // **سجل الاستيراد بيتكتب من جديد** (١ يناير ٢٠٢٧): الاستيراد استبدال كامل للقاعدة،
             // فصفوف «مستورد» القديمة بقت بتاعة مستندات اتشالت — بنشيلها قبل ما نكتب الجديدة.
             sql.exec("DELETE FROM activity_log WHERE action = ?", listOf(IMPORT_ACTION))
+            // **سطر الملخّص بيتشال كمان**: الاستيراد استبدال كامل، وسطر الملخّص بيتكتب من جديد
+            // في آخر الاستيراد. قبل كده كان بيفضل، فإعادة الاستيراد كانت بتضاعفه (١ → ٢) —
+            // `ImportLogTest` و`BackupRoundTripTest` كانوا بيسقطوا على كده.
+            sql.exec("DELETE FROM activity_log WHERE action = ?", listOf(IMPORT_SUMMARY_ACTION))
             // **سقف حجم بعد فك الضغط** (١ يناير ٢٠٢٧): ملف gzip صغير بيفك لجيجابايتات ويوقّف
             // التليفون. العدّاد بيقطع القراءة برسالة بدل ما الرام تخلص.
             GZIPInputStream(input, 1 shl 16).use { gz ->
@@ -1039,7 +1043,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             "scheduled_messages" -> projectScheduled(row, id)
             // **سطور «مستورد» في الملف ما بتتنقلش**: الاستيراد بيكتبها من جديد لكل مستند،
             // فلو دخلت كمان من الملف كان السجل بيتضاعف مع كل نسخة (٣٣٩٧٠ بدل ١٦٩٨٥).
-            "activity_log" -> if (str(row, "action") != IMPORT_ACTION) projectLog(row, id)
+            // **سطور الاستيراد ما بتتنقلش** (لا سطر المستند القديم ولا الملخّص): الاستيراد
+            // بيكتبهم من جديد، فنقلهم من الملف كان بيضاعفهم مع كل نسخة.
+            "activity_log" -> if (str(row, "action") != IMPORT_ACTION && str(row, "action") != IMPORT_SUMMARY_ACTION) projectLog(row, id)
             "doc_photos" -> projectPhoto(row, id)
         }
     }
