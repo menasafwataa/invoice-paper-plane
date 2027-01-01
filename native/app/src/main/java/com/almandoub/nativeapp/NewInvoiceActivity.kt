@@ -342,6 +342,19 @@ class NewInvoiceActivity : ChildActivity() {
         return false
     }
 
+    /**
+     * **حارس المنتقيات** (٢ يناير ٢٠٢٧): «اختر» و«أضف صنف» كانوا بيستخدموا [dbReady]، وهي
+     * بتحجز حفظ (`pendingSave = true`) كأثر جانبي. النتيجة: دوسة على «اختر» قبل ما القاعدة
+     * تجهز = مفيش منتقي، مفيش رسالة، **وفي نفس الوقت حفظ محجوز** — وأول ما القاعدة تجهز
+     * `save()` بتتنفذ لوحدها وتطلع «الفاتورة مالهاش أصناف» من غير ما حد داس حفظ.
+     * هنا بنقول للمستخدم القاعدة لسه بتفتح، ومنحجزش أي حاجة.
+     */
+    private fun dbReadyForPicker(): Boolean {
+        if (::db.isInitialized) return true
+        android.widget.Toast.makeText(this, "القاعدة لسه بتفتح — ثانية وجرّب تاني", android.widget.Toast.LENGTH_SHORT).show()
+        return false
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         // **بنود مستوردة من إكسل**: بترجع JSON، وبتدخل بنفس `addRow` بتاع الإضافة اليدوية.
@@ -1555,7 +1568,7 @@ class NewInvoiceActivity : ChildActivity() {
 
     /** اختيار طرف: بحث بالاسم، والقايمة بتتحدث مع الكتابة. */
     private fun pickParty() {
-        if (!dbReady()) return
+        if (!dbReadyForPicker()) return
         val kind = if (type == "purchase" || type == "purchase_return") "supplier" else "customer"
         val input = Tokens.field(this).apply { hint = "ابحث بالاسم"; setText(partyName.text) }
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -1629,7 +1642,7 @@ class NewInvoiceActivity : ChildActivity() {
      * `prefill` = نص ابتدائي (مثلاً باركود اتمسح قبل كده).
      */
     private fun pickProduct(prefill: String? = null) {
-        if (!dbReady()) return
+        if (!dbReadyForPicker()) return
         lateinit var search: Tokens.SearchBox
         search = Tokens.searchWithScan(this, "ابحث باسم الصنف أو الكود أو الباركود") {
             scanBarcodeInto { code ->
