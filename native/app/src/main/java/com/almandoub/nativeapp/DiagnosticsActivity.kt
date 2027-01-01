@@ -103,9 +103,11 @@ class DiagnosticsActivity : ChildActivity() {
             gapRows.add("الحالة" to "الرقمين متطابقين في كل الأصناف")
         } else {
             for (g in gaps) {
+                val last = if (g.lastMoveAt.isNullOrBlank()) "" else (" · آخر حركة: " + g.lastMoveAt + " " + (g.lastMoveLabel ?: ""))
+                val explained = if (g.explained) "متفسّر بمستندات البرنامج" else "مش متفسّر — فيه مصدر كتابة تاني"
                 gapRows.add(
                     g.name to ("مخزّن " + Tokens.money(g.stored) + " · حقيقي " + Tokens.money(g.onHand) +
-                        " · الفرق " + Tokens.money(g.diff)),
+                        " · الفرق " + Tokens.money(g.diff) + " · " + explained + last),
                 )
             }
             if (gapTotal > gaps.size) gapRows.add("معروض" to ("أول " + gaps.size + " من " + gapTotal))

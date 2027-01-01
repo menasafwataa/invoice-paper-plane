@@ -443,10 +443,20 @@ class WarehousesTest {
         assertEquals("المخزّن القديم", 100.0, gap.stored, 0.001)
         assertEquals("الرقم الحقيقي", 90.0, gap.onHand, 0.001)
         assertEquals("الفرق", -10.0, gap.diff, 0.001)
+        assertEquals("صافي المستندات", -10.0, gap.delta, 0.001)
+        assertTrue("الفرق متفسّر بالمستندات", gap.explained)
+        assertEquals("بيع آجل", gap.lastMoveLabel)
+        assertTrue("فيه تاريخ لآخر حركة", !gap.lastMoveAt.isNullOrBlank())
         // مفيش تصليح تلقائي: العمود المخزّن زي ما هو، والمخزن بيقرا الحقيقي
         val stored = (b.store.dumpQuery("SELECT qty FROM products WHERE id = ?", listOf(p)).first()[0] as Number).toDouble()
         assertEquals(100.0, stored, 0.001)
         assertEquals(90.0, store.stockOf(p, main), 0.001)
+
+        // **مصدر كتابة تالت** (حد كتب على `qty` من برّه): الفرق بيبقى مش متفسّر
+        b.sql.exec("UPDATE products SET qty = COALESCE(qty,0) + 5 WHERE id = ?", listOf(p))
+        val third = b.store.stockMismatches().single()
+        assertEquals(-15.0, third.diff, 0.001)
+        assertTrue("الفرق مش متفسّر", !third.explained)
 
         // الجرد هو اللي بيقفل الفرق
         b.store.applyCount(listOf(BackupStore.CountLine(p, 90.0)), "2027-01-08T09:00:00Z")

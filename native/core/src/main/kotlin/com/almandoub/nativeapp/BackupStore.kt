@@ -6118,8 +6118,21 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      * المستندات اللي بتتحفظ من البرنامج بتتحسب في `qty_on_hand` بس، فـ`products.qty` بيفضل رقم
      * قديم لحد ما جرد يلمسه. الشاشة بتعرض الاتنين عشان مينا يشوفهم — **مفيش تصليح تلقائي**.
      */
-    data class StockGap(val id: String, val name: String, val stored: Double, val onHand: Double) {
+    data class StockGap(
+        val id: String,
+        val name: String,
+        val stored: Double,
+        val onHand: Double,
+        /** صافي المستندات اللي لسه ما اتطبقتش على الرقم المخزّن (بعد آخر جرد) — زي `recomputeStock`. */
+        val delta: Double = 0.0,
+        /** آخر حركة على الصنف: التاريخ واسمها. */
+        val lastMoveAt: String? = null,
+        val lastMoveLabel: String? = null,
+    ) {
         val diff: Double get() = Money.round2(onHand - stored)
+
+        /** الفرق متفسّر بصافي المستندات؟ لو لأ، يبقى فيه مصدر كتابة تالت للرقم المخزّن. */
+        val explained: Boolean get() = Math.abs(diff - delta) < 0.004
     }
 
     /** شرط «الرقمين مختلفين» — نفس تعبير القراءة في كل مكان (`qty_on_hand` بيرجع لـ`qty` لو مش محسوب). */
@@ -6134,20 +6147,59 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     /** **أرصدة مش متطابقة** — للعرض والمراجعة بس؛ مفيش صف بيتصلّح من هنا. */
     fun stockMismatches(limit: Int = 50, offset: Int = 0): List<StockGap> =
         sql.query(
-            """SELECT id, COALESCE(name,''), COALESCE(qty,0), COALESCE(qty_on_hand, COALESCE(qty,0))
-               FROM products
+            """SELECT p.id, COALESCE(p.name,''), COALESCE(p.qty,0),
+                      COALESCE(p.qty_on_hand, COALESCE(p.qty,0)),
+                      COALESCE((SELECT SUM(CASE WHEN i.type IN ('purchase','sale_return') THEN 1 ELSE -1 END)
+                                         * t.qty * COALESCE(t.unit_factor,1)
+                                FROM invoice_items t JOIN invoices i ON i.id = t.invoice_id
+                                WHERE t.product_id = p.id AND COALESCE(i.stock_applied,0) = 0
+                                  AND (p.count_ms IS NULL OR COALESCE(i.created_ms,0) > p.count_ms)), 0)
+               FROM products p
                WHERE $stockGapWhere
-               ORDER BY ABS(COALESCE(qty,0) - COALESCE(qty_on_hand, COALESCE(qty,0))) DESC, name
+               ORDER BY ABS(COALESCE(p.qty,0) - COALESCE(p.qty_on_hand, COALESCE(p.qty,0))) DESC, p.name
                LIMIT ? OFFSET ?""",
             listOf(limit, offset),
         ).map {
+            val id = it[0] as String
+            val last = lastMovementOf(id)
             StockGap(
-                id = it[0] as String,
+                id = id,
                 name = it[1] as? String ?: "",
                 stored = Money.round2((it[2] as? Number)?.toDouble() ?: 0.0),
                 onHand = Money.round2((it[3] as? Number)?.toDouble() ?: 0.0),
+                delta = Money.round2((it[4] as? Number)?.toDouble() ?: 0.0),
+                lastMoveAt = last?.first,
+                lastMoveLabel = last?.second,
             )
         }
+
+    /** آخر حركة على الصنف — مستند أو حركة مخزن، الأحدث فيهم. */
+    private fun lastMovementOf(productId: String): Pair<String, String>? {
+        val doc = sql.query(
+            """SELECT COALESCE(i.type,''), COALESCE(i.created_at,'') FROM invoice_items t
+                 JOIN invoices i ON i.id = t.invoice_id
+                WHERE t.product_id = ? ORDER BY COALESCE(i.created_ms,0) DESC LIMIT 1""",
+            listOf(productId),
+        ).firstOrNull()
+        val mv = sql.query(
+            "SELECT COALESCE(kind,''), COALESCE(created_at,'') FROM stock_movements WHERE product_id = ? ORDER BY COALESCE(created_ms,0) DESC LIMIT 1",
+            listOf(productId),
+        ).firstOrNull()
+        val docAt = doc?.get(1) as? String
+        val mvAt = mv?.get(1) as? String
+        val docMs = epochMs(docAt) ?: 0L
+        val mvMs = epochMs(mvAt) ?: 0L
+        return when {
+            docAt == null && mvAt == null -> null
+            mvMs > docMs -> dateText(mvAt) to when (val kind = mv?.get(0) as? String) {
+                "count" -> "جرد"
+                "transfer_in" -> "تحويل داخل"
+                "transfer_out" -> "تحويل خارج"
+                else -> if (kind.isNullOrBlank()) "حركة مخزن" else kind
+            }
+            else -> dateText(docAt) to docLabel(doc?.get(0) as? String ?: "")
+        }
+    }
 
     /**
      * **فلتر قايمة الأصناف**: بحث + حالة المخزون + ترتيب.
