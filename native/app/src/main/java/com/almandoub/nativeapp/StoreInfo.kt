@@ -337,6 +337,9 @@ object StoreInfo {
             prefs(ctx).edit().putString("role", Role.OWNER.key).apply()
         }
         invalidateRole()
+        // **النطاق في القاعدة المفتوحة كمان** (نفس عيب ٥٤): القاعدة بتقرا النطاق مرة واحدة وقت
+        // الفتح، فجهاز اترقّى لمالك كان لسه بيفلتر بنطاق مندوب — أرقام ناقصة لمستخدم بقى مالك.
+        syncRepScope(ctx)
         prefs(ctx).edit().putString("owner_recovery_at", LicenseStore.today(ctx)).apply()
     }
 
