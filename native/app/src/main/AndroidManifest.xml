@@ -58,6 +58,10 @@
             android:name=".ReportsActivity"
             android:exported="false"
             android:label="@string/reports" />
+        <activity
+            android:name=".ExpiryReportActivity"
+            android:exported="false"
+            android:label="تقرير الصلاحيات" />
 
         <activity
             android:name=".PartiesActivity"

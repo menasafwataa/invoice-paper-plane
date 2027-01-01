@@ -59,6 +59,12 @@ class ReportsActivity : ChildActivity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
         root.addView(rangeLine)
+        // **تقرير الصلاحيات** شاشة لوحده: بيفتح فورًا، وبيشتغل أوفلاين، وبيطبع.
+        root.addView(Tokens.action(this, "تقرير الصلاحيات").apply {
+            setOnClickListener {
+                startActivity(android.content.Intent(this@ReportsActivity, ExpiryReportActivity::class.java))
+            }
+        }, LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
 
         col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

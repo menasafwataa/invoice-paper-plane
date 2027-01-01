@@ -1486,6 +1486,11 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val price: Double,
         val unitFactor: Double = 1.0,
         val unitCost: Double? = null,
+        /**
+         * **تاريخ صلاحية البند** (اختياري، على الشراء بس). البند اللي مالوش تاريخ ما بيتخزنش
+         * ليه تاريخ وما بيدخلش تقرير الصلاحيات — ما بنخترعش تاريخ.
+         */
+        val expiry: String? = null,
     )
 
     /** اللي شاشة الإضافة بتجمعه. أي رقم بيتحسب هنا مرة واحدة، والشاشة مش بتحسب حاجة. */
@@ -1621,6 +1626,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         o.put("unit_cost", lineUnitCost(type, line.productId, line.unitFactor, line.price, line.unitCost))
         o.put("unit_factor", line.unitFactor)
         o.put("created_at", nowIso())
+        // التاريخ بيتكتب لو موجود بس: البنود اللي مالها تاريخ بتفضل زي ما هي بالحرف.
+        line.expiry?.trim()?.takeIf { it.isNotEmpty() }?.let { o.put("expiry_date", it) }
         return o
     }
 
@@ -2505,6 +2512,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val unitFactor: Double = 1.0,
         /** التكلفة المثبتة على البند وقت الحفظ — التعديل بيرجّعها زي ما هي. */
         val unitCost: Double = 0.0,
+        /** تاريخ صلاحية البند (شراء) — فاضي على البنود اللي مالها تاريخ. */
+        val expiry: String? = null,
     )
 
     /**
@@ -2568,7 +2577,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val partyId = head[3] as? String
 
         val lines = sql.query(
-            "SELECT product_name, unit, qty, price, total, product_id, COALESCE(unit_factor,1), COALESCE(unit_cost,0) FROM invoice_items WHERE invoice_id = ? ORDER BY rowid",
+            "SELECT product_name, unit, qty, price, total, product_id, COALESCE(unit_factor,1), COALESCE(unit_cost,0), COALESCE(expiry_date,'') FROM invoice_items WHERE invoice_id = ? ORDER BY rowid",
             listOf(id),
         ).map {
             Line(
@@ -2580,6 +2589,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 productId = it[5] as? String,
                 unitFactor = (it[6] as? Number)?.toDouble() ?: 1.0,
                 unitCost = (it[7] as? Number)?.toDouble() ?: 0.0,
+                expiry = (it[8] as? String)?.ifBlank { null },
             )
         }
 
@@ -3607,48 +3617,33 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val invoiceId: String,
     )
 
-    /** فرق الأيام بالتقويم (مش بالساعات) — نفس `daysBetween` في البرنامج الحالي. */
-    fun daysBetween(from: String, to: String): Int = try {
-        java.time.temporal.ChronoUnit.DAYS.between(
-            java.time.LocalDate.parse(from),
-            java.time.LocalDate.parse(to),
-        ).toInt()
-    } catch (e: Throwable) {
-        0
-    }
+    /** فرق الأيام بالتقويم — من `Expiry` (مكان واحد للرياضة والكلام). */
+    fun daysBetween(from: String, to: String): Int = Expiry.daysBetween(from, to)
 
-    fun expiryLabel(daysLeft: Int): String = when {
-        daysLeft < 0 -> "انتهى من ${-daysLeft} يوم"
-        daysLeft == 0 -> "بينتهي النهاردة"
-        daysLeft == 1 -> "بينتهي بكرة"
-        else -> "فاضل $daysLeft يوم"
-    }
+    fun expiryLabel(daysLeft: Int): String = Expiry.label(daysLeft)
 
     /**
-     * **قرب ينتهي**: بنود الشرا اللي لها تاريخ انتهاء، الأقرب الأول.
+     * **قرب ينتهي**: تشغيلات الشرا اللي لها تاريخ انتهاء، بالكمية اللي لسه فيها بعد البيع، الأقرب الأول.
      * البند اللي مالوش تاريخ **ما بيدخلش** — ما بنخترعش تاريخ.
      */
     fun expiringLines(days: Int = 30, today: String = cairoDay(java.time.Instant.now().toString())): List<ExpiringLine> =
-        sql.query(
-            """SELECT COALESCE(t.product_name,''), COALESCE(t.unit,''), COALESCE(t.qty,0),
-                      COALESCE(t.expiry_date,''), COALESCE(i.party_name,''), COALESCE(i.id,'')
-               FROM invoice_items t JOIN invoices i ON i.id = t.invoice_id
-               WHERE i.type = 'purchase' AND COALESCE(i.kept,1) = 1
-                 AND t.expiry_date IS NOT NULL AND t.expiry_date <> ''""",
-            emptyList<String>(),
-        ).map {
-            val expiry = it[3] as? String ?: ""
+        Expiry.report(Expiry.load(sql), today, listOf(days)).rows.map {
             ExpiringLine(
-                productName = it[0] as? String ?: "",
-                unit = it[1] as? String ?: "",
-                qty = (it[2] as? Number)?.toDouble() ?: 0.0,
-                expiry = expiry,
-                daysLeft = daysBetween(today, expiry),
-                supplier = (it[4] as? String)?.ifBlank { null },
-                invoiceId = it[5] as? String ?: "",
+                productName = it.productName,
+                unit = it.unit ?: "",
+                qty = it.left,
+                expiry = it.expiry,
+                daysLeft = it.daysLeft,
+                supplier = it.supplier,
+                invoiceId = it.purchaseInvoiceId,
             )
-        }.filter { it.daysLeft <= days }
-            .sortedWith(compareBy({ it.daysLeft }, { it.productName }))
+        }
+
+    /** **تقرير الصلاحيات** بشرائحه (منتهي · ٣٠ · ٦٠ · ٩٠) — نفس مصدر `expiringLines` بالحرف. */
+    fun expiryReport(
+        today: String = cairoDay(Instant.now().toString()),
+        days: List<Int> = Expiry.DEFAULT_BUCKETS,
+    ): Expiry.Report = Expiry.reportFrom(sql, today, days)
 
     /** سطر ربح صنف: **بنفس طريقة الويب** — نصيب السطر من خصم الفاتورة جوّه الربح. */
     data class ItemProfitRow(

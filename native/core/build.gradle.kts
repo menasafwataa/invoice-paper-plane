@@ -16,9 +16,12 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
     testImplementation("org.xerial:sqlite-jdbc:3.45.3.0")
+    testImplementation("org.slf4j:slf4j-nop:1.7.36")
 }
 
 tasks.test {
+    // صفوف التقرير بالعربي — لازم الترميز يفضل UTF-8 في أي بيئة.
+    systemProperty("file.encoding", "UTF-8")
     // نفس سقف الذاكرة اللي التطبيق بيتقاس عليه (٨٠٠ ميجا): لو الاختبار محتاج أكتر من كده
     // يبقى النسخة نفسها مش هتشتغل على تليفون.
     maxHeapSize = "800m"

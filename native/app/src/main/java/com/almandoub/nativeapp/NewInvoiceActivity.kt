@@ -68,6 +68,10 @@ class NewInvoiceActivity : ChildActivity() {
         val costPerPiece: Double? = null,
         /** سطر التكلفة تحت السطر — بيتحدّث لما الوحدة تتغيّر. */
         val hint: TextView? = null,
+        /** تاريخ صلاحية البند — على الشراء بس، وفاضي معناه «مالوش تاريخ». */
+        var expiry: String? = null,
+        val expiryChip: TextView? = null,
+        val expiryRow: LinearLayout? = null,
     )
 
     private val rows = ArrayList<Row>()
@@ -268,11 +272,12 @@ class NewInvoiceActivity : ChildActivity() {
         return e
     }
 
-    /** «كاش رجع» و«الفاتورة الأصلية» بيظهروا على المرتجع بس. */
+    /** «كاش رجع» و«الفاتورة الأصلية» بيظهروا على المرتجع بس، **وتاريخ الصلاحية على الشراء بس**. */
     private fun paintTypes() {
         val ret = isReturn(type)
         refundRow?.visibility = if (ret) View.VISIBLE else View.GONE
         (refView.parent as? View)?.visibility = if (ret) View.VISIBLE else View.GONE
+        for (r in rows) paintExpiry(r)
         for (i in 0 until typeRow.childCount) {
             val key = types[i].first
             typeRow.removeViewAt(i)
@@ -298,6 +303,38 @@ class NewInvoiceActivity : ChildActivity() {
     private fun num(e: EditText): Double =
         e.text.toString().replace(",", "").replace("\u066C", "").trim().toDoubleOrNull() ?: 0.0
 
+    /**
+     * **تاريخ الصلاحية على بند الشرا**: اختياري. البند اللي من غير تاريخ بيتحفظ من غير تاريخ،
+     * وما بيدخلش تقرير الصلاحيات ولا بيتأثر بأي شكل — ما بنخترعش تاريخ.
+     */
+    private fun pickExpiry(r: Row) {
+        val zone = java.time.ZoneId.of("Africa/Cairo")
+        val start = try {
+            java.time.LocalDate.parse(r.expiry)
+        } catch (e: Throwable) {
+            java.time.LocalDate.now(zone)
+        }
+        val dlg = android.app.DatePickerDialog(
+            Tokens.dialogContext(this),
+            { _, y, m, d ->
+                r.expiry = java.time.LocalDate.of(y, m + 1, d).toString()
+                paintExpiry(r)
+                linesDirty = true
+                recalc()
+            },
+            start.year, start.monthValue - 1, start.dayOfMonth,
+        )
+        dlg.setTitle("تاريخ الصلاحية")
+        dlg.show()
+    }
+
+    private fun paintExpiry(r: Row) {
+        val row = r.expiryRow ?: return
+        // على الشراء بس: البيع والمرتجعات مالهمش تاريخ صلاحية على البند.
+        row.visibility = if (type == "purchase") View.VISIBLE else View.GONE
+        r.expiryChip?.text = if (r.expiry == null) "تاريخ الصلاحية: —" else "تاريخ الصلاحية: " + Tokens.ltr(r.expiry!!)
+    }
+
     private fun draft(): BackupStore.InvoiceDraft {
         val lines = rows.map {
             BackupStore.DraftLine(
@@ -309,6 +346,8 @@ class NewInvoiceActivity : ChildActivity() {
                 unitFactor = it.factor,
                 // **التكلفة بتروح مع البند** (قاعدة مينا: التكلفة بتتثبت وقت البيع).
                 unitCost = it.unitCost,
+                // التاريخ على الشراء بس — أي نوع تاني بيتحفظ من غير تاريخ.
+                expiry = if (type == "purchase") it.expiry else null,
             )
         }
         return BackupStore.InvoiceDraft(
@@ -380,6 +419,7 @@ class NewInvoiceActivity : ChildActivity() {
         unitCost: Double? = null,
         costNote: String? = null,
         onHand: Double? = null,
+        expiry: String? = null,
     ) {
         // **السطر كارت** زي القوايم، والاسم بحبر أساسي مقروء في الشمس.
         val row = LinearLayout(this).apply {
@@ -467,6 +507,23 @@ class NewInvoiceActivity : ChildActivity() {
             setPadding(dp(4), dp(2), dp(4), dp(2))
             addView(row)
         }
+        // **صف تاريخ الصلاحية** جوّه كارت البند: بيظهر على الشراء بس (بيتخفي في `paintExpiry`).
+        val expiryChip = Tokens.chip(this, "تاريخ الصلاحية: —", tappable = true)
+        val clearExpiry = Tokens.action(this, "✕").apply {
+            textSize = 11f
+            minHeight = 0
+            minimumHeight = 0
+            setPadding(0, dp(2), 0, dp(2))
+            contentDescription = "مسح تاريخ الصلاحية"
+        }
+        val expiryRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(expiryChip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(clearExpiry, LinearLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.WRAP_CONTENT))
+            visibility = View.GONE
+        }
+        card.addView(expiryRow)
         Tokens.cardify(card)
         // **التكلفة اللي هتتحفظ مع البند ظاهرة على السطر** — أو مصدر سعر الشراء (مورد وتاريخ).
         // من غيرها المستخدم ما يعرفش إن الربح هيطلع غلط، وما بيلاقيش من فين جت التكلفة.
@@ -483,10 +540,11 @@ class NewInvoiceActivity : ChildActivity() {
         // **تكلفة القطعة** هي اللي بتتحفظ في الحساب، وتكلفة السطر = تكلفة القطعة × معامل وحدته.
         val f0 = if (factor > 1.0) factor else 1.0
         val perPiece = unitCost?.takeIf { it > 0 }?.let { Money.round2(it / f0) }
-        val r = Row(productId, name, unit, factor, qty, priceView, unitBtn, levels, unitCost, perPiece, hintView)
+        val r = Row(productId, name, unit, factor, qty, priceView, unitBtn, levels, unitCost, perPiece, hintView, expiry, expiryChip, expiryRow)
         unitBtn?.text = unit ?: levels.firstOrNull()?.name ?: "وحدة"
         holder = r
         rows.add(r)
+        paintExpiry(r)
         del.setOnClickListener {
             linesBox.removeView(card)
             rows.removeAll { it.qty === qty }
@@ -715,9 +773,9 @@ class NewInvoiceActivity : ChildActivity() {
         storedTotal = d.total
         extraRaw = d.extraChargesRaw
         loadedExtra = d.extraCharges
-        // **السطر بيتحمّل بمعرّف صنفه ومعامل وحدته وتكلفته**: من غيرهم التعديل بيفصل الفاتورة
-        // عن المخزون، وتكلفة البيع بتتغيّر مع تغيّر كارت الصنف.
-        for (l in d.lines) addRow(l.productId, l.productName, l.unit, l.price, l.unitFactor, unitCost = l.unitCost)
+        // **السطر بيتحمّل بمعرّف صنفه ومعامل وحدته وتكلفته وتاريخ صلاحيته**: من غيرهم التعديل
+        // بيفصل الفاتورة عن المخزون وعن تشغيلات الصلاحية، وتكلفة البيع بتتغيّر مع كارت الصنف.
+        for (l in d.lines) addRow(l.productId, l.productName, l.unit, l.price, l.unitFactor, unitCost = l.unitCost, expiry = l.expiry)
         // الكميات من المستند نفسه
         for (i in d.lines.indices) if (i < rows.size) {
             val q = d.lines[i].qty
@@ -746,6 +804,15 @@ class NewInvoiceActivity : ChildActivity() {
         partyId = id
         partyName.setText(name)
     }
+
+    /** للاختبار: بند كامل زي ما الشاشة بتضيفه، بتاريخ صلاحية أو من غيره. */
+    internal fun addLineForTest(name: String, qty: Double, price: Double, expiry: String? = null) {
+        addRow(null, name, "قطعة", price, 1.0, expiry = expiry)
+        rows.last().qty.setText(qty.toString())
+    }
+
+    /** للاختبار: التاريخ اللي على البند كما هو على الشاشة. */
+    internal fun lineExpiryForTest(index: Int): String? = rows.getOrNull(index)?.expiry
 
     private fun save() {
         val d = draft()
