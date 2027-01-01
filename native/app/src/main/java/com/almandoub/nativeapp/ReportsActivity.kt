@@ -120,9 +120,19 @@ class ReportsActivity : ChildActivity() {
         if (t.taxPurchases != 0.0) col.addView(row("ضريبة مشتريات", money(t.taxPurchases)))
         col.addView(row("عدد المستندات", t.invoices.toString()))
         col.addView(small("المبيعات موجبة دايمًا والمرتجع سطر لوحده، والصافي = المبيعات − المرتجعات. المستند المكرر مش بيتحسب."))
+<<<<<<< HEAD
         if (t.tax != 0.0) {
             col.addView(small("ضريبة القيمة المضافة محسوبة جوه المبيعات والمرتجعات (على إجمالي كل مستند) — السطر اللي فوق نصيبها الصافي، مش مضافة على الصافي تاني."))
         }
+=======
+        // **عمولات المناديب**: شاشة لوحدها — النسبة والمبلغ الثابت بيتحددوا فيها، والعمولة
+        // بتتجمّد على كل مستند وقت حفظه.
+        col.addView(Tokens.action(this, "عمولات المناديب").apply {
+            setOnClickListener {
+                startActivity(android.content.Intent(this@ReportsActivity, RepCommissionsActivity::class.java))
+            }
+        })
+>>>>>>> 060143d8 (Native: rep commission (frozen per document), editable paper template, item alt code)
 
         // **تقرير الأصناف**: على مستوى البنود — والفرق عن صافي الفواتير بيتقال تحت الجدول.
         val items = db.itemReport(from, to, 20)

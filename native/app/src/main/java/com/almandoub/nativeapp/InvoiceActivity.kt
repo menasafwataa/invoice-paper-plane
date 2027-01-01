@@ -197,6 +197,17 @@ class InvoiceActivity : ChildActivity() {
             col.addView(row("الفاتورة الأصلية", Tokens.ltr(num ?: rid)))
         }
         if (detail.refundCash != 0.0) col.addView(row("كاش رجع", money(detail.refundCash)))
+        // **عمولة المندوب المتجمّدة على المستند**: رقم محفوظ وقت الحفظ، مش محسوب بنسبة النهاردة.
+        if (!detail.repName.isNullOrBlank() || detail.commission != 0.0) {
+            col.addView(
+                row(
+                    "المندوب",
+                    (detail.repName ?: "—") + " · عمولة " + money(detail.commission) +
+                        (if (detail.commissionRate > 0 || detail.commissionFixed > 0)
+                            " (" + commissionBasis(detail) + ")" else ""),
+                )
+            )
+        }
         if (detail.discount != 0.0) col.addView(row("الخصم", money(detail.discount)))
         if (detail.extraCharges != 0.0) col.addView(row("إضافات", money(detail.extraCharges)))
         col.addView(
@@ -249,7 +260,7 @@ class InvoiceActivity : ChildActivity() {
     }
 
     private fun shareInvoice(detail: BackupStore.InvoiceDetail) {
-        val text = Paper.shareText(detail, StoreInfo.name(this), StoreInfo.phone(this))
+        val text = Paper.shareText(detail, PaperSettings.ctx(this))
         val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(android.content.Intent.EXTRA_TEXT, text)
@@ -262,8 +273,22 @@ class InvoiceActivity : ChildActivity() {
      * الورقة نفسها، والأرقام من `Paper` واحدة.
      */
     private fun printInvoice(detail: BackupStore.InvoiceDetail) {
+<<<<<<< HEAD
         val html = Paper.printHtml(detail, StoreInfo.name(this), StoreInfo.phone(this))
         SheetAction.print(this, html, "invoice-" + detail.number)
+=======
+        val html = Paper.printHtml(detail, PaperSettings.ctx(this))
+        val web = android.webkit.WebView(this)
+        web.settings.javaScriptEnabled = false
+        web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+        web.webViewClient = object : android.webkit.WebViewClient() {
+            override fun onPageFinished(view: android.webkit.WebView, url: String) {
+                val pm = getSystemService(android.content.Context.PRINT_SERVICE) as android.print.PrintManager
+                val adapter = view.createPrintDocumentAdapter("invoice-${detail.number}")
+                pm.print("فاتورة ${detail.number}", adapter, null)
+            }
+        }
+>>>>>>> 060143d8 (Native: rep commission (frozen per document), editable paper template, item alt code)
     }
 
     /**
@@ -271,11 +296,33 @@ class InvoiceActivity : ChildActivity() {
      * الخمسة سطور اللي على الشاشة، والعربي بيطلع صورة عشان يوصل كامل على أي طابعة.
      */
     private fun printThermal(detail: BackupStore.InvoiceDetail) {
+<<<<<<< HEAD
         val config = PrinterStore.config(this)
         PrintAction.print(
             this,
             Receipts.invoice(detail, StoreInfo.name(this), StoreInfo.phone(this), config.logo),
         )
+=======
+        val html = Paper.thermalHtml(detail, PaperSettings.ctx(this))
+        val web = android.webkit.WebView(this)
+        web.settings.javaScriptEnabled = false
+        web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+        web.webViewClient = object : android.webkit.WebViewClient() {
+            override fun onPageFinished(view: android.webkit.WebView, url: String) {
+                val pm = getSystemService(android.content.Context.PRINT_SERVICE) as android.print.PrintManager
+                val adapter = view.createPrintDocumentAdapter("receipt-${detail.number}")
+                pm.print("إيصال ${detail.number}", adapter, null)
+            }
+        }
+>>>>>>> 060143d8 (Native: rep commission (frozen per document), editable paper template, item alt code)
+    }
+
+    /** أساس العمولة كما اتسجّل على المستند: نسبة، مبلغ ثابت، أو الاتنين. */
+    private fun commissionBasis(d: BackupStore.InvoiceDetail): String {
+        val parts = ArrayList<String>()
+        if (d.commissionRate > 0) parts.add("نسبة " + num(d.commissionRate) + "٪")
+        if (d.commissionFixed > 0) parts.add("ثابت " + money(d.commissionFixed))
+        return parts.joinToString(" + ")
     }
 
     private fun typeLabel(t: String): String = when (t) {

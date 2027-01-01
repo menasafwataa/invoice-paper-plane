@@ -73,6 +73,9 @@ class SettingsActivity : ChildActivity() {
         val prices = Tokens.action(this, "قوايم الأسعار")
         prices.setOnClickListener { startActivity(android.content.Intent(this, PriceListsActivity::class.java)) }
         roleCard.addView(prices)
+        val template = Tokens.action(this, "قالب الفاتورة (الترتيب واللوجو والخط)")
+        template.setOnClickListener { startActivity(android.content.Intent(this, TemplateActivity::class.java)) }
+        roleCard.addView(template)
         val team = Tokens.action(this, "الفريق والأدوار")
         team.setOnClickListener { startActivity(android.content.Intent(this, TeamActivity::class.java)) }
         roleCard.addView(team)

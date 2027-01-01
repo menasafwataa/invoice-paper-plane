@@ -19,7 +19,11 @@ class ItemEditActivity : ChildActivity() {
     private var itemId: String? = null
     private lateinit var name: EditText
     private lateinit var code: EditText
+<<<<<<< HEAD
     private lateinit var barcode: EditText
+=======
+    private lateinit var altCode: EditText
+>>>>>>> 060143d8 (Native: rep commission (frozen per document), editable paper template, item alt code)
     private lateinit var unit: EditText
     private lateinit var unit2: EditText
     private lateinit var factor: EditText
@@ -75,6 +79,7 @@ class ItemEditActivity : ChildActivity() {
         })
         name = field(root, "الاسم", decimal = false)
         code = field(root, "الكود (اختياري)", decimal = false)
+<<<<<<< HEAD
         // **الباركود خانة لوحدها جنب زر المسح**: الكود رقم الصنف عند التاجر، والباركود هو اللي
         // على العلبة وبيتقرا بالكاميرا — مش نفس الحاجة، وصنف ممكن يكون له الاتنين.
         val barcodeRow = LinearLayout(this).apply {
@@ -91,6 +96,9 @@ class ItemEditActivity : ChildActivity() {
             setMargins(dp(6), 0, 0, 0)
         })
         root.addView(barcodeRow)
+=======
+        altCode = field(root, "الرقم البديل (اختياري) — البحث بيلاقي الصنف بيه كمان", decimal = false)
+>>>>>>> 060143d8 (Native: rep commission (frozen per document), editable paper template, item alt code)
         unit = field(root, "الوحدة (قطعة · كيلو …)", decimal = false)
         unit2 = field(root, "الوحدة الكبيرة (كرتونة …)", decimal = false)
         factor = field(root, "معامل الوحدة الكبيرة (مثال: ١٢ لو الكرتونة ١٢ قطعة)")
@@ -143,7 +151,11 @@ class ItemEditActivity : ChildActivity() {
         val d = db.itemDetail(id) ?: return
         name.setText(d.name)
         code.setText(d.code ?: "")
+<<<<<<< HEAD
         barcode.setText(d.barcode ?: "")
+=======
+        altCode.setText(d.altCode ?: "")
+>>>>>>> 060143d8 (Native: rep commission (frozen per document), editable paper template, item alt code)
         unit.setText(d.unit ?: "")
         unit2.setText(d.unit2Name ?: "")
         factor.setText(if (d.unit2Factor > 1.0) Tokens.editNumber(d.unit2Factor) else "")
@@ -165,7 +177,11 @@ class ItemEditActivity : ChildActivity() {
     private fun draft() = BackupStore.ItemDraft(
         name = name.text.toString().trim(),
         code = code.text.toString().trim().ifEmpty { null },
+<<<<<<< HEAD
         barcode = barcode.text.toString().trim().ifEmpty { null },
+=======
+        altCode = altCode.text.toString().trim().ifEmpty { null },
+>>>>>>> 060143d8 (Native: rep commission (frozen per document), editable paper template, item alt code)
         unit = unit.text.toString().trim().ifEmpty { null },
         unit2Name = unit2.text.toString().trim().ifEmpty { null },
         unit2Factor = num(factor),
