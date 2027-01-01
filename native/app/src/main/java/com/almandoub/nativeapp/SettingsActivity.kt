@@ -61,7 +61,11 @@ class SettingsActivity : ChildActivity() {
         )
         val diag = Tokens.action(this, "التشخيص (الذاكرة والسرعة)")
         diag.setOnClickListener { startActivity(android.content.Intent(this, DiagnosticsActivity::class.java)) }
+        // **السجل العام** (#183): كل اللي اتعمل في البرنامج، بفلاتر النوع والفترة ومين.
+        val logBtn = Tokens.action(this, "سجل النشاط (كل الحركات)")
+        logBtn.setOnClickListener { startActivity(android.content.Intent(this, ActivityLogActivity::class.java)) }
         roleCard.addView(diag)
+        roleCard.addView(logBtn)
         val messages = Tokens.action(this, "رسائل واتساب مجدولة")
         messages.setOnClickListener { startActivity(android.content.Intent(this, MessagesActivity::class.java)) }
         roleCard.addView(messages)
