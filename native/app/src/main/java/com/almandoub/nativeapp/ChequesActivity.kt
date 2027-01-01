@@ -39,6 +39,12 @@ class ChequesActivity : ChildActivity() {
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
+        // **البوابة الأول** (قرار مينا، ١ يناير ٢٠٢٧): «الشيكات» مدفوعة + صلاحية «الشيكات»، زي
+        // البرنامج القديم بالحرف. قبل أي قراءة من القاعدة، فالشاشة ما بتلمسش بيانات لغير المدفوع.
+        if (!PaidGate.check(this, PaidFeature.CHEQUES)) {
+            finish()
+            return
+        }
         // **بوابة الدور**: الشاشة دي للي معاه المفتاح بس.
         if (StoreInfo.blocked(this, "cheques", "الشيكات")) return
         try {

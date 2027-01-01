@@ -53,6 +53,21 @@ class PaidFeaturesTest {
     }
 
     @Test
+    fun cheques_need_both_the_permission_and_the_paid_version() {
+        // زي البرنامج القديم بالحرف: `useDenied("cheques")` للصلاحية، و`featureUnlocked("cheques")` للدفع.
+        assertNull("مدفوع + عنده الصلاحية = بيفتح", PaidFeatures.blocked(PaidFeature.CHEQUES, paid = true, roleAllows = true))
+        assertTrue(
+            "من غير دفع: رسالة النسخة المدفوعة",
+            PaidFeatures.blocked(PaidFeature.CHEQUES, paid = false, roleAllows = true)!!.contains("النسخة المدفوعة"),
+        )
+        assertTrue(
+            "من غير صلاحية: رسالة الدور حتى لو مدفوع",
+            PaidFeatures.blocked(PaidFeature.CHEQUES, paid = true, roleAllows = false)!!.contains("دورك"),
+        )
+        assertTrue("مربوطة بصلاحية «الشيكات»", PaidFeature.CHEQUES.permission == "cheques")
+    }
+
+    @Test
     fun every_paid_feature_names_a_real_permission() {
         val keys = PERMISSION_KEYS.map { it.key }.toSet()
         for (f in PaidFeature.values()) {

@@ -1,0 +1,60 @@
+package com.almandoub.nativeapp
+
+import android.content.Context
+import org.junit.After
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/**
+ * **«الشيكات» مدفوعة** (قرار مينا، ١ يناير ٢٠٢٧: «تتقفل في الجديد زي القديم»).
+ *
+ * في البرنامج القديم كانت مقفولة بالصلاحية (`useDenied("cheques")`) وبالدفع
+ * (`featureUnlocked("cheques")`). هنا نفس الاتنين، والباب بيتقفل قبل أي قراءة من القاعدة.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
+class ChequesGateTest {
+
+    init { EncryptedDb.forcePlainForTests = true }
+
+    private val ctx: Context get() = RuntimeEnvironment.getApplication()
+    private val testCode = "V2.201000000000.2099-12-31.TEST"
+
+    private fun activate() {
+        val device = StoreInfo.deviceFingerprint(ctx)
+        LicenseStore.verifier = { code, d, _ ->
+            if (code == testCode && d == device) {
+                License.Result.Ok(License.License(code, "2099-12-31", "201000000000", d))
+            } else {
+                License.Result.Bad("الكود غلط أو متعدّل.")
+            }
+        }
+        StoreInfo.saveLicense(ctx, testCode, "2099-12-31", "201000000000", device)
+    }
+
+    @After
+    fun clearVerifier() {
+        LicenseStore.resetVerifier()
+    }
+
+    @Test
+    fun the_cheques_screen_does_not_open_without_the_paid_version() {
+        AndroidDb.reset(ctx)
+        val screen = Robolectric.buildActivity(ChequesActivity::class.java).create().get()
+        assertTrue("من غير تفعيل الشاشة بتقفل", screen.isFinishing)
+    }
+
+    @Test
+    fun the_cheques_screen_opens_on_a_paid_device_with_the_permission() {
+        AndroidDb.reset(ctx)
+        activate()
+        val screen = Robolectric.buildActivity(ChequesActivity::class.java).create().get()
+        assertFalse("مدفوع + الصلاحية = الشاشة بتفتح", screen.isFinishing)
+    }
+}
