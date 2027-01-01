@@ -39,7 +39,11 @@ class ReportScreenActivity : ChildActivity() {
         to = intent.getStringExtra("to") ?: "2100-01-01"
         // **البوابة قبل أي قراءة**: تقرير الأرباح مدفوع ومحتاج صلاحية «الأرباح»، وباقي التقارير
         // محتاجة صلاحية «التقارير». الشاشة بتقفل وترجع لو ممنوع — مفيش رقم أرباح بيتعرض لحد.
-        val gate = if (kind == Reports.Kind.PROFIT) PaidFeature.PROFIT else null
+        val gate = when (kind) {
+            Reports.Kind.PROFIT -> PaidFeature.PROFIT
+            Reports.Kind.AGING -> PaidFeature.AGING
+            else -> null
+        }
         if (gate != null) {
             profitGrant = PaidGate.grant(this, gate)
             if (profitGrant == null) {

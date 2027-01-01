@@ -63,6 +63,14 @@ class PaidEntitlementTest {
     }
 
     @Test
+    fun aging_is_paid_and_its_grant_does_not_open_the_profit_report() {
+        val aging = PaidEntitlement.grant(PaidFeature.AGING, Entitlement.Paid("2027-06-30", "ABCDE-FGHIJ", 10))!!
+        assertTrue("بيفتح أعمار الديون", aging.covers(PaidFeature.AGING))
+        assertTrue("ما بيفتحش الأرباح", !aging.covers(PaidFeature.PROFIT))
+        assertTrue("وما بيفتحش Excel", !aging.covers(PaidFeature.EXCEL))
+    }
+
+    @Test
     fun every_paid_feature_has_a_permission_and_a_label() {
         val keys = PERMISSION_KEYS.map { it.key }.toSet()
         for (f in PaidFeature.values()) {
