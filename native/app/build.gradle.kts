@@ -85,6 +85,8 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // **desugaring**: minSdk 23 بيحتاج java.time وjava.util.Base64 على أندرويد ٦-٨.
+        isCoreLibraryDesugaringEnabled = true
     }
     kotlinOptions {
         jvmTarget = "17"
@@ -106,6 +108,7 @@ android {
 }
 
 dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
     implementation("org.jetbrains.kotlin:kotlin-stdlib:1.9.24")
     // **FileProvider** لمشاركة الـPDF كـcontent:// (مشاركة الفاتورة والسند والكشف).
     implementation("androidx.core:core:1.13.1")
