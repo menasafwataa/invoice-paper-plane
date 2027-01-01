@@ -54,8 +54,10 @@ class StoreInfoRoleCacheTest {
     fun changing_the_role_clears_the_cache_and_the_new_role_applies() {
         StoreInfo.warmRole(ctx)
         assertTrue("المالك بيشوف الأرباح", StoreInfo.can(ctx, "profits"))
-        assertNull(StoreInfo.setRolePin(ctx, "4321"))
-        assertNull("تغيير الدور للمندوب", StoreInfo.changeRole(ctx, Role.REP, "4321"))
+        // **الرقم السري ٦ أرقام على الأقل** (`RoleSwitch.PIN_MIN`) — «4321» بيرجع «٦ أرقام على الأقل»
+        // وده اللي كان بيفشّل التست، مش الكاش.
+        assertNull(StoreInfo.setRolePin(ctx, "432100"))
+        assertNull("تغيير الدور للمندوب", StoreInfo.changeRole(ctx, Role.REP, "432100"))
         assertEquals("الدور الجديد بيتقرا من الكاش المتفضّي", Role.REP.key, StoreInfo.role(ctx))
         assertFalse("المندوب مش بيشوف الأرباح", StoreInfo.can(ctx, "profits"))
     }
