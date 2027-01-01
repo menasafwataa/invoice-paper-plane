@@ -34,6 +34,16 @@ class MainActivity : Activity() {
     private lateinit var adapter: ArrayAdapter<String>
     private lateinit var empty: TextView
     private var tilesBox: LinearLayout? = null
+
+    private companion object {
+        /**
+         * **ارتفاع البلاطة** (dp) — ثابت لكل البلاطات على كل الشاشات.
+         *
+         * قبل كده كان `WRAP_CONTENT`: على تليفون مينا مجموع الهيدر والقايمة عدّى الشاشة،
+         * فآخر سطر اتقاس بالمساحة الفاضلة وطلع شريط رفيع من غير نص.
+         */
+        const val TILE_HEIGHT_DP = 96
+    }
     /** حاوية بانر الإعلان تحت الدوك — `null` على جهاز مدفوع أو لو الإعلانات مقفولة. */
     private var adSlot: LinearLayout? = null
 
@@ -183,7 +193,15 @@ class MainActivity : Activity() {
             }
             addView(chipsRow)
         }
-        root.addView(heroTile, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        // **كل اللي فوق القايمة بقى «هيدر» جوه القايمة نفسها** (٢ يناير ٢٠٢٧): على تليفون مينا
+        // (٧٢٠×١٦٠٤) مجموع الهيدر + القايمة كان أكبر من الشاشة، فآخر سطر بلاطات كان بيتقاس
+        // بالمساحة الفاضلة (AT_MOST) ويرجع «pill» من غير نص. الهيدر بيسكرول مع القايمة،
+        // فمفيش سطر بيتضغط ومفيش بلاطة بتتقص.
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        header.addView(heroTile, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             setMargins(24, 8, 24, 12)
         })
 
@@ -196,7 +214,7 @@ class MainActivity : Activity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setPadding(dp(8), 0, dp(8), 4)
         }
-        root.addView(tilesBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        header.addView(tilesBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         search = Tokens.field(this).apply {
             hint = getString(R.string.search_hint)
@@ -204,7 +222,7 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(10), dp(14), dp(14))
             textSize = 14f
         }
-        root.addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        header.addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         // **صف الفلتر**: الزرار بيقول الفلتر الشغّال، ودوسه بيفتح الاختيارات. الفلتر كله
         // بيتنفّذ في SQL على كل النتائج، مش على الصفحة اللي متحمّلة.
@@ -221,10 +239,10 @@ class MainActivity : Activity() {
             setPadding(dp(8), dp(6), dp(8), dp(2))
             addView(filterChip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        root.addView(filterRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        header.addView(filterRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         updateFilterLabel()
         // **عندي كود دخول** — للجهاز الجديد اللي داخل بكود من صاحب الحساب.
-        root.addView(Tokens.action(this, "عندي كود دخول").apply {
+        header.addView(Tokens.action(this, "عندي كود دخول").apply {
             setOnClickListener { startActivity(Intent(this@MainActivity, JoinActivity::class.java)) }
         })
 
@@ -241,10 +259,13 @@ class MainActivity : Activity() {
         list.layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         )
+        // **الهيدر بيسكرول مع القايمة**: مفيش سطر بيتضغط لما الشاشة تبقى قصيرة.
+        list.addHeaderView(header, null, false)
         root.addView(list)
         // **الزرار العايم ما يغطّيش سطر**: القايمة بتسيب تحتها مساحة الزرار (٥٨) + ١٦،
         // وإلا آخر فاتورة بتستخبى وراه.
-        list.setPadding(dp(8), 0, dp(8), dp(58 + 16))
+        // الدوك (٦٢dp) + الزرار العايم (٥٨dp) + هامش — الأرقام هنا لأن الدوك بيتبني تحت.
+        list.setPadding(dp(8), 0, dp(8), dp(62 + 58 + 24))
         list.clipToPadding = false
 
         // **سطر الفاتورة كارت من الثيم**: بلاطة ورقية بحافة وظل، الاسم والرقم يمين،
@@ -367,7 +388,9 @@ class MainActivity : Activity() {
         // محتوى الشاشة بياخد حشو تحت بمقاسهم عشان آخر سطر ما يتغطاش.
         val d = resources.displayMetrics.density
         val dockH = (62 * d).toInt()
-        root.setPadding(0, 0, 0, dockH + (16 * d).toInt())
+        // **مساحة تحت القايمة**: الدوك + الزرار العايم + هامش — مفيش بلاطة ولا سطر فاتورة
+        // بيتغطى بالزرار. الحشو على القايمة نفسها عشان يفضل جوه السكرول.
+        root.setPadding(0, 0, 0, 0)
 
         val frame = android.widget.FrameLayout(this)
         frame.addView(root, android.widget.FrameLayout.LayoutParams(
@@ -558,7 +581,9 @@ class MainActivity : Activity() {
                 layoutDirection = View.LAYOUT_DIRECTION_RTL
             }
             for (j in i until minOf(i + 3, barViews.size)) {
-                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                // **ارتفاع ثابت لكل بلاطة**: كل البلاطات بنفس المقاس على أي شاشة، ومفيش
+                // سطر بيتقاس بالمساحة الفاضلة فيطلع «pill» من غير نص.
+                val lp = LinearLayout.LayoutParams(0, dp(TILE_HEIGHT_DP), 1f)
                 lp.setMargins(dp(4), dp(4), dp(4), dp(4))
                 row.addView(barViews[j], lp)
             }
