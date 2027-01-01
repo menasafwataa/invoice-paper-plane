@@ -69,7 +69,9 @@ class ImportActivity : ChildActivity() {
         "cost_price" -> "سعر التكلفة"
         "stock_qty" -> "المخزون"
         "reorder_level" -> "حد الطلب"
-        else -> f
+        // **مفتاح جديد ما يطلعش إنجليزي** (٢ يناير ٢٠٢٧): الاسم الخام كان بيرجع زي ما هو، فمينا
+        // كان ممكن يشوف `product_sku` على الشاشة. الاسم العام مفهوم، والعنوان الحقيقي جنبه.
+        else -> "عمود إضافي"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -86,10 +88,21 @@ class ImportActivity : ChildActivity() {
         val scroll = ScrollView(this)
         scroll.addView(col)
         setContentView(scroll)
-        Thread {
-            db = AndroidDb.get(this)
-            runOnUiThread { build() }
-        }.start()
+        // **الشاشة بتترسم على طول، والقاعدة بتتفتح أول ما نحتاجها** (٢ يناير ٢٠٢٧): قبل كده
+        // فتح شاشة الاستيراد كان بيستنى `AndroidDb.get` — وفتح القاعدة المشفّرة (Keystore +
+        // SQLCipher + `ensureAdditions`) بياخد وقت، فمينا يدوس على أيقونة الاستيراد ويلاقي شاشة
+        // فاضية والبرنامج تقيل، **قبل ما يختار أي ملف**. دلوقتي الفتح بيحصل جوّه الخيوط اللي
+        // بتقرا الملف وبتستورد بس — والشاشة نفسها ما بتلمسش القاعدة خالص.
+        build()
+    }
+
+    /**
+     * **القاعدة عند أول استخدام** — الشاشة كلها بتبني من غيرها، وكل استعمال ليها جوّه خيط
+     * خلفي (`loadInvoiceLines` · `sendLines` · `runImport`). **ممنوع تناديها من خيط الواجهة.**
+     */
+    private fun ensureDb(): BackupStore {
+        if (!this::db.isInitialized) db = AndroidDb.get(this)
+        return db
     }
 
     private fun build() {
@@ -285,6 +298,7 @@ class ImportActivity : ChildActivity() {
         status.text = "بيقرا $name…"
         Thread {
             try {
+                ensureDb()
                 val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: throw IllegalStateException("الملف مش مقروء")
                 val fmt = SheetImport.detect(bytes)
@@ -445,6 +459,7 @@ class ImportActivity : ChildActivity() {
         val snapshot = lines
         val type = invoiceType
         Thread {
+            ensureDb()
             val out = org.json.JSONArray()
             val failed = ArrayList<String>()
             // **الخرائط بتتحدّث بعد كل صنف بيتعمل** (مراجع ٢، ١ يناير ٢٠٢٧): قبل كده المطابقة كانت
@@ -653,6 +668,7 @@ class ImportActivity : ChildActivity() {
         val fallbackKind = defaultKind
         status.text = "بيستورد…"
         Thread {
+            ensureDb()
             var created = 0
             var existing = 0
             val existingNames = ArrayList<String>(3)

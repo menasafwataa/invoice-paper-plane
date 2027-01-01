@@ -79,14 +79,21 @@ object StoreInfo {
      */
     private fun identity(ctx: Context): Pair<PermissionRows, Person> {
         val store = try { AndroidDb.peek() } catch (e: Throwable) { null }
-        val rows = try { store?.permissionRows() } catch (e: Throwable) { null } ?: PermissionRows()
         val me = deviceMemberId(ctx)
+        val fallbackRole = roleOf(ctx).key
+        val hit = permCache
+        if (hit != null && hit.store === store && hit.memberId == me && hit.roleKey == fallbackRole) {
+            return hit.rows to hit.person
+        }
+        val rows = try { store?.permissionRows() } catch (e: Throwable) { null } ?: PermissionRows()
         if (me != null) syncStoreUser(store, me)
         val member = if (me != null) {
             try { store?.members()?.firstOrNull { it.id == me } } catch (e: Throwable) { null }
         } else null
-        val roleKey = member?.roleKey ?: roleOf(ctx).key
-        return rows to Person(me ?: "local", "local", Role.of(roleKey), roleKey)
+        val roleKey = member?.roleKey ?: fallbackRole
+        val person = Person(me ?: "local", "local", Role.of(roleKey), roleKey)
+        permCache = PermCache(store, me, fallbackRole, rows, person)
+        return rows to person
     }
 
     fun can(ctx: Context, key: String): Boolean {
@@ -105,6 +112,8 @@ object StoreInfo {
     fun setDeviceMemberId(ctx: Context, memberId: String) {
         val clean = memberId.trim()
         prefs(ctx).edit().putString("member_id", clean).apply()
+        // العضو اتغيّر ⇒ الكاش المحسوب على العضو القديم بقى قدام.
+        permCache = null
         syncStoreUser(try { AndroidDb.peek() } catch (e: Throwable) { null }, clean)
     }
 
@@ -221,6 +230,26 @@ object StoreInfo {
     @Volatile
     private var roleCache: String? = null
 
+    /**
+     * **كاش الصلاحيات** (٢ يناير ٢٠٢٧): `can()` كانت بتنادي `permissionRows()` و`members()` من
+     * القاعدة **في كل نداء**. الرئيسية بتسأل ٣ مرات لكل بلاطة (٢٩ بلاطة = ٨٧ قراءة) على خيط
+     * الواجهة في كل بناء للشاشة. دلوقتي القراءة مرة واحدة، و`can()` بعدها من الذاكرة.
+     *
+     * الكاش بيتشال في تلات حالات بس: الدور يتغيّر (`invalidateRole`)، العضو اللي ماسك الجهاز
+     * يتغيّر (`setDeviceMemberId`)، أو القاعدة نفسها تتبدّل (استعادة/استيراد بيعمل `store` جديد
+     * — والكاش ماسك مرجع الـstore فبيتمسح لوحده).
+     */
+    private class PermCache(
+        val store: BackupStore?,
+        val memberId: String?,
+        val roleKey: String,
+        val rows: PermissionRows,
+        val person: Person,
+    )
+
+    @Volatile
+    private var permCache: PermCache? = null
+
     /** خيط قراءة الدور — النداء الأول بس بيوصله. */
     private val roleThread: java.util.concurrent.ExecutorService =
         java.util.concurrent.Executors.newSingleThreadExecutor { r ->
@@ -291,6 +320,8 @@ object StoreInfo {
     /** يفضّى الكاش — بيتنادى عند أي تغيير في الدور. */
     fun invalidateRole() {
         roleCache = null
+        // الدور بيتغيّر ⇒ صفوف الصلاحيات والشخص المحسوبين منه بقوا قدام.
+        permCache = null
     }
 
     /**

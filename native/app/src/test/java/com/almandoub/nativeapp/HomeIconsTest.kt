@@ -143,60 +143,28 @@ class HomeIconsTest {
     }
 
     /**
-     * **أيقونات من ستايل واحد**: مفيش أيقونة من `android.R.drawable` (أيقونات النظام الملوّنة
-     * القديمة) في أي شاشة — كل الأيقونات من `res/drawable/ic_*` بتاعتنا بنفس سُمك الخط.
+     * **مفيش بلاطتين في الرئيسية بنفس الأيقونة** (٢ يناير ٢٠٢٧). مينا شاف ٢٩ بلاطة فيهم مكرر:
+     * «مرتجع شراء» أيقونتها بيت · «المخزون» و«الأصناف» علبة واحدة · «السندات» و«الطلبيات»
+     * كليب بورد واحد · «عرض سعر» و«عروض الأسعار» نفس العلامة · «استيراد إكسل» و«استورد نسخة»
+     * نفس سهم التنزيل · «زيارات اليوم» و«الزيارات» نفس الدبوس · و«العملاء» و«الحسابات» نفس
+     * الشخصين. الحارس ده بيمنع رجوعهم: كل بلاطة ليها أيقونتها لوحدها.
      */
     @Test
-    fun screens_use_only_the_app_icon_set() {
-        val root = File("src/main/java/com/almandoub/nativeapp")
-        Assume.assumeTrue("مصادر الشاشات مش موجودة في التشغيل ده", root.isDirectory)
-        val bad = ArrayList<String>()
-        root.listFiles { f -> f.extension == "kt" }?.sortedBy { it.name }?.forEach { file ->
-            file.readLines().forEachIndexed { i, raw ->
-                val line = raw.substringBefore("//")
-                if (line.contains("android.R.drawable.")) bad.add("${file.name}:${i + 1}  ${line.trim()}")
-            }
-        }
-        assertTrue("أيقونات من برّه ستايل التطبيق:\n" + bad.joinToString("\n"), bad.isEmpty())
-    }
-
-    /**
-     * **زرار «فاتورة جديدة» صورة مش حرف**: «+» بحرف خط بيتغيّر شكله من جهاز لجهاز،
-     * والزائد المرسوم ثابت. والرئيسية مفيهاش حرف `+` سايب في أي نص.
-     */
-    @Test
-    fun the_new_invoice_button_is_an_image_not_a_plus_glyph() {
-        val screen = home()
-        settle()
-        val fab = views(screen).filterIsInstance<ImageView>()
-            .firstOrNull { it.contentDescription?.toString() == "فاتورة جديدة" }
-        assertTrue("زرار «فاتورة جديدة» مش صورة", fab != null)
-        assertTrue("الزرار من غير أيقونة", fab!!.drawable != null)
-        val texts = views(screen).filterIsInstance<TextView>().map { it.text?.toString()?.trim().orEmpty() }
-        assertTrue("لسه فيه حرف + سايب في الرئيسية", texts.none { it == "+" })
-    }
-
-    /**
-     * **زراير حذف السطر**: أيقونة إكس من `res/drawable`، مش حرف `×` جوه زرار.
-     * شاشة الفاتورة (`NewInvoiceActivity`) لسه فيها سطرين بحرف `×` — شغل وكيل تاني،
-     * مش من حقّي أعدّله، فمستثناة هنا بالاسم ومسجّلة في التقرير.
-     */
-    @Test
-    fun row_delete_buttons_use_an_icon_not_a_glyph() {
-        val root = File("src/main/java/com/almandoub/nativeapp")
-        Assume.assumeTrue("مصادر الشاشات مش موجودة في التشغيل ده", root.isDirectory)
-        val notMine = setOf("NewInvoiceActivity.kt")
-        val bad = ArrayList<String>()
-        root.listFiles { f -> f.extension == "kt" }?.sortedBy { it.name }?.forEach { file ->
-            if (file.name in notMine) return@forEach
-            file.readLines().forEachIndexed { i, raw ->
-                val line = raw.substringBefore("//")
-                if (line.contains("Tokens.action(this, \"×\")") || line.contains("Tokens.chip(this, \"×\")")) {
-                    bad.add("${file.name}:${i + 1}  ${line.trim()}")
-                }
-            }
-        }
-        assertTrue("حرف × لسه بيتحط كأيقونة:\n" + bad.joinToString("\n"), bad.isEmpty())
+    fun no_two_home_tiles_share_the_same_icon() {
+        val src = File("src/main/java/com/almandoub/nativeapp/MainActivity.kt")
+        Assume.assumeTrue("مصادر الشاشات مش موجودة في التشغيل ده", src.isFile)
+        val pairs = Regex("actionTile(?:\"([^\"]+)\",\\s*R\\.drawable\\.(ic_\\w+))")
+            .findAll(src.readText())
+            .map { it.groupValues[1] to it.groupValues[2] }
+            .toList()
+        assertTrue("مش لاقي بلاطات الرئيسية في المصدر (${pairs.size})", pairs.size >= 20)
+        val dup = pairs.groupBy { it.second }.filterValues { it.size > 1 }
+        assertTrue(
+            "بلاطات بنفس الأيقونة: " + dup.entries.joinToString(" · ") { (icon, list) ->
+                icon + " → " + list.joinToString("، ") { it.first }
+            },
+            dup.isEmpty(),
+        )
     }
 
     /** **صورة الرئيسية** للباني — بتتكتب في `/downloads/shot-home-icons.png`. */

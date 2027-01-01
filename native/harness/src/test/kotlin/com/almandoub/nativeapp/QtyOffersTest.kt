@@ -152,8 +152,8 @@ class QtyOffersTest {
         val list = QtyOffers.normalize(listOf(QtyOffers.Offer(10.0, "percent", 5.0), QtyOffers.Offer(10.0, "amount", 50.0)))
         val best = QtyOffers.best(list, 12.0, 120.0, 10.0)!!
         assertEquals("amount", best.kind)
-        assertEquals("10+ ⇒ 5٪", QtyOffers.label(QtyOffers.Offer(10.0, "percent", 5.0)))
-        assertEquals("10+ ⇒ -50", QtyOffers.label(QtyOffers.Offer(10.0, "amount", 50.0)))
+        assertEquals("10+ يبقى 5٪", QtyOffers.label(QtyOffers.Offer(10.0, "percent", 5.0)))
+        assertEquals("10+ يبقى -50", QtyOffers.label(QtyOffers.Offer(10.0, "amount", 50.0)))
         assertEquals("10 + 2 هدية", QtyOffers.label(QtyOffers.Offer(10.0, "bonus", 2.0)))
     }
 }

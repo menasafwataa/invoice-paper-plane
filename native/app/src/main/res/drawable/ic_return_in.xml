@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- مرتجع شراء: سهم راجع لداخل الصندوق — خطوط بس بسُمك ١٫٨. -->
+<!-- مرتجع شراء: سهم داخل صينية — مش بيت. خطوط بس، عشان تتلوّن من الكود بلون الشاشة. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
@@ -11,12 +11,19 @@
         android:strokeWidth="1.8"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M3,9.5 12,4l9,5.5V20a1,1 0 0 1 -1,1H4a1,1 0 0 1 -1,-1z" />
+        android:pathData="M4.2,11.4 L4.2,19.4 L19.8,19.4 L19.8,11.4" />
     <path
         android:fillColor="#00000000"
         android:strokeColor="#FF000000"
         android:strokeWidth="1.8"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M16,13.5h-6M12.2,11.2 9.9,13.5l2.3,2.3" />
+        android:pathData="M12,3.8 L12,12.2" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M8.9,9.1 L12,12.2 L15.1,9.1" />
 </vector>

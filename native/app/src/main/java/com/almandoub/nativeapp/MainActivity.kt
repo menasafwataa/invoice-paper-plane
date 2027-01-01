@@ -520,7 +520,7 @@ class MainActivity : Activity() {
                 startActivity(Intent(this, BackupActivity::class.java).putExtra("mode", "export"))
             })
             // **استيراد إكسل**: عملاء وموردين أو أصناف — نفس بوابة النسخة الاحتياطية.
-            barViews.add(actionTile("استيراد إكسل", R.drawable.ic_import, Tokens.info, Tokens.skyDark) {
+            barViews.add(actionTile("استيراد إكسل", R.drawable.ic_sheet, Tokens.info, Tokens.skyDark) {
                 startActivity(Intent(this, ImportActivity::class.java))
             })
         }
@@ -566,12 +566,12 @@ class MainActivity : Activity() {
             startActivity(Intent(this, InventoryActivity::class.java))
         })
         if (StoreInfo.can(this, "orders")) {
-            barViews.add(actionTile("الطلبيات", R.drawable.ic_orders, Tokens.docOrder, Tokens.docOrderDark) {
+            barViews.add(actionTile("الطلبيات", R.drawable.ic_cart, Tokens.docOrder, Tokens.docOrderDark) {
                 startActivity(Intent(this, DocumentsActivity::class.java).putExtra("kind", DocKind.ORDER.table))
             })
         }
         if (StoreInfo.can(this, "price_lists")) {
-            barViews.add(actionTile("عروض الأسعار", R.drawable.ic_quote, Tokens.docQuote, Tokens.docQuoteDark) {
+            barViews.add(actionTile("عروض الأسعار", R.drawable.ic_quote_list, Tokens.docQuote, Tokens.docQuoteDark) {
                 startActivity(Intent(this, DocumentsActivity::class.java).putExtra("kind", DocKind.QUOTE.table))
             })
         }
@@ -609,7 +609,7 @@ class MainActivity : Activity() {
         }
         // **العملاء والموردين**: نفس شاشة الأطراف بنوعها.
         if (StoreInfo.can(this, "customers")) {
-            barViews.add(actionTile("العملاء", R.drawable.ic_accounts, Tokens.purchase, Tokens.violetDark) {
+            barViews.add(actionTile("العملاء", R.drawable.ic_employee, Tokens.purchase, Tokens.violetDark) {
                 startActivity(Intent(this, PartiesActivity::class.java).putExtra("kind", "customer"))
             })
             barViews.add(actionTile("الموردين", R.drawable.ic_supplier, Tokens.docOrder, Tokens.docOrderDark) {
@@ -617,7 +617,7 @@ class MainActivity : Activity() {
             })
         }
         // **الأصناف**: كتالوج (كود · اسم · وحدة · قسم) — مش المخزون.
-        barViews.add(actionTile("الأصناف", R.drawable.ic_inventory, Tokens.warning, Tokens.mangoDark) {
+        barViews.add(actionTile("الأصناف", R.drawable.ic_items, Tokens.warning, Tokens.mangoDark) {
             startActivity(Intent(this, ItemsCatalogActivity::class.java))
         })
         // **بحث الأصناف**: نفس الشاشة بالظبط، بس المؤشر جوه الخانة والكيبورد مفتوح.
@@ -625,7 +625,7 @@ class MainActivity : Activity() {
             startActivity(Intent(this, ItemsCatalogActivity::class.java).putExtra("search", true))
         })
         // **حركة الصنف**: نفس كارت الصنف، بس بيبدأ بمنتقي صنف.
-        barViews.add(actionTile("حركة الصنف", R.drawable.ic_activity, Tokens.purchase, Tokens.violetDark) {
+        barViews.add(actionTile("حركة الصنف", R.drawable.ic_movement, Tokens.purchase, Tokens.violetDark) {
             startActivity(Intent(this, ItemActivity::class.java))
         })
         // **المصروفات**: شاشة المصروفات الموجودة.
@@ -634,12 +634,12 @@ class MainActivity : Activity() {
         })
         // **زيارات اليوم**: نفس شاشة الزيارات بفلتر «النهاردة» (today=true).
         if (StoreInfo.can(this, "visits")) {
-            barViews.add(actionTile("زيارات اليوم", R.drawable.ic_visits, Tokens.info, Tokens.skyDark) {
+            barViews.add(actionTile("زيارات اليوم", R.drawable.ic_calendar, Tokens.info, Tokens.skyDark) {
                 startActivity(Intent(this, VisitsActivity::class.java).putExtra("today", true))
             })
         }
         if (StoreInfo.can(this, "settings")) {
-            barViews.add(actionTile("الإعدادات", R.drawable.ic_settings, Tokens.textSecondary, Tokens.textPrimary) {
+            barViews.add(actionTile("الإعدادات", R.drawable.ic_settings, Tokens.accent, Tokens.accentDark) {
                 startActivity(Intent(this, SettingsActivity::class.java))
             })
         }
@@ -1424,7 +1424,7 @@ class MainActivity : Activity() {
                         resetList()
                         val secs = (SystemClock.uptimeMillis() - importStart) / 1000
                         stats.setTextColor(Tokens.textFaint)
-                        stats.text = "استوردت $fileName (احفظ الفواتير): ${s.invoices} فاتورة · ${s.items} بند · ${s.payments} سند · $secs ثانية"
+                        stats.text = "استوردت $fileName (من برنامج تاني): ${s.invoices} فاتورة · ${s.items} بند · ${s.payments} سند · $secs ثانية"
                         loadPage()
                     }
                     return@Thread
