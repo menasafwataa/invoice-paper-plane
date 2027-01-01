@@ -74,7 +74,17 @@ class ShotsP12Test {
         store.setSetting("first_open_done", "1")
         StoreInfo.save(ctx, "محل مينا", "01000000000")
         // رخصة مدفوعة لحد تاريخ حقيقي: عشان التاريخ يبان في الإعدادات ويتأكد إنه معزول.
-        StoreInfo.saveLicense(ctx, "TEST-CODE", "2027-12-06", "01000000000", StoreInfo.deviceFingerprint(ctx))
+        // **ترخيص للعرض بس**: بنحقن تحقق مزيّف للكود ده (نفس فكرة BarcodeScanGateTest) — الترخيص
+        // الحقيقي بيتحقق بالتوقيع كل مرة، والاسكرين شوت محتاج حالة «مدفوع» عشان يبان تاريخها.
+        val device = StoreInfo.deviceFingerprint(ctx)
+        LicenseStore.verifier = { code, d, today ->
+            if (code == "V2.201000000000.2027-12-06.SHOTS" && d == device) {
+                License.Result.Ok(License.License(code, "2027-12-06", "201000000000", d))
+            } else {
+                License.Result.Bad("الكود غلط أو متعدّل.")
+            }
+        }
+        StoreInfo.saveLicense(ctx, "V2.201000000000.2027-12-06.SHOTS", "2027-12-06", "201000000000", device)
 
         val list = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         shoot(list, "p12-1-invoices")
