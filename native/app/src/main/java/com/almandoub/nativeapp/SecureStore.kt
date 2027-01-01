@@ -74,19 +74,21 @@ object SecureStore {
     }
 
     /**
-     * **هل إحنا جوه بيئة اختبار؟** (Robolectric). المفتاح البرمجي **ما بيشتغلش على تليفون حقيقي
-     * أبدًا**: لو الـKeystore وقع على جهاز حقيقي، بنرمي الاستثناء — فالبيانات تفضل بالنص القديم
-     * والبرنامج شغال، وما ينفعش حد يقرا المفتاح جنب البيانات ويفكّها.
+     * **المفتاح البرمجي لبناء التطوير/الاختبار بس** (`D6`، ١ يناير ٢٠٢٧).
+     *
+     * قبل كده كان `Build.FINGERPRINT.contains("robolectric")` — يعني **كشف بيئة وقت التشغيل**
+     * في كود الإنتاج، وأي نسخة معدّلة تقدر تخليه `true` وتشتغل بالمفتاح البرمجي (المفتاح جنب
+     * البيانات) وتعدّل البلوب. دلوقتي الربط بـ`BuildConfig.DEBUG` بس: نسخة الإصدار ما بتستخدمش
+     * المسار ده أبدًا، ولو الـKeystore وقع فيها بنرمي الاستثناء والبيانات تفضل بالشكل القديم.
      */
-    private fun isTestRun(): Boolean =
-        android.os.Build.FINGERPRINT.contains("robolectric", ignoreCase = true)
+    internal fun softwareKeyAllowed(): Boolean = BuildConfig.DEBUG
 
     /** مفتاح التشغيل: الـKeystore لو موجود، وإلا البرمجي **في الاختبارات بس**. */
     private fun key(ctx: Context): SecretKey = try {
         keystoreKey()
     } catch (e: Throwable) {
         keyFailure = e
-        if (!isTestRun()) throw e
+        if (!softwareKeyAllowed()) throw e
         softwareKey(ctx)
     }
 

@@ -24,8 +24,9 @@ object LicenseStore {
      * والاختبارات بتحقن تحقق مزيّف عشان تقيس **البوابة** من غير ما تحتاج مفتاح التوقيع الخاص.
      * الحقن ده ما بيضعّفش الفحص: الافتراضي هو التحقق الحقيقي، ومفيش أي كود في البرنامج بيغيّره.
      */
+    @androidx.annotation.VisibleForTesting
     @Volatile
-    var verifier: LicenseVerify = { code, device, today -> License.verify(code, device, today) }
+    internal var verifier: LicenseVerify = { code, device, today -> License.verify(code, device, today) }
 
     /** رجّع التحقق الحقيقي (بعد ما تستخلص اختبار بيحقن تحقق مزيّف). */
     fun resetVerifier() {
