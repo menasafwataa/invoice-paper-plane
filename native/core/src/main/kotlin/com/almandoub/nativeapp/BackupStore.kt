@@ -713,10 +713,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 str(row, "rep_id"), str(row, "rep_name"),
                 num(row, "commission_rate"), num(row, "commission_fixed"), num(row, "commission_amount"),
             ),
-                        // **عمولة المندوب متجمّدة على الصف**: النسبة والمبلغ الثابت والعمولة المحسوبة.
-                str(row, "rep_id"), str(row, "rep_name"),
-                num(row, "commission_rate"), num(row, "commission_fixed"), num(row, "commission_amount"),
-)
+        )
     }
 
     private fun projectItem(row: JSONObject, id: String?) {
@@ -2684,17 +2681,16 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val taxRate: Double = 0.0,
         /** **مبلغ الضريبة المحفوظ على المستند** — مش محسوب من نسبة الشركة الحالية. */
         val taxAmount: Double = 0.0,
-    ) {
-        /** إجمالي الفاتورة قبل الضريبة — اللي سطر «اجمالي الفاتورة» بيعرضه. */
-        val goodsTotal: Double get() = Money.round2(total - taxAmount)
-    }
         /** **المندوب على المستند** والعمولة المتجمّدة عليه وقت الحفظ. */
         val repId: String? = null,
         val repName: String? = null,
         val commissionRate: Double = 0.0,
         val commissionFixed: Double = 0.0,
         val commission: Double = 0.0,
-    )
+    ) {
+        /** إجمالي الفاتورة قبل الضريبة — اللي سطر «اجمالي الفاتورة» بيعرضه. */
+        val goodsTotal: Double get() = Money.round2(total - taxAmount)
+    }
 
     fun invoiceDetail(id: String): InvoiceDetail? {
         val head = sql.query(

@@ -273,22 +273,8 @@ class InvoiceActivity : ChildActivity() {
      * الورقة نفسها، والأرقام من `Paper` واحدة.
      */
     private fun printInvoice(detail: BackupStore.InvoiceDetail) {
-<<<<<<< HEAD
-        val html = Paper.printHtml(detail, StoreInfo.name(this), StoreInfo.phone(this))
-        SheetAction.print(this, html, "invoice-" + detail.number)
-=======
         val html = Paper.printHtml(detail, PaperSettings.ctx(this))
-        val web = android.webkit.WebView(this)
-        web.settings.javaScriptEnabled = false
-        web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
-        web.webViewClient = object : android.webkit.WebViewClient() {
-            override fun onPageFinished(view: android.webkit.WebView, url: String) {
-                val pm = getSystemService(android.content.Context.PRINT_SERVICE) as android.print.PrintManager
-                val adapter = view.createPrintDocumentAdapter("invoice-${detail.number}")
-                pm.print("فاتورة ${detail.number}", adapter, null)
-            }
-        }
->>>>>>> 060143d8 (Native: rep commission (frozen per document), editable paper template, item alt code)
+        SheetAction.print(this, html, "invoice-" + detail.number)
     }
 
     /**
@@ -296,25 +282,11 @@ class InvoiceActivity : ChildActivity() {
      * الخمسة سطور اللي على الشاشة، والعربي بيطلع صورة عشان يوصل كامل على أي طابعة.
      */
     private fun printThermal(detail: BackupStore.InvoiceDetail) {
-<<<<<<< HEAD
         val config = PrinterStore.config(this)
         PrintAction.print(
             this,
             Receipts.invoice(detail, StoreInfo.name(this), StoreInfo.phone(this), config.logo),
         )
-=======
-        val html = Paper.thermalHtml(detail, PaperSettings.ctx(this))
-        val web = android.webkit.WebView(this)
-        web.settings.javaScriptEnabled = false
-        web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
-        web.webViewClient = object : android.webkit.WebViewClient() {
-            override fun onPageFinished(view: android.webkit.WebView, url: String) {
-                val pm = getSystemService(android.content.Context.PRINT_SERVICE) as android.print.PrintManager
-                val adapter = view.createPrintDocumentAdapter("receipt-${detail.number}")
-                pm.print("إيصال ${detail.number}", adapter, null)
-            }
-        }
->>>>>>> 060143d8 (Native: rep commission (frozen per document), editable paper template, item alt code)
     }
 
     /** أساس العمولة كما اتسجّل على المستند: نسبة، مبلغ ثابت، أو الاتنين. */

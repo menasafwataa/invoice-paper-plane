@@ -81,6 +81,9 @@ data class PaperTemplate(
         const val ITEMS = "items"
         const val QTY = "qty_total"
         const val BALANCE = "balance"
+
+        /** **سطور الفترة في كشف الحساب** (رصيد سابق · مدين · دائن · الصافي) — بيانات مش سطر قالب. */
+        const val STATEMENT_PERIOD = "statement_period"
         const val NOTES = "notes"
         const val SIGNATURE = "signature"
         const val QR = "qr"
@@ -88,7 +91,8 @@ data class PaperTemplate(
         /** خيار جوّه سطر البنود: كود الصنف — مش سطر لوحده في الترتيب. */
         const val ITEM_CODE = "item_code"
 
-        val SECTION_KEYS: List<String> = listOf(LOGO, STORE, CONTACT, DOC, PARTY, DATE, ITEMS, QTY, BALANCE, NOTES, SIGNATURE, QR)
+        val SECTION_KEYS: List<String> =
+            listOf(LOGO, STORE, CONTACT, DOC, PARTY, DATE, ITEMS, QTY, BALANCE, STATEMENT_PERIOD, NOTES, SIGNATURE, QR)
 
         val DEFAULT_ORDER: List<String> = SECTION_KEYS
 
@@ -109,6 +113,7 @@ data class PaperTemplate(
             ITEMS -> "البنود"
             QTY -> "إجمالي الكمية"
             BALANCE -> "سطور الرصيد (الخمسة)"
+            STATEMENT_PERIOD -> "سطور الفترة في كشف الحساب"
             NOTES -> "الملاحظات"
             SIGNATURE -> "التوقيع"
             QR -> "رمز QR"

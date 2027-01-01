@@ -12,7 +12,6 @@ package com.almandoub.nativeapp
  */
 object Paper {
 
-<<<<<<< HEAD
     /**
      * **الرقم لوحده** بصيغة العرض `6,240.00` — للخانات اللي بتتحوّل لرقم تاني (خانة سعر،
      * بحث، حساب)، لأن رمز العملة جوه خانة بيمنع قراءتها كرقم.
@@ -24,7 +23,7 @@ object Paper {
      * الرمز من [Currency] (اللي بيتقرا من إعدادات البرنامج)، مش من أي مكان تاني.
      */
     fun money(v: Double): String = amount(v) + Currency.suffix()
-=======
+
     /** كل اللي الورقة محتاجاه من بره المستند: المحل واللوجو والقالب. */
     data class Ctx(
         val storeName: String,
@@ -35,8 +34,6 @@ object Paper {
         val template: PaperTemplate = PaperTemplate.DEFAULT,
     )
 
-    fun money(v: Double): String = String.format(java.util.Locale.US, "%,.2f", v)
->>>>>>> 060143d8 (Native: rep commission (frozen per document), editable paper template, item alt code)
 
     /** رقم أو كود في اتجاه LTR معزول — جوه نص عربي أو جوه HTML. */
     fun ltr(s: String): String = "\u2066" + s + "\u2069"
@@ -411,41 +408,18 @@ ${body}<hr>
                 PaperTemplate.DATE -> head.append("<div>تاريخ الطباعة: " + esc(dateText(java.time.Instant.now().toString())) + "</div>\n")
             }
         }
+        // **سطور الفترة** — بيانات مش سطور قالب: بتتحط جوه قسم «سطور الفترة»، وظاهرة افتراضيًا
+        // بنفس شكل الورقة الحالية بالحرف.
+        val sumBlock = if (tpl.shows(PaperTemplate.STATEMENT_PERIOD)) {
+            "\n  <div><span>رصيد سابق</span><span>" + money(st.opening) + "</span></div>" +
+                "\n  <div><span>إجمالي مدين (الفترة)</span><span>" + money(st.debit) + "</span></div>" +
+                "\n  <div><span>إجمالي دائن (الفترة)</span><span>" + money(st.credit) + "</span></div>" +
+                "\n  <div><span>الصافي (الفترة)</span><span>" + money(st.net) + "</span></div>\n"
+        } else ""
         val sign = if (tpl.shows(PaperTemplate.SIGNATURE)) signatureBlock() else ""
         val align = tpl.alignCss()
         val sf = tpl.bodyPx(PaperKind.STATEMENT) / 12.0
         return """
-<<<<<<< HEAD
-            <html dir="rtl"><head><meta charset="utf-8">
-            <style>
-              @page { size: A4; margin: 12mm; }
-              body { font-family: sans-serif; font-size: 12px; color: #000; }
-              h2 { margin: 0 0 4px 0; }
-              table { width: 100%; border-collapse: collapse; margin-top: 6px; }
-              th, td { border-bottom: 1px solid #bbb; padding: 3px 4px; text-align: right; }
-              .sum { margin-top: 8px; font-size: 13px; }
-              .sum div { display: flex; justify-content: space-between; padding: 2px 0; }
-            </style></head><body>
-            <h2>${esc(storeName.ifBlank { "كشف حساب" })}</h2>
-            ${if (storePhone.isNotBlank()) "<div>ت: <span dir=\"ltr\">" + esc(storePhone) + "</span></div>" else ""}
-            <div>كشف حساب: ${esc(st.name)} — ${if (st.kind == "supplier") "مورد" else "عميل"}</div>
-            <div>تاريخ الطباعة: ${esc(dateText(java.time.Instant.now().toString()))}</div>
-            $period
-            <table>
-              <tr><th>التاريخ</th><th>الحركة</th><th>المبلغ</th><th>الرصيد</th></tr>
-              $rows
-            </table>
-            <div class="sum">
-              <div><span>رصيد سابق</span><span>${money(st.opening)}</span></div>
-              ${if (st.taxTotal != 0.0) "<div><span>ضريبة القيمة المضافة</span><span>" + money(st.taxTotal) + "</span></div>" else ""}
-              <div><span>إجمالي مدين (الفترة)</span><span>${money(st.debit)}</span></div>
-              <div><span>إجمالي دائن (الفترة)</span><span>${money(st.credit)}</span></div>
-              <div><span>الصافي (الفترة)</span><span>${money(st.net)}</span></div>
-              <div><span>الرصيد الحالي</span><span>${money(st.closing)}</span></div>
-            </div>
-            </body></html>
-        """.trimIndent()
-=======
 <html dir="rtl"><head><meta charset="utf-8">
 <style>
   @page { size: A4; margin: 12mm; }
@@ -462,10 +436,7 @@ ${head}$period<table>
   <tr><th>التاريخ</th><th>الحركة</th><th>المبلغ</th><th>الرصيد</th></tr>
   $rows
 </table>
-<div class="sum">
-  <div><span>الرصيد الافتتاحي</span><span>${money(st.opening)}</span></div>
-  <div><span>الرصيد الحالي</span><span>${money(st.closing)}</span></div>
-</div>
+<div class="sum">$sumBlock</div>
 $sign</body></html>
 """.trimIndent()
     }
@@ -513,7 +484,6 @@ $sign</body></html>
 ${head}<table>$rows</table>
 $notes$sign</body></html>
 """.trimIndent()
->>>>>>> 060143d8 (Native: rep commission (frozen per document), editable paper template, item alt code)
     }
 
     /**

@@ -409,16 +409,12 @@ class NewInvoiceActivity : ChildActivity() {
 
     private fun recalc() {
         val d = draft()
-<<<<<<< HEAD
+        val commission = d.commission
         totalView.text = "الإجمالي: ${Paper.money(d.total)}" +
             // **سطر الضريبة في شاشة الإدخال**: بيتقال قبل الحفظ، وما يظهرش خالص لو النسبة صفر.
             (if (d.tax != 0.0) "  ·  ضريبة القيمة المضافة ${Paper.money(d.tax)} (" + taxRateText(d.taxRate) + "٪)" else "") +
-            "  ·  البنود: ${d.lines.size}"
-=======
-        val commission = d.commission
-        totalView.text = "الإجمالي: ${Paper.money(d.total)}  ·  البنود: ${d.lines.size}" +
+            "  ·  البنود: ${d.lines.size}" +
             (if (commission != 0.0) "  ·  عمولة المندوب: " + Paper.money(commission) else "")
->>>>>>> 060143d8 (Native: rep commission (frozen per document), editable paper template, item alt code)
         val stored = storedTotal
         val diff = if (stored != null) Money.round2(stored - d.computedTotal) else 0.0
         if (stored != null && Math.abs(diff) > 0.004) {
@@ -450,7 +446,6 @@ class NewInvoiceActivity : ChildActivity() {
         minimumHeight = 0
     }
 
-<<<<<<< HEAD
     private fun addRow(
         productId: String?,
         name: String,
@@ -461,10 +456,8 @@ class NewInvoiceActivity : ChildActivity() {
         costNote: String? = null,
         onHand: Double? = null,
         expiry: String? = null,
+        code: String? = null,
     ) {
-=======
-    private fun addRow(productId: String?, name: String, unit: String?, price: Double, factor: Double = 1.0, code: String? = null) {
->>>>>>> 060143d8 (Native: rep commission (frozen per document), editable paper template, item alt code)
         // **السطر كارت** زي القوايم، والاسم بحبر أساسي مقروء في الشمس.
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -707,7 +700,6 @@ class NewInvoiceActivity : ChildActivity() {
         fun fill(q: String?) {
             list.removeAllViews()
             for (p in db.itemsPage(0, 15, q)) {
-<<<<<<< HEAD
                 // **«المتاح» تحت اسم الصنف**: الرقم مع الصف في نفس الاستعلام (مش استعلام لكل صنف)،
                 // وبالوحدة الصغرى. الصفر بلون هادي مش أحمر.
                 val card = LinearLayout(this).apply {
@@ -715,11 +707,7 @@ class NewInvoiceActivity : ChildActivity() {
                     layoutDirection = View.LAYOUT_DIRECTION_RTL
                 }
                 card.addView(Tokens.action(this, "").apply {
-                    text = p.name
-=======
-                list.addView(Tokens.action(this, "").apply {
-                    text = (if (p.code.isNullOrBlank()) "" else "[" + p.code + "] ") + p.name + " — متاح " + Paper.money(p.onHand)
->>>>>>> 060143d8 (Native: rep commission (frozen per document), editable paper template, item alt code)
+                    text = (if (p.code.isNullOrBlank()) "" else "[" + p.code + "] ") + p.name
                     textSize = 13f
                     setOnClickListener {
                         val isSale = type == "cash_sale" || type == "credit_sale"
@@ -738,6 +726,7 @@ class NewInvoiceActivity : ChildActivity() {
                                     "من غير تكلفة — اكتب تكلفة الصنف في كارت الصنف أو سجّل شراءه"
                                 },
                                 onHand = p.onHand,
+                                code = p.code,
                             )
                         } else {
                             // **على الشراء**: آخر سعر شراء من نفس المورد ← آخر سعر شراء من أي مورد
@@ -751,12 +740,8 @@ class NewInvoiceActivity : ChildActivity() {
                                 "card" -> "مفيش شراء سابق للصنف — السعر من كارت الصنف"
                                 else -> "مفيش شراء سابق ولا تكلفة على الكارت — اكتب سعر الشراء"
                             }
-                            addRow(p.id, p.name, p.unit, start.price, costNote = note, onHand = p.onHand)
+                            addRow(p.id, p.name, p.unit, start.price, costNote = note, onHand = p.onHand, code = p.code)
                         }
-<<<<<<< HEAD
-=======
-                        addRow(p.id, p.name, p.unit, price, code = p.code)
->>>>>>> 060143d8 (Native: rep commission (frozen per document), editable paper template, item alt code)
                         (scroll.parent as? android.app.Dialog)?.dismiss()
                     }
                 })

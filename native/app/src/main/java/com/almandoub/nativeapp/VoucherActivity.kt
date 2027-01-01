@@ -147,9 +147,6 @@ class VoucherActivity : ChildActivity() {
                     )
                 }
             })
-            root.addView(Tokens.action(this, "طباعة السند").apply {
-                setOnClickListener { printVoucher() }
-            })
             root.addView(Tokens.action(this, "").apply {
                 text = "احذف السند"
                 setOnClickListener { confirmDelete() }
@@ -295,7 +292,6 @@ class VoucherActivity : ChildActivity() {
             .show()
     }
 
-<<<<<<< HEAD
     /** **السند على الطابعة مباشرة**: نفس أرقام الشاشة، ومن غير شاشة طباعة أندرويد. */
     private fun printVoucher() {
         val id = voucherId ?: return
@@ -313,23 +309,6 @@ class VoucherActivity : ChildActivity() {
             this,
             Receipts.voucher(v, StoreInfo.name(this), StoreInfo.phone(this), linked, PrinterStore.config(this).logo),
         )
-=======
-    /** السند على الورق: رأس القالب + الطرف والمبلغ وطريقة الدفع والفاتورة المربوط بيها. */
-    private fun printVoucher() {
-        val id = voucherId ?: return
-        val v = db.voucher(id) ?: return
-        val linked = v.invoiceId?.let { db.invoiceNumber(it) }
-        val html = Paper.voucherHtml(v, PaperSettings.ctx(this, ""), linked)
-        val web = android.webkit.WebView(this)
-        web.settings.javaScriptEnabled = false
-        web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
-        web.webViewClient = object : android.webkit.WebViewClient() {
-            override fun onPageFinished(view: android.webkit.WebView, url: String) {
-                val pm = getSystemService(android.content.Context.PRINT_SERVICE) as android.print.PrintManager
-                pm.print("سند ${v.number}", view.createPrintDocumentAdapter("voucher-${v.number}"), null)
-            }
-        }
->>>>>>> 060143d8 (Native: rep commission (frozen per document), editable paper template, item alt code)
     }
 
     private fun confirmDelete() {
