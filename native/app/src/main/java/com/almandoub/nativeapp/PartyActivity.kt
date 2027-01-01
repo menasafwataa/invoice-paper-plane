@@ -11,6 +11,9 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.almandoub.nativeapp.printing.PrintAction
+import com.almandoub.nativeapp.printing.PrinterStore
+import com.almandoub.nativeapp.printing.Receipts
 
 /** كشف حساب طرف واحد: افتتاحي، حركات بالترتيب، ورصيد بعد كل حركة. */
 class PartyActivity : ChildActivity() {
@@ -80,6 +83,24 @@ class PartyActivity : ChildActivity() {
                         pm.print("كشف ${st.name}", view.createPrintDocumentAdapter("statement"), null)
                     }
                 }
+            }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        actions.addView(Tokens.action(this, "").apply {
+            text = "طباعة ESC/POS"
+            setOnClickListener {
+                // **على الطابعة الحرارية مباشرة** — نفس أرقام الشاشة، وبنفس الفترة المختارة.
+                val config = PrinterStore.config(this@PartyActivity)
+                PrintAction.print(
+                    this@PartyActivity,
+                    Receipts.statement(
+                        st,
+                        StoreInfo.name(this@PartyActivity),
+                        StoreInfo.phone(this@PartyActivity),
+                        from = fromIso,
+                        to = toIso,
+                        logo = config.logo,
+                    ),
+                )
             }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         actions.addView(Tokens.action(this, "").apply {

@@ -12,6 +12,9 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.almandoub.nativeapp.printing.PrintAction
+import com.almandoub.nativeapp.printing.PrinterStore
+import com.almandoub.nativeapp.printing.Receipts
 
 /**
  * **سند قبض أو صرف**: الطرف والمبلغ والطريقة والتاريخ، وممكن يتربط بفاتورة.
@@ -126,6 +129,9 @@ class VoucherActivity : ChildActivity() {
 
         root.addView(Tokens.action(this, "احفظ", primary = true).apply { setOnClickListener { save() } })
         if (voucherId != null) {
+            root.addView(Tokens.action(this, "طباعة السند").apply {
+                setOnClickListener { printVoucher() }
+            })
             root.addView(Tokens.action(this, "").apply {
                 text = "احذف السند"
                 setOnClickListener { confirmDelete() }
@@ -269,6 +275,25 @@ class VoucherActivity : ChildActivity() {
                 }.start()
             }
             .show()
+    }
+
+    /** **السند على الطابعة مباشرة**: نفس أرقام الشاشة، ومن غير شاشة طباعة أندرويد. */
+    private fun printVoucher() {
+        val id = voucherId ?: return
+        val v = try {
+            db.voucher(id)
+        } catch (e: Throwable) {
+            null
+        }
+        if (v == null) {
+            Tokens.dialog(this).setMessage("مش قادر يقرا السند").setPositiveButton("تمام", null).show()
+            return
+        }
+        val linked = v.invoiceId?.let { runCatching { db.invoiceNumber(it) }.getOrNull() }
+        PrintAction.print(
+            this,
+            Receipts.voucher(v, StoreInfo.name(this), StoreInfo.phone(this), linked, PrinterStore.config(this).logo),
+        )
     }
 
     private fun confirmDelete() {

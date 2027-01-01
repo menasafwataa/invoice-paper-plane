@@ -8,6 +8,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.almandoub.nativeapp.printing.PrintingSettingsActivity
 
 /**
  * الإعدادات: الدور (مالك/مدير/مشرف/مندوب) والنسخة المدفوعة.
@@ -63,6 +64,9 @@ class SettingsActivity : ChildActivity() {
         val messages = Tokens.action(this, "رسائل واتساب مجدولة")
         messages.setOnClickListener { startActivity(android.content.Intent(this, MessagesActivity::class.java)) }
         roleCard.addView(messages)
+        val printing = Tokens.action(this, "طباعة الإيصالات")
+        printing.setOnClickListener { startActivity(android.content.Intent(this, PrintingSettingsActivity::class.java)) }
+        roleCard.addView(printing)
         val labels = Tokens.action(this, "طباعة ليبل")
         labels.setOnClickListener { startActivity(android.content.Intent(this, LabelActivity::class.java)) }
         roleCard.addView(labels)

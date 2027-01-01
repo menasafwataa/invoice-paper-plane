@@ -6,6 +6,13 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
 
+    <!-- الطباعة: بلوتوث كلاسيكي (SPP) أو شبكة (IP:9100) أو USB. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+
     <application
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -48,6 +55,11 @@
             android:name=".BackupActivity"
             android:exported="false"
             android:label="نسخة احتياطية" />
+
+        <activity
+            android:name=".printing.PrintingSettingsActivity"
+            android:exported="false"
+            android:label="الطباعة" />
 
         <activity
             android:name=".FirstOpenActivity"

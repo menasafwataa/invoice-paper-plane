@@ -10,6 +10,9 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.almandoub.nativeapp.printing.PrintAction
+import com.almandoub.nativeapp.printing.PrinterStore
+import com.almandoub.nativeapp.printing.Receipts
 
 /**
  * شاشة الفاتورة: الرأس والبنود والأرقام — كل رقم منها جاي من طبقة الرقم الواحد (`BackupStore`)،
@@ -203,14 +206,14 @@ class InvoiceActivity : ChildActivity() {
         }
 
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 18, 0, 0) }
-        val share = Tokens.action(this, "مشاركة", primary = true)
+        val share = Tokens.action(this, "مشاركة")
         share.setOnClickListener { shareInvoice(detail) }
-        val print = Tokens.action(this, "طباعة")
-        print.setOnClickListener { printInvoice(detail) }
-        val thermal = Tokens.action(this, "طباعة حرارية").apply {
-            setOnClickListener { printThermal(detail) }
-        }
-        actions.addView(share); actions.addView(print); actions.addView(thermal)
+        // **دوسة الطباعة بتروح للطابعة على طول** — من غير شاشة طباعة أندرويد (زي البرنامج القديم).
+        val print = Tokens.action(this, "طباعة", primary = true)
+        print.setOnClickListener { printThermal(detail) }
+        val a4 = Tokens.action(this, "ورقة A4")
+        a4.setOnClickListener { printInvoice(detail) }
+        actions.addView(share); actions.addView(print); actions.addView(a4)
         col.addView(actions)
 
         ActivityLogView.build(this, detail.id)?.let { col.addView(it) }
@@ -240,19 +243,16 @@ class InvoiceActivity : ChildActivity() {
         }
     }
 
-    /** إيصال ٨٠ مم على طابعة المندوب. */
+    /**
+     * **الإيصال على طابعة المندوب**: ESC/POS مباشرة على البلوتوث (أو الشبكة أو USB) — نفس
+     * الخمسة سطور اللي على الشاشة، والعربي بيطلع صورة عشان يوصل كامل على أي طابعة.
+     */
     private fun printThermal(detail: BackupStore.InvoiceDetail) {
-        val html = Paper.thermalHtml(detail, StoreInfo.name(this), StoreInfo.phone(this))
-        val web = android.webkit.WebView(this)
-        web.settings.javaScriptEnabled = false
-        web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
-        web.webViewClient = object : android.webkit.WebViewClient() {
-            override fun onPageFinished(view: android.webkit.WebView, url: String) {
-                val pm = getSystemService(android.content.Context.PRINT_SERVICE) as android.print.PrintManager
-                val adapter = view.createPrintDocumentAdapter("receipt-${detail.number}")
-                pm.print("إيصال ${detail.number}", adapter, null)
-            }
-        }
+        val config = PrinterStore.config(this)
+        PrintAction.print(
+            this,
+            Receipts.invoice(detail, StoreInfo.name(this), StoreInfo.phone(this), config.logo),
+        )
     }
 
     private fun typeLabel(t: String): String = when (t) {
