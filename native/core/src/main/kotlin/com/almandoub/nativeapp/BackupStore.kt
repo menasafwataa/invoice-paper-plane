@@ -1162,11 +1162,13 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val exists = sql.query("SELECT 1 FROM parties WHERE id = ? LIMIT 1", listOf(id)).isNotEmpty()
         if (exists) return id
         sql.transaction {
+            // **الفهرس الأول**: لو محتاج بناء، يتبني على الأطراف اللي موجودة قبل ما الطرف
+            // الجديد يتكتب — فيدخل هو مرة واحدة بس من `indexParty` اللي تحت.
+            ensurePartyIndex()
             val obj = partyJson(id, draft)
             appendRow(partyTable(draft.kind), obj)
             projectParty(obj, id, draft.kind)
             // **فهرس البحث**: الطرف الجديد يدخل الفهرس في نفس المعاملة.
-            ensurePartyIndex()
             indexParty(id)
             // **رصيد الطرف الجديد بس** (الافتتاحي بيدخل سلسلته) — مش حساب القاعدة كلها.
             recomputeAffected(emptyList(), listOf(id), emptyList(), emptyList())
@@ -2779,8 +2781,10 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         if (partyIndexKind() == "none") return
         val r = sql.query("SELECT rowid, COALESCE(name,'') FROM parties WHERE id = ? LIMIT 1", listOf(id)).firstOrNull() ?: return
         val rid = (r[0] as? Number)?.toLong() ?: return
+        // **OR REPLACE**: بناء الفهرس بيفهرس كل الأطراف — بما فيهم اللي لسه اتكتب في نفس
+        // المعاملة — فالطرف ممكن يوصل هنا وهو مفهرس خلاص. الاستبدال بيمنع تصادم الـrowid.
         sql.exec(
-            "INSERT INTO party_fts(rowid, norm, party_id) VALUES(?,?,?)",
+            "INSERT OR REPLACE INTO party_fts(rowid, norm, party_id) VALUES(?,?,?)",
             listOf(rid, normalizeSearch(r[1] as? String ?: ""), id),
         )
     }
