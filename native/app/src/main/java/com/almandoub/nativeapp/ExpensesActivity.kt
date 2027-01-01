@@ -52,7 +52,10 @@ class ExpensesActivity : ChildActivity() {
         }
         bar.addView(Tokens.action(this, "إضافة مصروف", primary = true).apply { setOnClickListener { add() } },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        bar.addView(Tokens.action(this, "طباعة").apply { setOnClickListener { print() } },
+        bar.addView(Tokens.action(this, "طباعة").apply { setOnClickListener { output(false) } },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        // **مشاركة كـPDF** (#118): نفس ورقة الطباعة.
+        bar.addView(Tokens.action(this, "مشاركة PDF").apply { setOnClickListener { output(true) } },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(bar)
 
@@ -264,7 +267,7 @@ class ExpensesActivity : ChildActivity() {
             .show()
     }
 
-    private fun print() {
+    private fun output(share: Boolean) {
         Thread {
             val list = try { AndroidDb.get(this).expenses(from, to, 2000) } catch (e: Throwable) { emptyList() }
             val sheet = Reports.Sheet(
@@ -289,6 +292,10 @@ class ExpensesActivity : ChildActivity() {
             )
             val html = Reports.html(sheet, StoreInfo.name(this), thermal = false)
             runOnUiThread {
+                if (share) {
+                    PdfShare.share(this, html, "تقرير-المصروفات")
+                    return@runOnUiThread
+                }
                 val web = android.webkit.WebView(this)
                 web.settings.javaScriptEnabled = false
                 web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)

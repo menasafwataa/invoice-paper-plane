@@ -51,6 +51,10 @@ class ExpiryReportActivity : ChildActivity() {
         bar.addView(Tokens.action(this, "طباعة").apply {
             setOnClickListener { print() }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        // **مشاركة كـPDF** (#118): نفس الورقة اللي بتتطبع بالحرف.
+        bar.addView(Tokens.action(this, "مشاركة PDF").apply {
+            setOnClickListener { sharePdf() }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         bar.addView(Tokens.action(this, "تحديث").apply {
             setOnClickListener { load() }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -191,9 +195,9 @@ class ExpiryReportActivity : ChildActivity() {
         if (v == Math.floor(v) && !v.isInfinite()) v.toLong().toString()
         else String.format(java.util.Locale.US, "%.2f", v)
 
-    /** الطباعة: نفس الصفوف والأرقام اللي على الشاشة، على ورقة. */
-    private fun print() {
-        val r = report ?: return
+    /** ورقة التقرير: نفس الصفوف والأرقام اللي على الشاشة — الطباعة والمشاركة بياخدوا منها. */
+    private fun html(): String? {
+        val r = report ?: return null
         val rows = StringBuilder()
         for (row in r.rows) {
             val unit = row.unit?.takeIf { it.isNotBlank() } ?: ""
@@ -207,7 +211,7 @@ class ExpiryReportActivity : ChildActivity() {
         for (b in r.buckets) {
             totals.append("<tr><td>" + esc(b.label) + "</td><td>" + b.count + "</td><td>" + num(b.qty) + "</td></tr>")
         }
-        val html = """
+        return """
             <!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8">
             <style>
               body { font-family: sans-serif; padding: 12px; color: #222; }
@@ -228,6 +232,16 @@ class ExpiryReportActivity : ChildActivity() {
             <div class="sub">الأصناف اللي مالها تاريخ صلاحية مش داخلة في التقرير.</div>
             </body></html>
         """.trimIndent()
+    }
+
+    /** المشاركة كـPDF (#118): نفس الورقة، ملف بيتبعت على واتساب أو بريد. */
+    private fun sharePdf() {
+        val html = html() ?: return
+        PdfShare.share(this, html, "تقرير-الصلاحيات")
+    }
+
+    private fun print() {
+        val html = html() ?: return
         val web = android.webkit.WebView(this)
         web.settings.javaScriptEnabled = false
         web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
