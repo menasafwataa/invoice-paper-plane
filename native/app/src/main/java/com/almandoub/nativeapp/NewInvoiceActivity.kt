@@ -76,6 +76,9 @@ class NewInvoiceActivity : ChildActivity() {
     private var lastGuardText = ""
     /** المندوب عدّى حد الائتمان — الحفظ مقفول لحد ما يرجّع الكمية أو المالك يعدّل. */
     private var lastCreditBlock = false
+    /** **تاريخ الفاتورة** (`yyyy-MM-dd` في القاهرة) — `null` يعني النهاردة. */
+    private var invoiceDate: String? = null
+    private var dateView: TextView? = null
     private val partFields = LinkedHashMap<String, EditText>()
 
     private class Row(
@@ -380,6 +383,16 @@ class NewInvoiceActivity : ChildActivity() {
         })
         root.addView(refRow)
         notes = Tokens.field(this).apply { hint = "ملاحظات"; textSize = 14f }
+        // **تاريخ الفاتورة**: بيتغير من هنا، والافتراضي النهاردة في القاهرة. الفاتورة القديمة
+        // بتتفتح بتاريخها هي — مش بتاريخ النهاردة (كان التعديل بينقل الفاتورة لليوم).
+        dateView = TextView(this).apply {
+            text = dateLabel()
+            textSize = 14f
+            setPadding(0, dp(10), 0, dp(4))
+            setTextColor(Tokens.textPrimary)
+            setOnClickListener { pickInvoiceDate() }
+        }
+        root.addView(dateView)
         root.addView(notes)
         footerNote = Tokens.field(this).apply {
             hint = "ملاحظة أسفل الفاتورة"
@@ -473,6 +486,46 @@ class NewInvoiceActivity : ChildActivity() {
      * **تاريخ الصلاحية على بند الشرا**: اختياري. البند اللي من غير تاريخ بيتحفظ من غير تاريخ،
      * وما بيدخلش تقرير الصلاحيات ولا بيتأثر بأي شكل — ما بنخترعش تاريخ.
      */
+    private fun cairoZone(): java.time.ZoneId = java.time.ZoneId.of("Africa/Cairo")
+
+    /** اليوم المعروض: اللي اختاره المستخدم، وإلا النهاردة في القاهرة. */
+    private fun currentDay(): String = invoiceDate ?: java.time.LocalDate.now(cairoZone()).toString()
+
+    private fun dateLabel(): String = "التاريخ: " + currentDay()
+
+    /**
+     * **تاريخ المستند كـISO**: منتصف النهار بتوقيت القاهرة في اليوم المختار — فالفاتورة تتحسب في
+     * اليوم اللي المستخدم شايفه مهما كان توقيت الجهاز، ومهما كان وقت الحفظ.
+     */
+    private fun createdAtIso(): String {
+        val day = invoiceDate ?: return java.time.Instant.now().toString()
+        return try {
+            java.time.LocalDate.parse(day).atTime(12, 0).atZone(cairoZone()).toInstant().toString()
+        } catch (e: Throwable) {
+            java.time.Instant.now().toString()
+        }
+    }
+
+    /** منتقي تاريخ الفاتورة — نفس منتقي تاريخ الصلاحية. */
+    private fun pickInvoiceDate() {
+        val start = try {
+            java.time.LocalDate.parse(currentDay())
+        } catch (e: Throwable) {
+            java.time.LocalDate.now(cairoZone())
+        }
+        val dlg = android.app.DatePickerDialog(
+            Tokens.dialogContext(this),
+            { _, y, m, d ->
+                invoiceDate = java.time.LocalDate.of(y, m + 1, d).toString()
+                dateView?.text = dateLabel()
+                recalc()
+            },
+            start.year, start.monthValue - 1, start.dayOfMonth,
+        )
+        dlg.setTitle("تاريخ الفاتورة")
+        dlg.show()
+    }
+
     private fun pickExpiry(r: Row) {
         val zone = java.time.ZoneId.of("Africa/Cairo")
         val start = try {
@@ -551,7 +604,7 @@ class NewInvoiceActivity : ChildActivity() {
             type = type,
             partyId = partyId,
             partyName = partyName.text.toString().trim(),
-            createdAt = java.time.Instant.now().toString(),
+            createdAt = createdAtIso(),
             lines = lines,
             discount = sharedDiscount ?: num(discount),
             extraCharges = sharedExtras ?: num(extra),
@@ -1135,7 +1188,34 @@ class NewInvoiceActivity : ChildActivity() {
             addView(scroll)
         }
         fill(input.text.toString())
-        Tokens.dialog(this).setTitle("اختر الطرف").setView(box).setNegativeButton("إلغاء", null).show()
+        Tokens.dialog(this)
+            .setTitle("اختر الطرف")
+            .setView(box)
+            // **طرف جديد من جوّه الفاتورة**: الاسم اللي مكتوب في البحث بيتعمل عميل/مورد ويتحدد
+            // على الفاتورة على طول — بدل ما يقفل الشاشة ويضيفه من الحسابات.
+            .setNeutralButton("طرف جديد") { _, _ -> addPartyFromSearch(kind, input.text.toString()) }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    /** بيعمل الطرف من الاسم المكتوب ويحدده على الفاتورة. */
+    private fun addPartyFromSearch(kind: String, raw: String) {
+        val name = raw.trim()
+        if (name.isEmpty()) {
+            Tokens.dialog(this).setMessage("اكتب اسم الطرف الأول").setPositiveButton("تمام", null).show()
+            return
+        }
+        try {
+            val id = db.saveParty(BackupStore.PartyDraft(kind = kind, name = name))
+            partyId = id
+            partyName.setText(name)
+            recalc()
+        } catch (e: Throwable) {
+            Tokens.dialog(this)
+                .setMessage("ماحفظتش الطرف: " + (e.message ?: e.javaClass.simpleName))
+                .setPositiveButton("تمام", null)
+                .show()
+        }
     }
 
     /** يفضّي سطور الشاشة — لما المرتجع بياخد بنود الفاتورة الأصلية. */
@@ -1405,6 +1485,14 @@ class NewInvoiceActivity : ChildActivity() {
         discount.setText(d.discount.toString())
         extra.setText(d.extraCharges.toString())
         paid.setText(d.paidStored.toString())
+        // **الفاتورة بتتفتح بتاريخها**: التاريخ المخزّن بيتحوّل ليوم القاهرة، فالتعديل ما بينقلش
+        // الفاتورة لليوم.
+        invoiceDate = try {
+            java.time.Instant.parse(d.createdAt).atZone(cairoZone()).toLocalDate().toString()
+        } catch (e: Throwable) {
+            d.createdAt.take(10).takeIf { it.length == 10 }
+        }
+        dateView?.text = dateLabel()
         notes.setText(d.notes ?: "")
         footerNote.setText(d.footerNote ?: "")
         refund.setText(d.refundCash.toString())
