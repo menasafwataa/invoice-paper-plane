@@ -102,7 +102,7 @@ class DiagnosticsActivity : ChildActivity() {
             setOnClickListener {
                 // **دفعات مش مرة واحدة**: الحساب الكامل على مليون مستند كان بيقفل الشاشة
                 // وبعدها بيخلص الرام. دلوقتي بره خيط الواجهة، بشريط تقدّم، طرف ورا طرف.
-                val progress = android.app.ProgressDialog.show(this, "", "بيعيد الحساب…", true, false)
+                val progress = android.app.ProgressDialog.show(this@DiagnosticsActivity, "", "بيعيد الحساب…", true, false)
                 progress.isIndeterminate = false
                 progress.max = 100
                 val t0 = System.currentTimeMillis()
