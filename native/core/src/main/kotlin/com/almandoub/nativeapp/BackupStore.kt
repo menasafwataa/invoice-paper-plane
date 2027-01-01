@@ -236,6 +236,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 // **حد الائتمان**: بيتعبّى مرة واحدة وقت الترقية من صف الطرف في الملف، وبيتقرا من
                 // العمود — مفيش قراءة JSON في مسار الفاتورة.
                 "credit_limit" to "REAL",
+                // **مكان الطرف** (١ يناير ٢٠٢٧): ترقية القواعد القديمة بنفس أسماء `visits`.
+                "lat" to "REAL", "lon" to "REAL",
             ),
             "payments" to listOf(
                 "party_type" to "TEXT", "party_id" to "TEXT", "amount" to "REAL",
@@ -386,7 +388,10 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 -- بيتحسب مرة واحدة وقت الاستيراد، وكل شاشة بتقراه.
                 balance REAL,
                 -- **تاريخ الإضافة** (قرار مينا ١ يناير ٢٠٢٧): «الأحدث» في قايمة الأطراف.
-                created_ms INTEGER
+                created_ms INTEGER,
+                -- **مكان الطرف** (١ يناير ٢٠٢٧): نفس تسمية `visits` بالظبط (lat/lon) عشان
+                -- الشاشتين وخريطة الزيارات يتكلموا نفس اللغة. فاضي = مفيش مكان محفوظ.
+                lat REAL, lon REAL
             )"""
         )
         sql.exec(
@@ -1107,13 +1112,16 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     private fun projectParty(row: JSONObject, id: String?, kind: String) {
         if (id == null) return
         sql.exec(
-            "INSERT OR REPLACE INTO parties(id, kind, name, phone, opening_balance, price_list_id, credit_limit, created_ms) VALUES(?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO parties(id, kind, name, phone, opening_balance, price_list_id, credit_limit, created_ms, lat, lon) VALUES(?,?,?,?,?,?,?,?,?,?)",
             listOf(
                 id, kind, str(row, "name"), str(row, "phone"), num(row, "opening_balance"),
                 (str(row, "price_list_id") ?: "").ifBlank { null },
                 // **حد الائتمان**: صفر/فاضي = مفيش حد (مش «حد صفر»).
                 if (row.has("credit_limit") && !row.isNull("credit_limit")) num(row, "credit_limit") else null,
                 num(row, "created_ms").toLong(),
+                // **مكان الطرف**: فاضي في الملفات القديمة = مفيش مكان (مش صفر).
+                if (row.has("lat") && !row.isNull("lat")) num(row, "lat") else null,
+                if (row.has("lon") && !row.isNull("lon")) num(row, "lon") else null,
             ),
         )
     }
@@ -5207,6 +5215,42 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         return null
     }
 
+    // ---------------------------------------------------------------- مكان الطرف
+
+    /**
+     * **مكان الطرف** (١ يناير ٢٠٢٧): خط/طول بنفس أسماء `visits` (`lat`/`lon`).
+     * بيكتب العمود **وصف الطرف في الملف** في نفس المعاملة — التصدير بياخد صفوف
+     * الملف زي ما هي، فلو الصف ما اتغيّرش المكان بيضيع في النسخة الاحتياطية.
+     */
+    fun setPartyLocation(id: String, lat: Double?, lon: Double?) {
+        // **صف الطرف في الملف** ممكن يكون تحت `customers` أو `suppliers` (زي ما جاي من
+        // النسخة الاحتياطية) مش تحت `parties` — بنشوف التلاتة، والعمود بيتكتب مهما كان.
+        var tbl: String? = null
+        var row: JSONObject? = null
+        for (t in listOf("parties", "customers", "suppliers")) {
+            val r = readRow(t, id)
+            if (r != null) { tbl = t; row = r; break }
+        }
+        val foundTable = tbl
+        val foundRow = row
+        sql.transaction {
+            sql.exec("UPDATE parties SET lat = ?, lon = ? WHERE id = ?", listOf(lat, lon, id))
+            if (foundTable != null && foundRow != null) {
+                foundRow.put("lat", lat ?: JSONObject.NULL)
+                foundRow.put("lon", lon ?: JSONObject.NULL)
+                rewriteRows(foundTable, { it.optString("id") == id }, listOf(foundRow), null)
+            }
+        }
+    }
+
+    /** مكان الطرف المحفوظ — `null` يعني مفيش مكان (مش صفر). */
+    fun partyLocation(id: String): Pair<Double, Double>? {
+        val r = sql.query("SELECT lat, lon FROM parties WHERE id = ? LIMIT 1", listOf(id)).firstOrNull() ?: return null
+        val lat = (r[0] as? Number)?.toDouble() ?: return null
+        val lon = (r[1] as? Number)?.toDouble() ?: return null
+        return lat to lon
+    }
+
     /** رقم تليفون الطرف — للرسالة المجدولة. */
     fun partyPhone(partyId: String): String? =
         (sql.query("SELECT phone FROM parties WHERE id = ? LIMIT 1", listOf(partyId))
@@ -6279,19 +6323,25 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     /** آخر حركة على الصنف — مستند أو حركة مخزن، الأحدث فيهم. */
     private fun lastMovementOf(productId: String): Pair<String, String>? {
         val doc = sql.query(
-            """SELECT COALESCE(i.type,''), COALESCE(i.created_at,'') FROM invoice_items t
+            """SELECT COALESCE(i.type,''), COALESCE(i.created_at,''), COALESCE(i.created_ms,0) FROM invoice_items t
                  JOIN invoices i ON i.id = t.invoice_id
                 WHERE t.product_id = ? ORDER BY COALESCE(i.created_ms,0) DESC LIMIT 1""",
             listOf(productId),
         ).firstOrNull()
         val mv = sql.query(
-            "SELECT COALESCE(kind,''), COALESCE(created_at,'') FROM stock_movements WHERE product_id = ? ORDER BY COALESCE(created_ms,0) DESC LIMIT 1",
+            "SELECT COALESCE(kind,''), COALESCE(created_at,''), COALESCE(created_ms,0) FROM stock_movements WHERE product_id = ? ORDER BY COALESCE(created_ms,0) DESC LIMIT 1",
             listOf(productId),
         ).firstOrNull()
         val docAt = doc?.get(1) as? String
         val mvAt = mv?.get(1) as? String
-        val docMs = epochMs(docAt) ?: 0L
-        val mvMs = epochMs(mvAt) ?: 0L
+        // **المقارنة على العمود الرقمي** (١ يناير ٢٠٢٧): `created_ms` المخزّن هو الحقيقة.
+        // المقارنة على نص التاريخ كانت بتقع على ٠ لأي نص مش مفهوم، فحركة مخزن بتاريخ
+        // غريب كانت تطلع أقدم من المستند. ولو الرقم مش موجود (صفوف قديمة) بنفكّ نص
+        // `created_at`؛ ولو ده كمان مش مفهوم بنقول «تاريخ غير معروف» بدل ما ندّعي الأقدمية.
+        val docMsStored = (doc?.get(2) as? Number)?.toLong() ?: 0L
+        val mvMsStored = (mv?.get(2) as? Number)?.toLong() ?: 0L
+        val docMs = if (docMsStored > 0L) docMsStored else (epochMs(docAt) ?: 0L)
+        val mvMs = if (mvMsStored > 0L) mvMsStored else (epochMs(mvAt) ?: 0L)
         return when {
             docAt == null && mvAt == null -> null
             mvMs > docMs -> dateText(mvAt) to when (val kind = mv?.get(0) as? String) {
@@ -6300,7 +6350,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 "transfer_out" -> "تحويل خارج"
                 else -> if (kind.isNullOrBlank()) "حركة مخزن" else kind
             }
-            else -> dateText(docAt) to docLabel(doc?.get(0) as? String ?: "")
+            else -> (if (docMs > 0L) dateText(docAt) else "تاريخ غير معروف") to
+                docLabel(doc?.get(0) as? String ?: "")
         }
     }
 
