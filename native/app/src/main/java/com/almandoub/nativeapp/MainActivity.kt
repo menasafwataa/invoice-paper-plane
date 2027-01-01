@@ -1,0 +1,792 @@
+package com.almandoub.nativeapp
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import android.os.Debug
+import android.os.SystemClock
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.TextView
+import java.io.File
+import java.io.FileOutputStream
+
+/**
+ * أول شاشة في النسخة الـnative: قايمة الفواتير صفحة صفحة من القاعدة، بحث، وفتح فاتورة.
+ * وفوقها القياس: زمن الفتح، زمن أول صفحة، حجم القاعدة، والذاكرة.
+ */
+class MainActivity : Activity() {
+
+    private lateinit var db: BackupStore
+    private lateinit var list: ListView
+    private lateinit var stats: TextView
+    private lateinit var search: EditText
+    private lateinit var adapter: ArrayAdapter<String>
+
+    private val items = ArrayList<String>()
+    private val ids = ArrayList<String>()
+    private var offset = 0
+    private var loading = false
+    private var exhausted = false
+    private var query: String? = null
+    private var heroAmount: TextView? = null
+    private var heroCaption: TextView? = null
+    private var chipsRow: LinearLayout? = null
+    private var pssLogged = false
+    private var cancelImport: Button? = null
+    private val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private val t0 = SystemClock.uptimeMillis()
+    private var dbOpenMs = -1L
+    private var firstPageMs = -1L
+    private var count = 0
+
+    private val pageSize = 50
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // **أول فتح**: اسم المحل والتليفون إلزامي، وبعد كده الشاشة العادية.
+        if (!StoreInfo.firstOpenDone(this)) {
+            startActivity(Intent(this, FirstOpenActivity::class.java))
+            finish()
+            return
+        }
+        // أي خطأ في بناء الشاشة يظهر على الشاشة، مش يقفل التطبيق.
+        try {
+            buildUi()
+        } catch (e: Throwable) {
+            val tv = TextView(this).apply {
+                text = "خطأ في الفتح: " + e.javaClass.name + ": " + (e.message ?: "")
+                textSize = 14f
+                setPadding(24, 48, 24, 24)
+            }
+            setContentView(tv)
+        }
+    }
+
+    private fun buildUi() {
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+
+        stats = TextView(this).apply {
+            setPadding(24, 24, 24, 8)
+            textSize = 13f
+            setTextColor(Tokens.textFaint)
+            text = "بيفتح…"
+        }
+        root.addView(stats)
+
+        // **رقم البطل**: مبيعات النهاردة في لوحة كريمي غاطسة جوه بلاطة كحلي (وصفة الثيم:
+        // حافة حادة + خط أبيض رفيع + ظل ناعم واحد). الرقم أعلى صوت في الشاشة، والباقي تحته.
+        heroAmount = TextView(this).apply {
+            text = "—"
+            textSize = Tokens.heroNumber
+            setTypeface(Fonts.weight(this@MainActivity, Fonts.BLACK))
+            setTextColor(Tokens.creamNumber)
+            gravity = Gravity.CENTER
+        }
+        val plate = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Tokens.plate(this@MainActivity, Tokens.cream1, Tokens.border)
+            setPadding(24, 18, 24, 28)
+            addView(heroAmount)
+            addView(
+                TextView(this@MainActivity).apply {
+                    heroCaption = this
+                    text = "المستحق على العملاء"
+                    textSize = Tokens.caption
+                    setTypeface(Fonts.weight(this@MainActivity, Fonts.BOLD))
+                    setTextColor(Tokens.creamLabel)
+                    gravity = Gravity.CENTER
+                }
+            )
+        }
+        val heroTile = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Tokens.tile(this@MainActivity, Tokens.navy1, Tokens.navy2)
+            setPadding(16, 16, 16, 16)
+            addView(plate)
+            chipsRow = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                gravity = Gravity.CENTER
+                visibility = View.GONE
+                setPadding(0, dp(10), 0, 0)
+            }
+            addView(chipsRow)
+        }
+        root.addView(heroTile, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(24, 8, 24, 12)
+        })
+
+        // **مفيش شريط بيتسحب**: اللي محتاجه في الشاشة الأولى لازم يبان من غير سحب. الزراير
+        // بتتوزّع على سطور (٣ في السطر) وكلها ظاهرة، والبحث في سطر لوحده تحتها.
+        // **بلاطات ملوّنة بشيب أيقونة** (theme.json): كل وظيفة ليها لونها، والظل حاد بلون أغمق.
+        val barViews = ArrayList<View>()
+        // الاستيراد أول بلاطة: كان رقم ٨ في شريط بيتسحب، فمينا ما شافهوش والقاعدة فضلت فاضية.
+        barViews.add(actionTile("استورد نسخة", "⇩", Tokens.info, Tokens.skyDark) { pickBackup() })
+        cancelImport = Tokens.action(this, "إلغاء", primary = true).apply {
+            visibility = View.GONE
+            setOnClickListener { cancelFlag.set(true); text = "بيلغي…" }
+        }
+        barViews.add(actionTile("نسخة احتياطية", "⇧", Tokens.negative, Tokens.coralDark) { createBackup() })
+        barViews.add(actionTile("فاتورة جديدة", "＋", Tokens.accent, Tokens.accentDark) {
+            startActivity(Intent(this, NewInvoiceActivity::class.java))
+        })
+        barViews.add(actionTile("السندات", "▤", Tokens.positive, Tokens.greenDark) {
+            startActivity(Intent(this, VouchersActivity::class.java))
+        })
+        barViews.add(actionTile("المخزون", "▦", Tokens.warning, Tokens.mangoDark) {
+            startActivity(Intent(this, InventoryActivity::class.java))
+        })
+        if (StoreInfo.can(this, "reports") || StoreInfo.can(this, "customers")) {
+            barViews.add(actionTile("الحسابات", "◍", Tokens.purchase, Tokens.violetDark) {
+                startActivity(Intent(this, PartiesActivity::class.java))
+            })
+            barViews.add(actionTile("التقارير", "◔", Tokens.navy1, Tokens.navy2) {
+                startActivity(Intent(this, ReportsActivity::class.java))
+            })
+        }
+        barViews.add(actionTile("الإعدادات", "⋯", Tokens.textSecondary, Tokens.textPrimary) {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        })
+
+        val barBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(8), 0, dp(8), 4)
+        }
+        var i = 0
+        while (i < barViews.size) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+            }
+            for (j in i until minOf(i + 3, barViews.size)) {
+                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                lp.setMargins(dp(4), dp(4), dp(4), dp(4))
+                row.addView(barViews[j], lp)
+            }
+            barBox.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            i += 3
+        }
+        root.addView(barBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        search = Tokens.field(this).apply {
+            hint = getString(R.string.search_hint)
+            background = Tokens.plate(this@MainActivity, Tokens.surface, Tokens.border)
+            setPadding(dp(14), dp(10), dp(14), dp(14))
+            textSize = 14f
+        }
+        root.addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        list = ListView(this)
+        list.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        )
+        root.addView(list)
+        // **الزرار العايم ما يغطّيش سطر**: القايمة بتسيب تحتها مساحة الزرار (٥٨) + ١٦،
+        // وإلا آخر فاتورة بتستخبى وراه.
+        list.setPadding(dp(8), 0, dp(8), dp(58 + 16))
+        list.clipToPadding = false
+
+        // **سطر الفاتورة كارت من الثيم**: بلاطة ورقية بحافة وظل، الاسم والرقم يمين،
+        // والمبلغ بخط عريض شمال، وتحته التاريخ والنوع. مفيش صور ولا بلور.
+        adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_2, android.R.id.text1, items) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val raw = items[position]
+                val parts = raw.split("\u0001")
+                val head = parts.getOrNull(0).orEmpty().split(" · ")
+                val tail = parts.getOrNull(1).orEmpty().split(" · ")
+                val number = head.getOrNull(0).orEmpty()
+                val party = head.getOrNull(1).orEmpty()
+                val amount = tail.getOrNull(0).orEmpty()
+                val meta = tail.drop(1).joinToString(" · ")
+
+                val card = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                    background = Tokens.plate(this@MainActivity, Tokens.surface, Tokens.border)
+                    setPadding(dp(12), dp(8), dp(12), dp(14))
+                }
+                val right = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+                right.addView(
+                    TextView(this@MainActivity).apply {
+                        text = party.ifBlank { number }
+                        textSize = 15f
+                        setTextColor(Tokens.textPrimary)
+                        setTypeface(Fonts.weight(this@MainActivity, Fonts.BOLD))
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                    },
+                )
+
+                card.addView(right, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+                val left = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.END
+                }
+                left.addView(
+                    TextView(this@MainActivity).apply {
+                        text = Tokens.parseNumber(amount)?.let { Tokens.money(it) } ?: amount
+                        textSize = 18f
+                        setTextColor(Tokens.textPrimary)
+                        setTypeface(Fonts.weight(this@MainActivity, Fonts.BLACK))
+                        gravity = Gravity.END
+                    },
+                )
+                // سطر تحت المبلغ: شيب النوع ملوّن + الرقم والتاريخ
+                val metaRow = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                    gravity = Gravity.END
+                }
+                // النوع هو آخر جزء في السطر (بعد الرقم والتاريخ)
+                val segs = meta.split(" · ").map { it.trim() }
+                val known = setOf("بيع نقدي", "بيع آجل", "مشتريات", "مرتجع بيع", "مرتجع شراء")
+                val typeName = segs.lastOrNull()?.takeIf { it in known } ?: ""
+                val rest = if (typeName.isEmpty()) meta else segs.dropLast(1).joinToString(" · ")
+                val chipColor = when {
+                    typeName.contains("نقدي") -> Tokens.accentDark
+                    typeName.contains("آجل") -> Tokens.coralDark
+                    typeName.contains("مشتريات") -> Tokens.violetDark
+                    typeName.contains("مرتجع") -> Tokens.mangoDark
+                    else -> Tokens.textMuted
+                }
+                if (typeName.isNotEmpty()) {
+                    // **النوع حباية** بلون وظيفته (نقدي تيل · آجل كورال · مشتريات بنفسجي)
+                    metaRow.addView(
+                        Tokens.pill(this@MainActivity, typeName, chipColor),
+                        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            marginEnd = dp(6)
+                        },
+                    )
+                }
+                metaRow.addView(
+                    TextView(this@MainActivity).apply {
+                        text = " " + listOf(number, rest).filter { it.isNotBlank() }.joinToString(" · ")
+                        textSize = 11f
+                        setTextColor(Tokens.textMuted)
+                    },
+                )
+                left.addView(metaRow)
+                card.addView(left, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+                val wrap = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(8), dp(3), dp(8), dp(3))
+                    addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                }
+                return wrap
+            }
+        }
+        list.adapter = adapter
+        list.setOnItemClickListener { _, _, position, _ ->
+            val id = ids.getOrNull(position) ?: return@setOnItemClickListener
+            startActivity(Intent(this, InvoiceActivity::class.java).putExtra("id", id))
+        }
+        list.setOnScrollListener(object : android.widget.AbsListView.OnScrollListener {
+            override fun onScrollStateChanged(view: android.widget.AbsListView?, state: Int) {}
+            override fun onScroll(view: android.widget.AbsListView?, first: Int, visible: Int, total: Int) {
+                if (!loading && !exhausted && first + visible >= total - 5) loadPage()
+            }
+        })
+
+        // **الدوك + الزرار العايم**: الدوك ثابت تحت، والزرار العايم فوقه على الشمال.
+        // محتوى الشاشة بياخد حشو تحت بمقاسهم عشان آخر سطر ما يتغطاش.
+        val d = resources.displayMetrics.density
+        val dockH = (62 * d).toInt()
+        root.setPadding(0, 0, 0, dockH + (16 * d).toInt())
+
+        val frame = android.widget.FrameLayout(this)
+        frame.addView(root, android.widget.FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+        ))
+
+        val fab = TextView(this).apply {
+            text = "+"
+            textSize = 26f
+            gravity = Gravity.CENTER
+            setTypeface(Fonts.weight(this@MainActivity, Fonts.BLACK))
+            setTextColor(Tokens.surface)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(Tokens.accent)
+                setStroke((2 * d).toInt(), Tokens.accentDark)
+            }
+            contentDescription = "فاتورة جديدة"
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, NewInvoiceActivity::class.java))
+            }
+        }
+        val fabSize = (58 * d).toInt()
+        frame.addView(fab, android.widget.FrameLayout.LayoutParams(fabSize, fabSize).apply {
+            gravity = Gravity.BOTTOM or Gravity.END
+            bottomMargin = dockH + (12 * d).toInt()
+            marginEnd = (16 * d).toInt()
+        })
+
+        val dock = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Tokens.plate(this@MainActivity, Tokens.surface, Tokens.border)
+            setPadding((8 * d).toInt(), (6 * d).toInt(), (8 * d).toInt(), (6 * d).toInt())
+        }
+        // أربع خانات: الرمز فوق والكلمة تحته. الحالية بلون الأكسنت، والباقي باهت.
+        fun dockItem(symbol: String, label: String, here: Boolean, go: () -> Unit) {
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setOnClickListener { if (!here) go() }
+            }
+            item.addView(TextView(this@MainActivity).apply {
+                text = symbol
+                textSize = 17f
+                gravity = Gravity.CENTER
+                setTextColor(if (here) Tokens.accent else Tokens.textMuted)
+            })
+            item.addView(TextView(this@MainActivity).apply {
+                text = label
+                textSize = 10f
+                gravity = Gravity.CENTER
+                setTextColor(if (here) Tokens.accentDark else Tokens.textMuted)
+                setTypeface(Fonts.weight(this@MainActivity, if (here) Fonts.BOLD else android.graphics.Typeface.NORMAL))
+            })
+            dock.addView(item, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        dockItem("▣", "الرئيسية", true) {}
+        dockItem("◫", "الحسابات", false) { startActivity(Intent(this@MainActivity, PartiesActivity::class.java)) }
+        dockItem("▤", "المخزون", false) { startActivity(Intent(this@MainActivity, InventoryActivity::class.java)) }
+        dockItem("◔", "التقارير", false) { startActivity(Intent(this@MainActivity, ReportsActivity::class.java)) }
+        frame.addView(dock, android.widget.FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dockH,
+        ).apply { gravity = Gravity.BOTTOM })
+
+        setContentView(frame)
+
+        // **الفتح ما يقفلش التطبيق أبدًا** (٣٠ ديسمبر ٢٠٢٦): أي قاعدة قديمة أو تالفة تتشال،
+        // والشاشة تفضل مفتوحة على الاستيراد. ولو حصل خطأ، نصه بيظهر على الشاشة عشان يتبعت.
+        installCrashLog()
+        Thread {
+            val openStart = SystemClock.uptimeMillis()
+            var failure: String? = null
+            try {
+                if (!AndroidDb.schemaLooksCurrent(this)) AndroidDb.reset(this)
+                db = AndroidDb.get(this)
+                count = db.countInvoices()
+            } catch (e: Throwable) {
+                failure = describe(e)
+                try {
+                    AndroidDb.reset(this)
+                    db = AndroidDb.get(this)
+                    count = db.countInvoices()
+                    failure = null
+                } catch (e2: Throwable) {
+                    failure = describe(e2)
+                }
+            }
+            dbOpenMs = SystemClock.uptimeMillis() - openStart
+            val err = failure
+            runOnUiThread {
+                if (err != null) {
+                    stats.text = "مشكلة في القاعدة: $err"
+                    stats.setTextColor(Tokens.negative)
+                    return@runOnUiThread
+                }
+                loadPage()
+                if (count == 0) {
+                    stats.text = "مفيش بيانات — «استورد نسخة» أول زرار في الشريط اللي فوق، جيب ملف .json.gz"
+                    // **صفر مش شرطة**: الشرطة بتتقرا «مش محسوب»، والصفر هو الحقيقة.
+                    heroAmount?.text = Tokens.money(0.0)
+                    heroAmount?.setTextColor(Tokens.creamNumber)
+                    heroCaption?.text = "المستحق على العملاء"
+                } else {
+                    val check = db.importCheckLine() ?: ""
+                    stats.text = if (check.isEmpty()) "فواتير: $count" else "فواتير: $count · $check"
+                    // **رقم البطل = المستحق على العملاء** (زي التصميم اللي مينا وافق عليه)،
+                    // وتحته ٣ شيبس: عليهم · مصفّرين · ليهم. من نفس دالة الأرصدة، مش حساب تاني.
+                    try {
+                        val rc = db.receivables()
+                        heroAmount?.text = Tokens.money(rc.owed)
+                        heroAmount?.setTextColor(if (rc.owed > 0) Tokens.creamNumber else Tokens.creamLabel)
+                        heroCaption?.text = "المستحق على العملاء"
+                        chipsRow?.removeAllViews()
+                        chipsRow?.addView(heroChip("${rc.debtors} عليهم", Tokens.coralDark))
+                        chipsRow?.addView(heroChip("${rc.settled} مصفّر", Tokens.accentDark))
+                        chipsRow?.addView(heroChip("${rc.creditors} لهم", Tokens.violetDark))
+                        chipsRow?.visibility = View.VISIBLE
+                    } catch (e: Throwable) {
+                        heroAmount?.text = "—"
+                    }
+                }
+            }
+        }.start()
+
+        search.addTextChangedListener(object : TextWatcher {
+            private var last = 0L
+            override fun afterTextChanged(s: Editable?) {
+                val now = SystemClock.uptimeMillis()
+                last = now
+                search.postDelayed({
+                    if (last == now) {
+                        query = s?.toString()?.trim()?.ifEmpty { null }
+                        resetList()
+                    }
+                }, 250)
+            }
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+    }
+
+    private fun describe(e: Throwable): String =
+        (e.javaClass.simpleName + ": " + (e.message ?: "")).take(300)
+
+    /** سجل آخر انهيار — يظهر على الشاشة في الفتحة اللي بعدها، ويتقرا كله من غير ما يتصل بحد. */
+    private fun installCrashLog() {
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try {
+                File(filesDir, "last-crash.txt").writeText(
+                    e.javaClass.name + ": " + (e.message ?: "") + "\n" + e.stackTrace.joinToString("\n")
+                )
+            } catch (ignored: Throwable) {}
+            throw e
+        }
+        try {
+            val f = File(filesDir, "last-crash.txt")
+            if (f.exists()) {
+                stats.text = "آخر مرة التطبيق وقع: " + f.readText().take(400)
+                stats.setTextColor(Tokens.negative)
+            }
+        } catch (ignored: Throwable) {}
+    }
+
+    private var firstResume = true
+    private var pendingReload = false
+
+    /**
+     * **أول ما ترجع للقايمة، الصفحة الأولى بتتحمّل من جديد**: الفاتورة الجديدة هي أحدث صف،
+     * وفوق اللي متحمّل — من غير كده المستخدم يحفظ مستند وما يلاقيهوش.
+     */
+    override fun onResume() {
+        super.onResume()
+        if (firstResume) {
+            firstResume = false
+            return
+        }
+        try {
+            if (loading) pendingReload = true else resetList()
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    private fun resetList() {
+        items.clear(); ids.clear(); adapter.notifyDataSetChanged()
+        offset = 0; exhausted = false
+        loadPage()
+    }
+
+    private fun loadPage() {
+        if (!::db.isInitialized) return
+        if (loading || exhausted) return
+        loading = true
+        val q = query
+        val start = SystemClock.uptimeMillis()
+        Thread {
+            val page = try {
+                db.pageInvoices(offset, pageSize, q)
+            } catch (e: Exception) {
+                emptyList<BackupStore.InvoiceRow>()
+            }
+            val ms = SystemClock.uptimeMillis() - start
+            runOnUiThread {
+                for (r in page) {
+                    // الإجمالي هو إجمالي الفاتورة نفسه. والبنود بتظهر كتحذير لو ناقصة أو مختلفة،
+                    // مش كرقم بديل.
+                    // **«بدون بنود» مش بتتعرض على كل سطر**: ٧٢٣٦ فاتورة كده في ملفه، والسطر
+                    // العادي لازم يبقى نضيف. بننبّه بس لما البنود تفرق عن الإجمالي بفرق يستاهل.
+                    val flag = if (r.linesCount > 0 && Math.abs(r.linesSum - r.total) > 0.5) {
+                        " · ⚠ البنود ${Tokens.money(r.linesSum)}"
+                    } else ""
+                    items.add("${if (r.number.isBlank()) "بدون رقم" else Tokens.ltr(r.number)} · ${r.partyName}\u0001${Tokens.money(r.total)} · ${dateText(r.createdAt)} · ${typeLabel(r.type)}$flag")
+                    ids.add(r.id)
+                }
+                adapter.notifyDataSetChanged()
+                offset += page.size
+                if (page.size < pageSize) exhausted = true
+                loading = false
+                if (pendingReload) {
+                    pendingReload = false
+                    resetList()
+                    return@runOnUiThread
+                }
+                if (firstPageMs < 0) {
+                    firstPageMs = SystemClock.uptimeMillis() - t0
+                    showStats(ms, page.size)
+                }
+            }
+        }.start()
+    }
+
+    /**
+     * **الشاشة الأولى بتقول حالته بس، مش قياسات**: الأرقام اللي زي «رام ١٣٩» بتتقرا كأن التطبيق
+     * بايظ، ومكانها شاشة التشخيص في الإعدادات. هنا: عدد الفواتير، وسطر المطابقة.
+     */
+    /**
+     * **سطر PSS في اللوج بعد ما الشاشة تستقر**: الرقم اللي بيحكم على حد الـ٥٠ ميجا بيتكتب مرة
+     * واحدة، عشان يبقى موجود حتى لو مفتحش شاشة التشخيص.
+     */
+    private fun logPssOnce() {
+        if (pssLogged) return
+        pssLogged = true
+        try {
+            val mem = android.os.Debug.MemoryInfo()
+            android.os.Debug.getMemoryInfo(mem)
+            val pssMb = mem.totalPss / 1024.0
+            val line = "PSS_MB=" + String.format(java.util.Locale.US, "%.1f", pssMb) +
+                " heapUsedMb=" + ((Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / (1024 * 1024)) +
+                " invoices=" + count
+            android.util.Log.i("Almandoub", line)
+            java.io.File(filesDir, "startup-memory.txt").writeText(line + "\n")
+        } catch (e: Throwable) {
+            android.util.Log.w("Almandoub", "pss log failed: ${e.message}")
+        }
+    }
+
+    private fun showStats(pageMs: Long, pageRows: Int) {
+        logPssOnce()
+        val check = db.importCheckLine() ?: ""
+        stats.text = if (check.isEmpty()) "فواتير: $count" else "فواتير: $count · $check"
+    }
+
+    private fun typeLabel(t: String): String = when (t) {
+        "cash_sale" -> "بيع نقدي"
+        "credit_sale" -> "بيع آجل"
+        "purchase" -> "مشتريات"
+        "sale_return" -> "مرتجع بيع"
+        "purchase_return" -> "مرتجع شراء"
+        else -> t
+    }
+
+    private fun createBackup() {
+        val name = "sales-backup-" + java.text.SimpleDateFormat("yyyy-MM-dd'T'HH-mm-ss", java.util.Locale.US)
+            .format(java.util.Date()) + ".json.gz"
+        val i = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/gzip"
+            putExtra(Intent.EXTRA_TITLE, name)
+        }
+        startActivityForResult(i, 43)
+    }
+
+    private fun exportTo(uri: android.net.Uri) {
+        stats.text = "بيصدّر…"
+        Thread {
+            try {
+                val ms = contentResolver.openOutputStream(uri)?.use { out -> db.exportBackup(out) }
+                    ?: throw IllegalStateException("مش قادر يكتب الملف")
+                runOnUiThread { stats.text = "النسخة اتكتبت في ${ms} مللي" }
+            } catch (e: Throwable) {
+                runOnUiThread { stats.text = "التصدير فشل: ${e.javaClass.simpleName}: ${e.message}" }
+            }
+        }.start()
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    /** شيب صغير جوه بلاطة البطل: خلفية شفافة، حافة بلون، نص أبيض. */
+    private fun heroChip(text: String, edge: Int): View {
+        val d = resources.displayMetrics.density
+        return TextView(this).apply {
+            this.text = text
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setTextColor(Tokens.surface)
+            setTypeface(Fonts.weight(this@MainActivity, Fonts.BOLD))
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = 9 * d
+                setColor(edge)
+            }
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            lp.setMargins(dp(3), 0, dp(3), 0)
+            layoutParams = lp
+        }
+    }
+
+    /**
+     * **بلاطة عمل من الثيم**: لون وظيفي + شيب أيقونة + اسم الوظيفة، بظل حاد بلون أغمق
+     * وخط أبيض رفيع فوق. مفيش صور ولا بلور.
+     */
+    private fun actionTile(label: String, symbol: String, base: Int, dark: Int, onClick: () -> Unit): View {
+        val d = resources.displayMetrics.density
+        val tile = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = Tokens.tile(this@MainActivity, base, dark)
+            setPadding(dp(6), dp(10), dp(6), dp(12))
+            isClickable = true
+            isFocusable = true
+            minimumHeight = (84 * d).toInt()
+            setOnClickListener { onClick() }
+        }
+        val chip = TextView(this).apply {
+            text = symbol
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(base)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = 11 * d
+                setColor(Tokens.surface)
+            }
+        }
+        val s = (30 * d).toInt()
+        tile.addView(chip, LinearLayout.LayoutParams(s, s))
+        tile.addView(
+            TextView(this).apply {
+                text = label
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setTextColor(Tokens.surface)
+                setTypeface(Fonts.weight(this@MainActivity, Fonts.BOLD))
+                setPadding(0, dp(6), 0, 0)
+            },
+        )
+        return tile
+    }
+
+    private fun pickBackup() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        startActivityForResult(i, 42)
+    }
+
+    @Deprecated("Activity result without AndroidX")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK) return
+        if (requestCode == 43) {
+            data?.data?.let { exportTo(it) }
+            return
+        }
+        if (requestCode != 42) return
+        val uri = data?.data ?: return
+        val fileName = try {
+            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        } catch (e: Throwable) { null } ?: "ملف"
+        stats.text = "بيستورد $fileName…"
+        cancelFlag.set(false)
+        cancelImport?.visibility = View.VISIBLE
+        val importStart = SystemClock.uptimeMillis()
+        Thread {
+            fun reopen() {
+                AndroidDb.closeCurrent()
+                db = AndroidDb.get(this)
+                count = db.countInvoices()
+            }
+            try {
+                val raw = contentResolver.openInputStream(uri)
+                    ?: throw IllegalStateException("مش قادر يفتح الملف")
+                val stream = java.io.BufferedInputStream(raw, 1 shl 16)
+                // **نوع الملف من أول بايتاته**: نسختنا الاحتياطية مضغوطة gzip، وملف «احفظ الفواتير» SQLite.
+                val head = ByteArray(16)
+                stream.mark(16)
+                var got = 0
+                while (got < 16) {
+                    val n = stream.read(head, got, 16 - got)
+                    if (n <= 0) break
+                    got += n
+                }
+                stream.reset()
+                val isSqlite = got >= 15 && String(head, 0, 15, Charsets.US_ASCII) == "SQLite format 3"
+                if (isSqlite) {
+                    // **«احفظ الفواتير»**: الملف بيتحفظ في الكاش عشان يتفتح كقاعدة، وبعدها استيراد بمرحلة.
+                    val dbFile = java.io.File(cacheDir, "hafez-import.db")
+                    java.io.FileOutputStream(dbFile).use { out -> stream.copyTo(out, 1 shl 16) }
+                    try { stream.close() } catch (ignored: Throwable) {}
+                    val s = AndroidDb.importHafezStaged(
+                        this,
+                        dbFile,
+                        onProgress = { line ->
+                            if (cancelFlag.get()) throw BackupStore.ImportCancelled()
+                            val secs = (SystemClock.uptimeMillis() - importStart) / 1000
+                            runOnUiThread { stats.text = "$line · $secs ثانية" }
+                        },
+                        shouldCancel = { cancelFlag.get() },
+                    )
+                    try { dbFile.delete() } catch (ignored: Throwable) {}
+                    reopen()
+                    runOnUiThread {
+                        cancelImport?.visibility = View.GONE
+                        resetList()
+                        val secs = (SystemClock.uptimeMillis() - importStart) / 1000
+                        stats.setTextColor(Tokens.textFaint)
+                        stats.text = "استوردت $fileName (احفظ الفواتير): ${s.invoices} فاتورة · ${s.items} بند · ${s.payments} سند · $secs ثانية"
+                        loadPage()
+                    }
+                    return@Thread
+                }
+                // **قاعدة مرحلة**: الشاشة ما بتتجمّدش، والقديم ما بيتلمسش لحد ما الجديد يخلص.
+                val s = AndroidDb.importStaged(
+                    this,
+                    stream,
+                    onProgress = { pr ->
+                        val secs = (SystemClock.uptimeMillis() - importStart) / 1000
+                        runOnUiThread {
+                            stats.text = "بيستورد… فواتير ${pr.invoices} · بنود ${pr.items} · ${pr.table} · $secs ثانية"
+                        }
+                    },
+                    shouldCancel = { cancelFlag.get() },
+                )
+                try { stream.close() } catch (ignored: Throwable) {}
+                reopen()
+                runOnUiThread {
+                    cancelImport?.visibility = View.GONE
+                    resetList()
+                    val secs = (SystemClock.uptimeMillis() - importStart) / 1000
+                    stats.setTextColor(Tokens.textFaint)
+                    stats.text = "استوردت $fileName: ${s.invoices} فاتورة · ${s.items} بند · ${s.payments} سند · $secs ثانية"
+                    loadPage()
+                }
+            } catch (e: BackupStore.ImportCancelled) {
+                reopen()
+                runOnUiThread {
+                    cancelImport?.visibility = View.GONE
+                    stats.setTextColor(Tokens.textFaint)
+                    stats.text = "اتلغى الاستيراد — بياناتك القديمة زي ما هي."
+                    resetList()
+                    loadPage()
+                }
+            } catch (e: Throwable) {
+                // **فشل بصوت عالي، والقديم زي ما هو**: قاعدة المرحلة بتتمسح ومفيش حالة نص-نص.
+                reopen()
+                runOnUiThread {
+                    cancelImport?.visibility = View.GONE
+                    stats.setTextColor(Tokens.negative)
+                    stats.text = "الاستيراد فشل: ${e.javaClass.simpleName}: ${e.message} — بياناتك القديمة زي ما هي."
+                    resetList()
+                    loadPage()
+                }
+            }
+        }.start()
+    }
+}

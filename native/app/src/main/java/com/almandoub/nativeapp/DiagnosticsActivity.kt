@@ -1,0 +1,163 @@
+package com.almandoub.nativeapp
+
+import android.app.Activity
+import android.graphics.Typeface
+import android.os.Bundle
+import android.os.Debug
+import android.view.View
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+
+/**
+ * **التشخيص**: القياسات في مكان واحد بعيد عن شاشة الشغل.
+ *
+ * الرقم اللي بيهم مينا هو **PSS** (اللي النظام بيحسبه للتطبيق كله، وهو اللي بيعدّي على حد
+ * الذاكرة) — مش `Runtime.totalMemory` اللي هو سقف الـheap المحجوز، ومش حجم ملف القاعدة اللي
+ * هو قرص مش رام. الشاشة بتقول كل واحد باسمه عشان محدش يقرا رقم في مكان تاني.
+ */
+class DiagnosticsActivity : ChildActivity() {
+
+    private lateinit var col: LinearLayout
+    private lateinit var db: BackupStore
+    private var lastSpeed: String? = null
+    private var lastRecompute: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        db = AndroidDb.get(this)
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this)
+        col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(24, 16, 24, 96)
+        }
+        scroll.addView(col)
+        root.addView(scroll)
+        setContentView(root)
+        render()
+    }
+
+    private fun render() {
+        col.removeAllViews()
+        col.addView(title("التشخيص"))
+        col.addView(small("الأرقام دي من جهازك. آخر قياس تحت."))
+
+        val am = getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val mem = Debug.MemoryInfo()
+        Debug.getMemoryInfo(mem)
+        val pssMb = mem.totalPss / 1024.0
+        val rt = Runtime.getRuntime()
+        val heapUsed = (rt.totalMemory() - rt.freeMemory()) / (1024.0 * 1024.0)
+        val heapMax = rt.maxMemory() / (1024.0 * 1024.0)
+        val nativeMb = Debug.getNativeHeapAllocatedSize() / (1024.0 * 1024.0)
+        val dbMb = db.dbBytes() / (1024.0 * 1024.0)
+        val sysMem = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+
+        // **قياس السرعة**: على نسخة من قاعدته، بنفس الشغل اللي الشاشات بتعمله.
+        val speedCard = card("السرعة على بياناتك", listOf(
+            "آخر قياس" to (lastSpeed ?: "لسه ما اتقاسش — دوس «قِس السرعة»"),
+        ))
+        speedCard.addView(Tokens.action(this, "قِس السرعة دلوقتي", primary = true).apply {
+            setOnClickListener {
+                val started = System.currentTimeMillis()
+                val readings = SpeedHarness.measure(this@DiagnosticsActivity)
+                val seconds = (System.currentTimeMillis() - started) / 1000.0
+                lastSpeed = readings.joinToString("\n") { r ->
+                    if (r.ms == 0L) r.label + ": " + r.note
+                    else r.label + ": " + r.ms + " مللي" + (if (r.note.isBlank()) "" else " · " + r.note)
+                } + "\n(القياس كله " + String.format(java.util.Locale.US, "%.1f", seconds) + " ثانية)"
+                render()
+            }
+        })
+        col.addView(speedCard)
+
+        // **صفر مش «مش معروف»**: اللي بيتقراش بصفر على الجهاز ده بيتكتب «مش متاح»، ما يتعرضش
+        // كأنه رقم حقيقي. وNative heap بيتشال لو هو نفس رقم Java heap (قراءة واحدة مكررة).
+        val memoryRows = ArrayList<Pair<String, String>>()
+        if (pssMb > 0.0) memoryRows.add("ذاكرة التطبيق (PSS)" to mb(pssMb)) else memoryRows.add("ذاكرة التطبيق (PSS)" to "مش متاح على الجهاز ده")
+        memoryRows.add("ذاكرة Java المستخدمة" to mb(heapUsed))
+        memoryRows.add("سقف ذاكرة Java" to mb(heapMax))
+        if (nativeMb > 0.0 && Math.abs(nativeMb - heapUsed) > 0.05) memoryRows.add("ذاكرة Native" to mb(nativeMb))
+        if (sysMem.totalMem > 0) memoryRows.add("رام الجهاز الكلي" to mb(sysMem.totalMem / 1024.0 / 1024.0)) else memoryRows.add("رام الجهاز الكلي" to "مش متاح على الجهاز ده")
+        if (sysMem.availMem > 0) memoryRows.add("رام الجهاز المتاح" to mb(sysMem.availMem / 1024.0 / 1024.0)) else memoryRows.add("رام الجهاز المتاح" to "مش متاح على الجهاز ده")
+        col.addView(card("الذاكرة", memoryRows))
+        col.addView(card("البيانات", listOf(
+            "فواتير" to db.countInvoices().toString(),
+            "أصناف" to db.countItems().toString(),
+            "عملاء" to db.countParties("customer").toString(),
+            "موردين" to db.countParties("supplier").toString(),
+            "حجم القاعدة (قرص مش رام)" to mb(dbMb),
+            "مطابقة الملف" to (db.importCheckLine() ?: "—"),
+        )))
+
+        // **الطريق الكامل**: بيعيد حساب القاعدة كلها من المستندات. الحفظ بقى يحسب اللي اتغيّر بس،
+        // والزرار ده هو اللي بيثبت إن الأرقام صح لما يبقى فيه شك.
+        val fullCard = card("إعادة الحساب الكامل", listOf(
+            "آخر إعادة حساب" to (lastRecompute ?: "لسه ما اتعملتش من هنا"),
+        ))
+        fullCard.addView(Tokens.action(this, "أعد حساب القاعدة كلها", primary = true).apply {
+            setOnClickListener {
+                val t0 = System.currentTimeMillis()
+                val ok = try {
+                    db.recomputeAll()
+                    true
+                } catch (e: Throwable) {
+                    false
+                }
+                val ms = System.currentTimeMillis() - t0
+                lastRecompute = if (ok) "خلصت في " + ms + " مللي" else "فشلت — شوف الرسالة"
+                render()
+            }
+        })
+        col.addView(fullCard)
+
+        val again = Tokens.action(this, "اقيس تاني")
+        again.setOnClickListener { render() }
+        col.addView(again)
+    }
+
+    /** الرقم معزول LTR جوه نص عربي، وإلا بيتقلب أو بيلزق في الوحدة. */
+    private fun mb(v: Double): String =
+        "\u2066" + String.format(java.util.Locale.US, "%.1f", v) + "\u2069 ميجا"
+
+    private fun card(name: String, rows: List<Pair<String, String>>): LinearLayout {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Tokens.plate(this@DiagnosticsActivity, Tokens.cream1, Tokens.border)
+            setPadding(20, 16, 20, 24)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { setMargins(0, 12, 0, 4) }
+        }
+        box.addView(title(name))
+        for ((k, v) in rows) {
+            box.addView(
+                TextView(this).apply {
+                    text = "$k:  $v"
+                    textSize = Tokens.body
+                    setTextColor(Tokens.textPrimary)
+                    setPadding(0, 4, 0, 4)
+                }
+            )
+        }
+        return box
+    }
+
+    private fun title(t: String): TextView = TextView(this).apply {
+        text = t
+        textSize = Tokens.title
+        setTypeface(Fonts.weight(this@DiagnosticsActivity, Fonts.BLACK))
+        setPadding(0, 12, 0, 6)
+    }
+
+    private fun small(t: String): TextView = TextView(this).apply {
+        text = t
+        textSize = Tokens.small
+        setTextColor(Tokens.textMuted)
+        setPadding(0, 6, 0, 6)
+    }
+}

@@ -1,0 +1,185 @@
+package com.almandoub.nativeapp
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.graphics.Color
+import android.text.InputType
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+
+/** **إضافة أو تعديل صنف**: الاسم والكود والوحدة والوحدة الكبيرة والأسعار وحد الطلب. */
+class ItemEditActivity : ChildActivity() {
+
+    private lateinit var db: BackupStore
+    private var itemId: String? = null
+    private lateinit var name: EditText
+    private lateinit var code: EditText
+    private lateinit var unit: EditText
+    private lateinit var unit2: EditText
+    private lateinit var factor: EditText
+    private lateinit var unit2Price: EditText
+    private lateinit var unit3: EditText
+    private lateinit var factor3: EditText
+    private lateinit var unit3Price: EditText
+    private lateinit var unit4: EditText
+    private lateinit var factor4: EditText
+    private lateinit var unit4Price: EditText
+    private lateinit var salePrice: EditText
+    private lateinit var costPrice: EditText
+    private lateinit var minQty: EditText
+    private lateinit var qty: EditText
+    private var saving = false
+    private val newId = java.util.UUID.randomUUID().toString()
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        db = AndroidDb.get(this)
+        itemId = intent.getStringExtra("id")
+        buildUi()
+        itemId?.let { load(it) }
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun field(parent: LinearLayout, label: String, decimal: Boolean = true): EditText {
+        parent.addView(TextView(this).apply { text = label; textSize = 13f; setPadding(0, dp(6), 0, 0) })
+        val e = Tokens.field(this).apply {
+            textSize = 15f
+            inputType = if (decimal) {
+                InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
+            } else {
+                InputType.TYPE_CLASS_TEXT
+            }
+        }
+        parent.addView(e)
+        return e
+    }
+
+    private fun buildUi() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+        }
+        root.addView(TextView(this).apply {
+            text = if (itemId == null) "صنف جديد" else "تعديل صنف"
+            textSize = 20f
+            setTextColor(Tokens.textPrimary)
+            setPadding(0, 0, 0, dp(8))
+        })
+        name = field(root, "الاسم", decimal = false)
+        code = field(root, "الكود (اختياري)", decimal = false)
+        unit = field(root, "الوحدة الصغرى (حبة · قطعة …)", decimal = false)
+        unit2 = field(root, "المستوى التاني (باكت …)", decimal = false)
+        factor = field(root, "كام وحدة صغرى في المستوى التاني (مثال: ٢٠ لو الباكت ٢٠ حبة)")
+        unit2Price = field(root, "سعر المستوى التاني (اختياري)")
+        // **مستويين كمان**: كرتونة ← شدة ← باكت ← حبة. المعامل **لكل خطوة** (كام من اللي
+        // تحته في المستوى ده)، والبرنامج بيضربهم في بعض — مش معامل واحد للكل.
+        unit3 = field(root, "المستوى التالت (شدة …)", decimal = false)
+        factor3 = field(root, "كام وحدة من المستوى التاني في التالت (مثال: ١٠)")
+        unit3Price = field(root, "سعر المستوى التالت (اختياري)")
+        unit4 = field(root, "المستوى الرابع (كرتونة …)", decimal = false)
+        factor4 = field(root, "كام وحدة من المستوى التالت في الرابع (مثال: ١٢)")
+        unit4Price = field(root, "سعر المستوى الرابع (اختياري)")
+        root.addView(TextView(this).apply {
+            text = "المستويات بالترتيب من الأصغر للأكبر: حبة ← باكت ← شدة ← كرتونة. " +
+                "كل مستوى بيمسك المعامل اللي تحته (١٠ شدة × ١٢ كرتونة × ٢٠ حبة = ٢٤٠٠ حبة في الكرتونة). " +
+                "المستوى اللي مالهوش اسم أو معامله ١ بيتقفل واللي بعده كمان."
+            textSize = 12f
+            setTextColor(Tokens.textMuted)
+            setPadding(0, dp(8), 0, 0)
+        })
+        salePrice = field(root, "سعر البيع")
+        costPrice = field(root, "سعر التكلفة")
+        minQty = field(root, "حد الطلب")
+        qty = field(root, "الكمية المخزّنة (الافتتاحي)")
+
+        root.addView(Tokens.action(this, "احفظ", primary = true).apply { setOnClickListener { save() } })
+        if (itemId != null && StoreInfo.canDelete(this)) {
+            root.addView(Tokens.action(this, "").apply {
+                text = "احذف الصنف"
+                setOnClickListener {
+                    val refusal = db.deleteItem(itemId!!)
+                    if (refusal != null) {
+                        Tokens.dialog(this@ItemEditActivity).setMessage(refusal).setPositiveButton("تمام", null).show()
+                    } else {
+                        Tokens.dialog(this@ItemEditActivity).setMessage("اتشال الصنف. تمام؟")
+                            .setPositiveButton("تمام", null).show()
+                        finish()
+                    }
+                }
+            })
+        }
+        setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    private fun load(id: String) {
+        val d = db.itemDetail(id) ?: return
+        name.setText(d.name)
+        code.setText(d.code ?: "")
+        unit.setText(d.unit ?: "")
+        unit2.setText(d.unit2Name ?: "")
+        factor.setText(if (d.unit2Factor > 1.0) Tokens.editNumber(d.unit2Factor) else "")
+        unit2Price.setText(if (d.unit2Price != 0.0) Tokens.editNumber(d.unit2Price) else "")
+        unit3.setText(d.unit3Name ?: "")
+        factor3.setText(if (d.unit3Factor > 1.0) Tokens.editNumber(d.unit3Factor) else "")
+        unit3Price.setText(if (d.unit3Price != 0.0) Tokens.editNumber(d.unit3Price) else "")
+        unit4.setText(d.unit4Name ?: "")
+        factor4.setText(if (d.unit4Factor > 1.0) Tokens.editNumber(d.unit4Factor) else "")
+        unit4Price.setText(if (d.unit4Price != 0.0) Tokens.editNumber(d.unit4Price) else "")
+        salePrice.setText(Tokens.editNumber(d.salePrice))
+        costPrice.setText(Tokens.editNumber(d.costPrice))
+        minQty.setText(Tokens.editNumber(d.minQty))
+        qty.setText(Tokens.editNumber(d.stored))
+    }
+
+    private fun num(e: EditText): Double = Tokens.parseNumber(e.text) ?: 0.0
+
+    private fun draft() = BackupStore.ItemDraft(
+        name = name.text.toString().trim(),
+        code = code.text.toString().trim().ifEmpty { null },
+        unit = unit.text.toString().trim().ifEmpty { null },
+        unit2Name = unit2.text.toString().trim().ifEmpty { null },
+        unit2Factor = num(factor),
+        unit2Price = num(unit2Price),
+        unit3Name = unit3.text.toString().trim().ifEmpty { null },
+        unit3Factor = num(factor3),
+        unit3Price = num(unit3Price),
+        unit4Name = unit4.text.toString().trim().ifEmpty { null },
+        unit4Factor = num(factor4),
+        unit4Price = num(unit4Price),
+        salePrice = num(salePrice),
+        costPrice = num(costPrice),
+        minQty = num(minQty),
+        qty = num(qty),
+    )
+
+    private fun save() {
+        if (saving) return
+        val d = draft()
+        if (d.name.isEmpty()) {
+            Tokens.dialog(this).setMessage("اكتب اسم الصنف").setPositiveButton("تمام", null).show()
+            return
+        }
+        saving = true
+        val id = itemId
+        Thread {
+            val error = try {
+                if (id == null) db.saveItem(d, newId) else db.updateItem(id, d)
+                null
+            } catch (e: Throwable) {
+                e
+            }
+            runOnUiThread {
+                saving = false
+                if (error == null) finish() else Tokens.dialog(this)
+                    .setMessage("ماحفظتش: ${error.message}").setPositiveButton("تمام", null).show()
+            }
+        }.start()
+    }
+}

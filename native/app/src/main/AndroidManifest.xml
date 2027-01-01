@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- تنبيه الرسائل المجدولة: إشعار + منبّه دقيق لو النظام سمح. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+
+    <application
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:allowBackup="false"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/AppTheme">
+
+        <activity
+            android:name=".MainActivity"
+            android:label="@string/app_title"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".InvoiceActivity"
+            android:exported="false"
+            android:label="@string/invoice" />
+
+        <activity
+            android:name=".DiagnosticsActivity"
+            android:exported="false"
+            android:label="التشخيص" />
+
+        <activity
+            android:name=".TeamActivity"
+            android:exported="false"
+            android:label="الفريق" />
+
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="false"
+            android:label="@string/settings" />
+
+        <activity
+            android:name=".FirstOpenActivity"
+            android:exported="false"
+            android:label="@string/app_name" />
+
+        <activity
+            android:name=".ReportsActivity"
+            android:exported="false"
+            android:label="@string/reports" />
+
+        <activity
+            android:name=".PartiesActivity"
+            android:exported="false"
+            android:label="@string/accounts" />
+
+        <activity
+            android:name=".PartyActivity"
+            android:exported="false"
+            android:label="@string/account" />
+
+        <activity
+            android:name=".InventoryActivity"
+            android:exported="false"
+            android:label="@string/stock" />
+
+        <activity
+            android:name=".ItemActivity"
+            android:exported="false"
+            android:label="@string/item" />
+        <activity
+            android:name=".NewInvoiceActivity"
+            android:exported="false"
+            android:label="فاتورة جديدة" />
+        <activity android:name=".VouchersActivity" android:exported="false" android:label="السندات" />
+        <activity android:name=".VoucherActivity" android:exported="false" android:label="سند" />
+        <activity android:name=".PartyEditActivity" android:exported="false" android:label="طرف" />
+        <activity android:name=".ItemEditActivity" android:exported="false" android:label="صنف" />
+        <activity android:name=".PriceListsActivity" android:exported="false" android:label="قوايم الأسعار" />
+        <activity android:name=".LabelActivity" android:exported="false" android:label="طباعة ليبل" />
+        <activity android:name=".MessagesActivity" android:exported="false" android:label="رسائل مجدولة" />
+
+        <receiver
+            android:name=".MessageAlarmReceiver"
+            android:exported="false" />
+    </application>
+</manifest>

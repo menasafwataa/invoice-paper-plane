@@ -1,0 +1,129 @@
+package com.almandoub.nativeapp
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+
+/** كشف حساب طرف واحد: افتتاحي، حركات بالترتيب، ورصيد بعد كل حركة. */
+class PartyActivity : ChildActivity() {
+
+    private var firstResume = true
+
+    /** الشاشة بتقرا من القاعدة كل مرة، فأي حفظ في شاشة تانية لازم يبان هنا لما نرجع. */
+    override fun onResume() {
+        super.onResume()
+        if (firstResume) {
+            firstResume = false
+            return
+        }
+        try {
+            recreate()
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val started = SystemClock.uptimeMillis()
+        val id = intent.getStringExtra("id")
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(24, 24, 24, 40)
+        }
+        val scroll = ScrollView(this); scroll.addView(col)
+
+        val st = try { id?.let { AndroidDb.get(this).partyStatement(it) } } catch (e: Throwable) {
+            col.addView(warn("مش قادر يقرا الحساب: ${e.message}")); setContentView(scroll); return
+        }
+        if (st == null) { col.addView(warn("الحساب مش موجود")); setContentView(scroll); return }
+
+        col.addView(title(st.name))
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actions.addView(Tokens.action(this, "").apply {
+            text = "تعديل الطرف"
+            setOnClickListener {
+                startActivity(
+                    android.content.Intent(this@PartyActivity, PartyEditActivity::class.java)
+                        .putExtra("id", st.id).putExtra("kind", st.kind)
+                )
+            }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        actions.addView(Tokens.action(this, "").apply {
+            text = "طباعة الكشف"
+            setOnClickListener {
+                val html = Paper.statementHtml(st, StoreInfo.name(this@PartyActivity), StoreInfo.phone(this@PartyActivity))
+                val web = android.webkit.WebView(this@PartyActivity)
+                web.settings.javaScriptEnabled = false
+                web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+                web.webViewClient = object : android.webkit.WebViewClient() {
+                    override fun onPageFinished(view: android.webkit.WebView, url: String) {
+                        val pm = getSystemService(android.content.Context.PRINT_SERVICE) as android.print.PrintManager
+                        pm.print("كشف ${st.name}", view.createPrintDocumentAdapter("statement"), null)
+                    }
+                }
+            }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        actions.addView(Tokens.action(this, "").apply {
+            text = "سند جديد"
+            setOnClickListener {
+                startActivity(android.content.Intent(this@PartyActivity, VoucherActivity::class.java))
+            }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        col.addView(actions)
+        col.addView(line((if (st.kind == "supplier") "مورد" else "عميل") + (st.phone?.let { " · " + Tokens.ltr(it) } ?: "")))
+        col.addView(row("الرصيد الافتتاحي", money(st.opening)))
+        col.addView(row("الرصيد الحالي", money(st.closing)))
+        col.addView(small("الرصيد = الافتتاحي + أثر كل مستند + كل سند. مستندات: ${st.invoiceCount} · سندات: ${st.voucherCount}"))
+
+        col.addView(title("الحركات (${st.rows.size})"))
+        if (st.rows.isEmpty()) col.addView(small("مفيش حركات على الحساب"))
+        for (r in st.rows) {
+            val label = if (r.isVoucher) "سند ${r.number}" else "${r.label} ${r.number}"
+            val tv = TextView(this).apply {
+                text = "${r.date} · $label · ${money(r.effect)} → ${money(r.running)}"
+                textSize = 15f
+                setTextColor(Tokens.barBg)
+                setPadding(0, 6, 0, 6)
+            }
+            if (!r.isVoucher && r.invoiceId != null) {
+                tv.setOnClickListener {
+                    startActivity(Intent(this@PartyActivity, InvoiceActivity::class.java).putExtra("id", r.invoiceId))
+                }
+            }
+            col.addView(tv)
+        }
+        col.addView(small("فتح الشاشة: ${SystemClock.uptimeMillis() - started} مللي"))
+        setContentView(scroll)
+    }
+
+    private fun money(v: Double): String = Tokens.money(v)
+
+    private fun title(t: String): TextView = TextView(this).apply {
+        text = t; textSize = 20f; setTypeface(typeface, Typeface.BOLD); setPadding(0, 16, 0, 8)
+    }
+
+    private fun line(t: String): TextView = TextView(this).apply {
+        text = t; textSize = 15f; setTextColor(Tokens.textSecondary); setPadding(0, 4, 0, 4)
+    }
+
+    private fun row(label: String, value: String): TextView = TextView(this).apply {
+        text = "$label:  $value"; textSize = 17f; setTextColor(Tokens.textPrimary); setPadding(0, 6, 0, 6)
+    }
+
+    private fun warn(t: String): TextView = TextView(this).apply {
+        text = t; textSize = 15f; setTextColor(Tokens.negative); setPadding(0, 8, 0, 8)
+    }
+
+    private fun small(t: String): TextView = TextView(this).apply {
+        text = t; textSize = 13f; setTextColor(Tokens.textMuted); setPadding(0, 8, 0, 4)
+    }
+}

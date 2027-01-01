@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">المندوب الجديد</string>
+    <string name="invoice">فاتورة</string>
+    <string name="import_backup">استورد نسخة احتياطية</string>
+    <string name="search_hint">ابحث برقم الفاتورة أو اسم العميل</string>
+    <string name="empty">مفيش بيانات — استورد نسخة احتياطية الأول</string>
+    <string name="stock">المخزون</string>
+    <string name="item">صنف</string>
+    <string name="accounts">الحسابات</string>
+    <string name="account">حساب</string>
+    <string name="reports">التقارير</string>
+    <string name="settings">الإعدادات</string>
+    <!-- اسم الشاشة جوه البرنامج: «المندوب» من غير «الجديد» — الاسم الزيادة للتمييز على الشاشة الرئيسية بس -->
+    <string name="app_title">المندوب</string>
+</resources>
