@@ -37,6 +37,12 @@ class BackupActivity : ChildActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // **البوابة** (١ يناير ٢٠٢٧): الاستعادة بتكتب فوق شغل صاحب الحساب، والصلاحية `backup`
+        // مقفولة على المندوب والمشرف — والشاشة كانت بتفتح لأي دور.
+        StoreInfo.refusalForPermission(this, "backup")?.let {
+            setContentView(TextView(this).apply { text = it; textSize = 16f; setPadding(24, 48, 24, 24) })
+            return
+        }
         try {
             db = AndroidDb.get(this)
             build()

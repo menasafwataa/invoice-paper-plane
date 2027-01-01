@@ -23,6 +23,12 @@ class SettingsActivity : ChildActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // **البوابة** (١ يناير ٢٠٢٧): الإعدادات بتغيّر نسبة الضريبة والعملة وملاحظة الفاتورة،
+        // والصلاحية `settings` مقفولة على المندوب والمشرف — والشاشة كانت بتفتح لأي دور.
+        StoreInfo.refusalForPermission(this, "settings")?.let {
+            setContentView(TextView(this).apply { text = it; textSize = 16f; setPadding(24, 48, 24, 24) })
+            return
+        }
         try {
             db = AndroidDb.get(this)
             build()
