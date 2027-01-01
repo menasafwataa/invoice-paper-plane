@@ -58,7 +58,13 @@ object StoreInfo {
     fun repScope(ctx: Context): RepScope =
         currentRepScope(roleOf(ctx), "local", isLocalOnly(ctx))
 
-    fun role(ctx: Context): String = prefs(ctx).getString("role", "owner") ?: "owner"
+    /**
+     * **الدور من التخزين المشفّر** (مفتاح من Android Keystore). الجهاز اللي عليه دور قديم
+     * (نص عادي) بيتحول للشكل المشفّر بنفس القيمة — مفيش حد بيتغيّر دوره بالترقية.
+     * لو الـKeystore مش متاح، بنرجع للقيمة القديمة زي ما هي (ما بنقفلش البرنامج).
+     */
+    fun role(ctx: Context): String =
+        SecureStore.migrate(ctx, "role") ?: "owner"
 
     /**
      * **تغيير دور الجهاز — البوابة الوحيدة**.
@@ -73,7 +79,10 @@ object StoreInfo {
         val pinOk = pinSet && checkRolePin(ctx, pin)
         val decision = RoleSwitch.change(actor, next, pinSet, pinOk)
         if (decision.denied) return decision.reason
-        prefs(ctx).edit().putString("role", next.key).apply()
+        // الدور بيتكتب مشفّر. لو التشفير مش متاح على الجهاز، بنكتبه زي الأول (والبرنامج بيفضل شغال).
+        if (!SecureStore.put(ctx, "role", next.key)) {
+            prefs(ctx).edit().putString("role", next.key).apply()
+        }
         return null
     }
 
@@ -83,6 +92,11 @@ object StoreInfo {
 
     /** يحفظ رقم سري جديد. بترجّع سبب الرفض لو الرقم ضعيف. */
     fun setRolePin(ctx: Context, pin: String): String? {
+        // **الرقم السري بيتعمل من صاحب الحساب بس**: لو الدور مش مالك، مفيش إنشاء — عشان مندوب
+        // فتح البرنامج الأول ما يبقاش هو المالك بالرقم السري.
+        if (roleOf(ctx) != Role.OWNER) {
+            return "الرقم السري بيتعمل من صاحب الحساب بس — دورك الحالي: ${roleOf(ctx).label}."
+        }
         RoleSwitch.pinProblem(pin)?.let { return it }
         val salt = RoleSwitch.newSalt()
         prefs(ctx).edit()
@@ -100,9 +114,10 @@ object StoreInfo {
         return RoleSwitch.matches(pin, salt, hash)
     }
 
-    fun activationCode(ctx: Context): String = prefs(ctx).getString("activation_code", "") ?: ""
+    /** كود التفعيل المخزّن — من [LicenseStore] (مشفّر، ومهاجَر من الشكل القديم لو لزم). */
+    fun activationCode(ctx: Context): String = LicenseStore.code(ctx)
 
-    fun licenseExpires(ctx: Context): String = prefs(ctx).getString("license_expires", "") ?: ""
+    fun licenseExpires(ctx: Context): String = LicenseStore.expires(ctx)
 
     /** **بصمة الجهاز** بنفس طريقة الويب: SHA-256 لرقم أندرويد، أول ١٠ حروف base32. */
     fun deviceFingerprint(ctx: Context): String {
@@ -118,26 +133,28 @@ object StoreInfo {
      * **التفعيل بيتحفظ بالبصمة اللي اتوقّع عليها الكود**، والتحقق بعد كده بيستخدمها هي مش بصمة
      * النهاردة — عشان تحديث البرنامج ما يقفلش عميل دافع.
      */
-    fun saveLicense(ctx: Context, code: String, expires: String, phone: String, device: String) {
-        prefs(ctx).edit()
-            .putString("activation_code", code)
-            .putString("license_expires", expires)
-            .putString("license_phone", phone)
-            .putString("license_device", device)
-            .apply()
-    }
+    fun saveLicense(ctx: Context, code: String, expires: String, phone: String, device: String): Boolean =
+        LicenseStore.save(
+            ctx,
+            StoredLicense(
+                code = code,
+                expires = expires,
+                phone = phone,
+                device = device,
+                lastSeenDay = LicenseStore.today(ctx),
+                legacy = false,
+            ),
+        )
 
     fun licenseDevice(ctx: Context): String = prefs(ctx).getString("license_device", "") ?: ""
 
-    fun isPaid(ctx: Context): Boolean {
-        val expires = licenseExpires(ctx)
-        if (expires.isEmpty()) return false
-        return expires >= cairoDay(java.time.Instant.now().toString())
-    }
+    /**
+     * **مدفوع النهاردة؟** — من [LicenseStore]: التوقيع بيتحقق كل مرة، والبصمة بتتقارن، والساعة
+     * ما بترجعش. مفيش نص تاريخ بيتقرا لوحده تاني.
+     */
+    fun isPaid(ctx: Context): Boolean = LicenseStore.paid(ctx)
 
-    fun setActivationCode(ctx: Context, code: String) {
-        prefs(ctx).edit().putString("activation_code", code.trim()).apply()
-    }
+    // `setActivationCode` اتشالت: كانت بتكتب كود من غير تحقق — باب تاني للتفعيل.
 
     fun save(ctx: Context, name: String, phone: String) {
         prefs(ctx).edit()

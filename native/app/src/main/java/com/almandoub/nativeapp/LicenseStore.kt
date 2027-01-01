@@ -1,0 +1,120 @@
+package com.almandoub.nativeapp
+
+import android.content.Context
+import org.json.JSONObject
+
+/**
+ * **ترخيص الجهاز**: القراءة والكتابة والتقييم في مكان واحد.
+ *
+ * - الترخيص بيتخزن **مشفّر** بمفتاح من [SecureStore] (Android Keystore).
+ * - كل قراءة بتمر على [Entitlements.evaluate]: توقيع Ed25519 بيتحقق، والبصمة بتتقارن، وآخر يوم
+ *   اتشاف بيمنع رجوع الساعة.
+ * - **الترحيل من الشكل القديم**: لو مفيش blob مشفّر وملف فيه `activation_code`/`license_expires`
+ *   من نسخة قديمة، الكود بيتحقق — لو توقيعه صح بيترقّى للجديد من غير ما نطلب من العميل حاجة،
+ *   ولو مش موقّع الحالة بتتقال صريح. **مفيش عميل دافع بيصحى مجاني**.
+ * - لو الـKeystore مش متاح على الجهاز، القراءة بترجع الشكل القديم زي ما هو (وبيفضل بيتحقق
+ *   بالتوقيع)، والكتابة بترجع `false` عشان الشاشة تقول إن الحماية مش متاحة.
+ */
+object LicenseStore {
+
+    private const val KEY = "license_v2"
+
+    private const val LEGACY_CODE = "activation_code"
+    private const val LEGACY_EXPIRES = "license_expires"
+    private const val LEGACY_PHONE = "license_phone"
+    private const val LEGACY_DEVICE = "license_device"
+
+    private fun prefs(ctx: Context) =
+        ctx.applicationContext.getSharedPreferences("almandoub-native-prefs", Context.MODE_PRIVATE)
+
+    fun today(ctx: Context): String = cairoDay(java.time.Instant.now().toString())
+
+    /** الترخيص المحفوظ (مشفّر، أو مرحّل من القديم، أو القديم زي ما هو). */
+    fun load(ctx: Context): StoredLicense? {
+        SecureStore.get(ctx, KEY)?.let { raw ->
+            parse(raw)?.let { return it }
+        }
+        // الشكل القديم: كود + تاريخ + بصمة في نص عادي.
+        val p = prefs(ctx)
+        val code = p.getString(LEGACY_CODE, "") ?: ""
+        val expires = p.getString(LEGACY_EXPIRES, "") ?: ""
+        if (code.isBlank() && expires.isBlank()) return null
+        val legacy = StoredLicense(
+            code = code,
+            expires = expires,
+            phone = p.getString(LEGACY_PHONE, "") ?: "",
+            device = p.getString(LEGACY_DEVICE, "") ?: StoreInfo.deviceFingerprint(ctx),
+            lastSeenDay = "",
+            legacy = true,
+        )
+        // محاولة ترحيل: لو الكود موقّع صح، بيتحول للشكل الجديد ويتمسح القديم.
+        val (migrated, _) = Entitlements.migrate(legacy, today(ctx), StoreInfo.deviceFingerprint(ctx))
+        if (migrated != null && save(ctx, migrated)) return migrated
+        return legacy
+    }
+
+    /** حفظ ترخيص موقّع (بعد `License.verify`). */
+    fun save(ctx: Context, license: License.License): Boolean = save(
+        ctx,
+        StoredLicense(
+            code = license.code,
+            expires = license.expires,
+            phone = license.phone,
+            device = license.device,
+            lastSeenDay = today(ctx),
+            legacy = false,
+        ),
+    )
+
+    fun save(ctx: Context, stored: StoredLicense): Boolean {
+        val json = JSONObject().apply {
+            put("code", stored.code)
+            put("expires", stored.expires)
+            put("phone", stored.phone)
+            put("device", stored.device)
+            put("lastSeen", stored.lastSeenDay)
+        }.toString()
+        if (!SecureStore.put(ctx, KEY, json)) return false
+        // القديم بيتشال بعد ما المشفّر اتكتب فعلًا.
+        prefs(ctx).edit()
+            .remove(LEGACY_CODE).remove(LEGACY_EXPIRES)
+            .remove(LEGACY_PHONE).remove(LEGACY_DEVICE)
+            .apply()
+        return true
+    }
+
+    /** الحالة النهاردة — الشاشة والبوابة بيقروا من هنا. */
+    fun status(ctx: Context): Entitlement {
+        val stored = load(ctx) ?: return Entitlement.Free("النسخة مش مفعّلة.")
+        val today = today(ctx)
+        val result = Entitlements.evaluate(stored, today, StoreInfo.deviceFingerprint(ctx))
+        // **علامة آخر يوم بتتقدّم مع أي قراءة** — فالساعة لو رجعت، بنحاسب بأبعد يوم شفناه.
+        val next = Entitlements.nextLastSeen(stored, today)
+        if (!stored.legacy && next != stored.lastSeenDay) {
+            save(ctx, stored.copy(lastSeenDay = next))
+        }
+        return result
+    }
+
+    fun paid(ctx: Context): Boolean = status(ctx).paid
+
+    /** كود التفعيل المخزّن (للعرض في الإعدادات). */
+    fun code(ctx: Context): String = load(ctx)?.code ?: ""
+
+    fun expires(ctx: Context): String = load(ctx)?.expires ?: ""
+
+    private fun parse(raw: String): StoredLicense? = try {
+        val o = JSONObject(raw)
+        val code = o.optString("code", "")
+        if (code.isBlank()) null else StoredLicense(
+            code = code,
+            expires = o.optString("expires", ""),
+            phone = o.optString("phone", ""),
+            device = o.optString("device", ""),
+            lastSeenDay = o.optString("lastSeen", ""),
+            legacy = false,
+        )
+    } catch (e: Throwable) {
+        null
+    }
+}

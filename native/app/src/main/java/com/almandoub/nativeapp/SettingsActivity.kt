@@ -100,18 +100,23 @@ class SettingsActivity : ChildActivity() {
 
         val versionCard = card()
         versionCard.addView(title("النسخة"))
-        val code = StoreInfo.activationCode(this)
-        // **حالة الترخيص**: بيتحقق من الكود المحفوظ بنفس البصمة اللي اتخزن معاه — التحديث ما
-        // بيشيلش تفعيل مدفوع، والبصمة بتتغيّر بس لو الجهاز نفسه اتغيّر.
-        val storedExpires = StoreInfo.licenseExpires(this)
-        val today = cairoDay(java.time.Instant.now().toString())
-        val status = when {
-            code.isEmpty() -> "مش مفعّلة"
-            storedExpires.isEmpty() -> "كود محفوظ على الجهاز — لسه ما اتحققش"
-            storedExpires < today -> "انتهت في " + Tokens.ltr(storedExpires)
-            else -> "مفعّلة لحد " + Tokens.ltr(storedExpires)
+        // **حالة الترخيص من المصدر الواحد** (`LicenseStore`): التوقيع بيتحقق كل مرة، والبصمة
+        // بتتقارن، والساعة ما بترجعش. السبب بيتقال صريح لو مش مدفوع.
+        val entitlement = LicenseStore.status(this)
+        val status = when (entitlement) {
+            is Entitlement.Paid -> "مفعّلة لحد " + Tokens.ltr(entitlement.expires) +
+                " · فاضل " + entitlement.daysLeft + " يوم"
+            is Entitlement.Free -> entitlement.reason
         }
         versionCard.addView(row("النسخة المدفوعة", status))
+        if (!SecureStore.available(this)) {
+            versionCard.addView(
+                small(
+                    "التخزين المحمي (Android Keystore) مش متاح على الجهاز ده — الترخيص والدور " +
+                        "محفوظين بالشكل القديم. باقي البرنامج شغال عادي.",
+                ),
+            )
+        }
         val codeField = Tokens.field(this).apply {
             hint = "كود التفعيل"
             textSize = 16f
