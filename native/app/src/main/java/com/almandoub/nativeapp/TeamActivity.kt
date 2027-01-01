@@ -241,6 +241,11 @@ class TeamActivity : ChildActivity() {
                 }
                 actions.addView(roleBtn); actions.addView(lockBtn); actions.addView(delBtn)
                 row.addView(actions)
+                // **كود الدخول**: المالك بيديه للعضو، والعضو بيدخل بيه على جهازه — من غير نت.
+                row.addView(Tokens.action(this, "").apply {
+                    text = "كود الدخول"
+                    setOnClickListener { issueCode(m) }
+                })
             }
             col.addView(row)
         }
@@ -258,6 +263,44 @@ class TeamActivity : ChildActivity() {
             }
             col.addView(add)
         }
+    }
+
+    /**
+     * **كود دخول للعضو** (١ يناير ٢٠٢٧): المالك بيولّد كود ويقوله للعضو، والعضو بيدخله على جهازه
+     * من شاشة «الدخول بكود العضو» — الجهاز بيربط نفسه بيه، من غير نت ولا واتساب.
+     *
+     * الكود بيتخزن **هاش بس** (في `BackupStore`)، فبيتعرض مرة واحدة هنا. لو ضاع، كود جديد
+     * بيلغي القديم.
+     */
+    private fun issueCode(m: BackupStore.Member) {
+        val code = newCode()
+        val error = try {
+            db.setMemberCode(StoreInfo.roleOf(this), m.id, code, null)
+        } catch (e: Throwable) {
+            e.message ?: "ماقدرتش أعمل الكود"
+        }
+        if (error != null) {
+            say(error)
+            return
+        }
+        Tokens.dialog(this)
+            .setTitle("كود دخول ${m.name}")
+            .setMessage(
+                "الكود: $code\n\n" +
+                    "قوله للعضو مرة واحدة. لو ضاع، اعمل كود جديد والقديم بيبطل.\n" +
+                    "بيدخل بيه من شاشة «الدخول بكود العضو» — من غير نت.",
+            )
+            .setPositiveButton("تمام", null)
+            .show()
+    }
+
+    /** ٦ أرقام من غير ٠ و١ — بتتقال على التليفون من غير لبس. */
+    private fun newCode(): String {
+        val digits = "23456789"
+        val rnd = java.security.SecureRandom()
+        val sb = StringBuilder()
+        repeat(6) { sb.append(digits[rnd.nextInt(digits.length)]) }
+        return sb.toString()
     }
 
     private fun pickRole(m: BackupStore.Member) {

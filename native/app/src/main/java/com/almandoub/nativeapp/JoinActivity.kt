@@ -1,0 +1,133 @@
+package com.almandoub.nativeapp
+
+import android.content.Intent
+import android.graphics.Typeface
+import android.os.Bundle
+import android.text.InputType
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+
+/**
+ * **الدخول بكود العضو** (١ يناير ٢٠٢٧) — من طلب مينا: «كل اسم يتضاف المالك يحدد صلاحياته،
+ * وبيبعته له كود يدخل منه».
+ *
+ * الكود بيتكتب هنا، والجهاز بيربط نفسه بالعضو: وظيفته، والتخصيص بالاسم، وختم `created_by`
+ * على كل مستند جديد. **شغال من غير نت ومن غير واتساب** — كل الحساب في قاعدة الجهاز.
+ *
+ * **ما بيمسحش بيانات**: الربط تفضيلات على الجهاز بس (`StoreInfo.adoptMember`)، وفلتر المستندات
+ * هو اللي يخبّي شغل حد تاني.
+ */
+class JoinActivity : ChildActivity() {
+
+    private lateinit var code: android.widget.EditText
+    private lateinit var status: TextView
+    private var busy = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(28, 28, 28, 40)
+        }
+        val scroll = ScrollView(this)
+        scroll.addView(col)
+
+        col.addView(title("الدخول بكود العضو"))
+        col.addView(
+            small(
+                "خد الكود من صاحب الحساب واكتبه هنا. الكود بيربط الجهاز بشغلك انت بس — " +
+                    "مش بيحتاج نت ولا واتساب.",
+            )
+        )
+
+        code = Tokens.field(this).apply {
+            hint = "الكود"
+            textSize = 20f
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+        }
+        col.addView(code)
+
+        status = TextView(this).apply {
+            textSize = 14f
+            setTextColor(Tokens.negative)
+            setPadding(0, 12, 0, 0)
+        }
+        col.addView(status)
+
+        col.addView(Tokens.action(this, "دخول", primary = true).apply { setOnClickListener { join() } })
+
+        // **مين على الجهاز دلوقتي**: لو حد مربوط، بنقوله — والكود الجديد بيستبدله.
+        val current = StoreInfo.deviceMemberId(this)
+        if (current != null) {
+            val name = try {
+                AndroidDb.get(this).members().firstOrNull { it.id == current }?.name
+            } catch (e: Throwable) {
+                null
+            }
+            col.addView(small("الجهاز مربوط دلوقتي بـ: " + (name ?: current) + ". كود جديد بيستبدله."))
+        }
+
+        setContentView(scroll)
+    }
+
+    private fun join() {
+        if (busy) return
+        val typed = code.text.toString().trim()
+        if (typed.isEmpty()) {
+            status.text = "اكتب الكود الأول."
+            return
+        }
+        busy = true
+        status.text = ""
+        Thread {
+            val member = try {
+                AndroidDb.get(this).memberByCode(typed)
+            } catch (e: Throwable) {
+                null
+            }
+            runOnUiThread {
+                busy = false
+                if (member == null) {
+                    // **نفس الرد لكل حالة**: الكود غلط أو منتهي أو العضو مقفول — ما بنقولش
+                    // للمهاجم أي واحدة فيهم.
+                    status.text = "الكود مش صح أو انتهت صلاحيته. اطلب كود جديد من صاحب الحساب."
+                    return@runOnUiThread
+                }
+                val error = StoreInfo.adoptMember(this, member.id, member.roleKey)
+                if (error != null) {
+                    status.text = error
+                    return@runOnUiThread
+                }
+                Tokens.dialog(this)
+                    .setMessage("أهلاً ${member.name} — الجهاز بقى على وظيفة «${member.roleName}».")
+                    .setPositiveButton("تمام") { _, _ ->
+                        startActivity(Intent(this, MainActivity::class.java))
+                        finish()
+                    }
+                    .setOnCancelListener {
+                        startActivity(Intent(this, MainActivity::class.java))
+                        finish()
+                    }
+                    .show()
+            }
+        }.start()
+    }
+
+    private fun title(t: String): TextView = TextView(this).apply {
+        text = t
+        textSize = 22f
+        setTypeface(typeface, Typeface.BOLD)
+        setTextColor(Tokens.textPrimary)
+        setPadding(0, 0, 0, 10)
+    }
+
+    private fun small(t: String): TextView = TextView(this).apply {
+        text = t
+        textSize = 14f
+        setTextColor(Tokens.textMuted)
+        setPadding(0, 6, 0, 10)
+    }
+}

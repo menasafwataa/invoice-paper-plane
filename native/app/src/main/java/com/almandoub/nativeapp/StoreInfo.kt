@@ -65,7 +65,14 @@ object StoreInfo {
         // كان `"local"`، و`user:<id>:<key>` عمره ما طابق حد، فكل تخصيص بالاسم كان بلا أثر.
         val me = deviceMemberId(ctx)
         if (me != null) syncStoreUser(store, me)
-        return allowedFor(rows, Person(me ?: "local", "local", roleOf(ctx)), key)
+        // **وظيفة العضو هي الحاكمة لما الجهاز مربوط**: الوظيفة اللي المالك بيعملها مالهاش `Role`
+        // في الـenum، فالحكم لازم يمشي على مفتاحها هي (`roleKey`) مش على `Role.of` (اللي بترجّع
+        // مندوب لأي مفتاح جديد). من غير ربط، دور الجهاز هو الحاكم زي الأول.
+        val member = if (me != null) {
+            try { store?.members()?.firstOrNull { it.id == me } } catch (e: Throwable) { null }
+        } else null
+        val roleKey = member?.roleKey ?: roleOf(ctx).key
+        return allowedFor(rows, Person(me ?: "local", "local", Role.of(roleKey), roleKey), key)
     }
 
     /**
@@ -80,6 +87,25 @@ object StoreInfo {
         val clean = memberId.trim()
         prefs(ctx).edit().putString("member_id", clean).apply()
         syncStoreUser(try { AndroidDb.peek() } catch (e: Throwable) { null }, clean)
+    }
+
+    /**
+     * **ربط الجهاز بعضو بكود الدخول** (١ يناير ٢٠٢٧) — الكود هو الإثبات، فالدور بيتكتب من غير
+     * رقم سري. مفيش تصعيد من هنا: الكود بيجيب الدور اللي صاحب الحساب حدده، وتغيير الدور العادي
+     * لسه محتاج الرقم السري.
+     *
+     * **ما بيلمسش القاعدة**: الربط تفضيلات على الجهاز بس — بيانات الجهاز اللي كان فيه ما بتتمسحش،
+     * وفلتر المستندات هو اللي يخبّي شغل غيره.
+     */
+    fun adoptMember(ctx: Context, memberId: String, roleKey: String): String? {
+        val clean = memberId.trim()
+        if (clean.isEmpty()) return "العضو مش معروف."
+        val role = Role.of(roleKey)
+        if (!SecureStore.put(ctx, "role", role.key)) {
+            prefs(ctx).edit().putString("role", role.key).apply()
+        }
+        setDeviceMemberId(ctx, clean)
+        return null
     }
 
     fun clearDeviceMemberId(ctx: Context) {
