@@ -22,6 +22,7 @@ class VisitsActivity : ChildActivity() {
     private var customerFilter: String? = null
     private var fromFilter: String? = null
     private var toFilter: String? = null
+    private var byFilter: String? = null
     private var shown = 0
     private val pageSize = 30
     private var exhausted = false
@@ -81,8 +82,22 @@ class VisitsActivity : ChildActivity() {
         filters.addView(Tokens.action(this, "لـ").apply {
             setOnClickListener { pickDate(toFilter) { toFilter = it; refresh() } }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
+        filters.addView(Tokens.action(this, "المندوب").apply {
+            setOnClickListener {
+                val members = AndroidDb.get(this@VisitsActivity).members()
+                if (members.isEmpty()) {
+                    toast("مفيش مناديب مسجلين")
+                    return@setOnClickListener
+                }
+                Tokens.dialog(this@VisitsActivity).setTitle("المندوب")
+                    .setItems(members.map { it.name }.toTypedArray()) { _, which ->
+                        byFilter = members[which].name
+                        refresh()
+                    }.show()
+            }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
         filters.addView(Tokens.action(this, "مسح").apply {
-            setOnClickListener { customerFilter = null; fromFilter = null; toFilter = null; refresh() }
+            setOnClickListener { customerFilter = null; fromFilter = null; toFilter = null; byFilter = null; refresh() }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(filters)
 
@@ -97,15 +112,16 @@ class VisitsActivity : ChildActivity() {
         shown = 0
         exhausted = false
         listBox.removeAllViews()
-        val total = store.count(customerFilter, null, fromFilter, toFilter)
+        val total = store.count(customerFilter, byFilter, fromFilter, toFilter)
         header.text = "الزيارات · $total" +
+            (if (byFilter != null) " · " + byFilter else "") +
             (if (fromFilter != null || toFilter != null) " · " + (fromFilter ?: "…") + " ← " + (toFilter ?: "…") else "")
         loadMore()
     }
 
     private fun loadMore() {
         if (exhausted) return
-        val rows = store.page(customerFilter, null, fromFilter, toFilter, null, shown, pageSize)
+        val rows = store.page(customerFilter, byFilter, fromFilter, toFilter, null, shown, pageSize)
         for (v in rows) {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL

@@ -35,6 +35,7 @@ class ChequesActivity : ChildActivity() {
     private var exhausted = false
     private var firstResume = true
     private var generation = 0
+    private lateinit var moreBtn: android.widget.Button
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
@@ -187,6 +188,11 @@ class ChequesActivity : ChildActivity() {
             }
         })
         root.addView(list)
+        // **«المزيد» بدل تحميل الكل**: القايمة بتنزل ٥٠ صف، والدوسة بتجيب اللي بعدهم.
+        moreBtn = Tokens.action(this, "المزيد")
+        moreBtn.visibility = View.GONE
+        moreBtn.setOnClickListener { load() }
+        root.addView(moreBtn)
         setContentView(root)
         reset()
         // الملخّص بيتحسب في الخلفية — الشاشة ما تستناش الأرقام.
@@ -264,6 +270,7 @@ class ChequesActivity : ChildActivity() {
                 if (rows.size < pageSize) exhausted = true
                 adapter.notifyDataSetChanged()
                 loading = false
+                moreBtn.visibility = if (exhausted) View.GONE else View.VISIBLE
             }
         }.start()
     }
