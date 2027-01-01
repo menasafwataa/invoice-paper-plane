@@ -87,7 +87,7 @@ class RestoreReplacesTest {
         assertEquals(emptyList<String>(), bad)
     }
 
-    /** أول فاتورة على قاعدة فاضية = L-CS-00001 (مش 00002)، وتكمّل بادئة آخر رقم في نفس النوع. */
+    /** أول فاتورة على قاعدة فاضية = 00001 (مش 00002) — رقم بلا بادئة من عدّاد واحد لكل الأنواع (قرار مينا ١ يناير ٢٠٢٧). */
     @Test
     fun first_invoice_is_number_one() {
         AndroidDb.reset(ctx)
@@ -105,7 +105,7 @@ class RestoreReplacesTest {
         )
         val number = s.invoiceNumber(id)
         println("== أول فاتورة على قاعدة فاضية: $number")
-        assertEquals("L-CS-00001", number)
+        assertEquals("00001", number)
     }
 
     /** حذف فاتورة عليها مرتجع مرفوض — مفيش رقم سالب. */

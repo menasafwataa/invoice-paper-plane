@@ -149,7 +149,8 @@ class DocsTest {
         assertTrue(first.message, first.ok)
         assertNotNull(first.invoiceId)
         val invoiceId = first.invoiceId!!
-        assertTrue(first.invoiceNumber!!, Regex("^L-CR-\\d{5,}$").matches(first.invoiceNumber!!))
+        // **رقم بلا بادئة** (قرار مينا ١ يناير ٢٠٢٧): عدّاد واحد لكل الأنواع، خمس خانات بس.
+        assertTrue(first.invoiceNumber!!, Regex("^\\d{5,}$").matches(first.invoiceNumber!!))
         assertEquals(1, b.store.countInvoices())
 
         // **البيع بقى حقيقي دلوقتي**: الرصيد زاد بالإجمالي (350) والمخزون نزل بالكمية (3)
@@ -535,7 +536,7 @@ class DocsTest {
         // **النقدي مدفوع بالكامل**: الحساب ما اتحركش، والمخزون نزل عادي (البيع حصل)
         assertEquals(balanceBefore, b.store.partyStatement(c.id)!!.closing, 0.001)
         assertEquals(8.0, b.store.itemsPage(0, 5, p.name).first().onHand, 0.001)
-        assertTrue(result.invoiceNumber!!, Regex("^L-CS-\\d{5,}$").matches(result.invoiceNumber!!))
+        assertTrue(result.invoiceNumber!!, Regex("^\\d{5,}$").matches(result.invoiceNumber!!))
     }
 
     @Test

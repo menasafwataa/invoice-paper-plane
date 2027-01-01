@@ -377,7 +377,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 id TEXT PRIMARY KEY, kind TEXT, name TEXT, phone TEXT, opening_balance REAL,
                 -- الرصيد النهائي = الافتتاحي + أثر كل مستند محتفظ بيه + أثر كل سند.
                 -- بيتحسب مرة واحدة وقت الاستيراد، وكل شاشة بتقراه.
-                balance REAL
+                balance REAL,
+                -- **تاريخ الإضافة** (قرار مينا ١ يناير ٢٠٢٧): «الأحدث» في قايمة الأطراف.
+                created_ms INTEGER
             )"""
         )
         sql.exec(
@@ -402,7 +404,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 barcode TEXT,
                 -- الرصيد المعروض = المخزّن (qty) + صافي حركة المستندات اللي لسه ما اتطبقتش عليه.
                 -- نفس قاعدة stock-onhand.ts في البرنامج الحالي.
-                qty_delta REAL, qty_on_hand REAL, count_ms INTEGER, delta_after_count REAL
+                qty_delta REAL, qty_on_hand REAL, count_ms INTEGER, delta_after_count REAL,
+                -- **تاريخ الإضافة** (قرار مينا ١ يناير ٢٠٢٧): «الأحدث» في قايمة الأصناف بيتقرا منه.
+                created_ms INTEGER
             )"""
         )
         // المسح بالباركود بيقرا صنف واحد من بين كل الأصناف — الفهرس ده اللي بيخليها لحظة.
@@ -584,6 +588,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             """CREATE TABLE IF NOT EXISTS reps (
                 id TEXT PRIMARY KEY, name TEXT, phone TEXT,
                 commission_rate REAL DEFAULT 0, commission_fixed REAL DEFAULT 0, created_ms INTEGER
+            "ALTER TABLE products ADD COLUMN created_ms INTEGER",
+            "ALTER TABLE parties ADD COLUMN created_ms INTEGER",
             )"""
         )
         // **مش بنعتمد على العلامة لوحدها**: العلامة بتتحط وقت `createSchema`، وممكن جدول يكون
@@ -744,6 +750,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 if (Math.abs(diff) <= 0.004) continue
                 val opening = Money.round2(((r[2] as? Number)?.toDouble() ?: 0.0) + diff)
                 sql.exec("UPDATE parties SET opening_balance = ? WHERE id = ?", listOf(opening, pid))
+                // **الصف في الملف بيتكتب كمان** (عيب ١٠): قبل كده كان بيتكتب في جدول العرض بس،
+                // فالتصدير بيقرا من `chunks` وتطلع النسخة بأرصدة افتتاحية صفر.
+                writePartyOpeningToFile(pid, opening)
                 out.add(OpeningAdjustment(pid, r[1] as? String ?: "", Math.abs(diff), if (diff < 0) "out" else "in"))
             }
             derivedSafe()
@@ -982,6 +991,17 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      * **مصروف من ملف النسخة**: البند والمبلغ والملاحظة. تاريخه بيتحوّل ليوم القاهرة زي كل
      * المستندات، عشان تقرير الفترة يقراه بنفس القاعدة.
      */
+    /** الرصيد الافتتاحي على صف الطرف في `chunks` — نفس اللي جدول العرض بياخده. */
+    private fun writePartyOpeningToFile(partyId: String, opening: Double) {
+        val kind = sql.query("SELECT COALESCE(kind,'customer') FROM parties WHERE id = ? LIMIT 1", listOf(partyId))
+            .firstOrNull()?.get(0) as? String ?: return
+        val table = partyTable(kind)
+        val seq = chunkOf(table, partyId) ?: return
+        val row = readRow(table, partyId) ?: return
+        row.put("opening_balance", Money.round2(opening))
+        rewriteRows(table, { it.optString("id") == partyId }, listOf(row), setOf(seq))
+    }
+
     private fun projectExpense(row: JSONObject, id: String?) {
         if (id == null) return
         val at = str(row, "created_at")
@@ -1062,12 +1082,13 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     private fun projectParty(row: JSONObject, id: String?, kind: String) {
         if (id == null) return
         sql.exec(
-            "INSERT OR REPLACE INTO parties(id, kind, name, phone, opening_balance, price_list_id, credit_limit) VALUES(?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO parties(id, kind, name, phone, opening_balance, price_list_id, credit_limit, created_ms) VALUES(?,?,?,?,?,?,?,?)",
             listOf(
                 id, kind, str(row, "name"), str(row, "phone"), num(row, "opening_balance"),
                 (str(row, "price_list_id") ?: "").ifBlank { null },
                 // **حد الائتمان**: صفر/فاضي = مفيش حد (مش «حد صفر»).
                 if (row.has("credit_limit") && !row.isNull("credit_limit")) num(row, "credit_limit") else null,
+                num(row, "created_ms").toLong(),
             ),
         )
     }
@@ -1111,7 +1132,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         projectOffers(row, id)
         sql.exec(
             "INSERT OR REPLACE INTO products(id, name, code, barcode, alt_code, qty, sale_price, cost_price, unit, min_qty, unit2_name, unit2_factor, unit2_price, " +
-                "unit3_name, unit3_factor, unit3_price, unit4_name, unit4_factor, unit4_price) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "unit3_name, unit3_factor, unit3_price, unit4_name, unit4_factor, unit4_price, created_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             listOf(
                 id, str(row, "name"), str(row, "code"), str(row, "barcode"), str(row, "alt_code"), num(row, "qty"), num(row, "sale_price"),
                 // **التكلفة المجهولة بتفضل NULL مش صفر**: الاستيراد بيكتب `null` للصنف اللي تكلفته
@@ -1121,6 +1142,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 str(row, "unit2_name"), num(row, "unit2_factor"), num(row, "unit2_price"),
                 str(row, "unit3_name"), num(row, "unit3_factor"), num(row, "unit3_price"),
                 str(row, "unit4_name"), num(row, "unit4_factor"), num(row, "unit4_price"),
+                num(row, "created_ms").toLong(),
             ),
         )
     }
@@ -1313,7 +1335,14 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         if (id == null) return
         sql.exec(
             "INSERT OR REPLACE INTO stock_movements(id, product_id, warehouse_id, qty, kind, created_at, created_ms) VALUES(?,?,?,?,?,?,?)",
-            listOf(id, str(row, "product_id"), str(row, "warehouse_id"), num(row, "qty"), str(row, "kind"), str(row, "created_at"), epochMs(str(row, "created_at"))),
+            // **الملفات القديمة بتسمّي الحقلين `delta` و`type`** (شوف تعليق `BackupNumbers`):
+            // من غير الاحتياطي ده كانت الحركة بتدخل بكمية صفر ونوع فاضي.
+            listOf(
+                id, str(row, "product_id"), str(row, "warehouse_id"),
+                if (row.has("qty") && !row.isNull("qty")) num(row, "qty") else num(row, "delta"),
+                str(row, "kind") ?: str(row, "type") ?: "",
+                str(row, "created_at"), epochMs(str(row, "created_at")),
+            ),
         )
     }
 
@@ -1616,6 +1645,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         if (exists) return id
         sql.transaction {
             val obj = itemJson(id, draft)
+            // **تاريخ الإضافة**: بيتكتب في صف الملف، و`projectProduct` بينقله للجدول في نفس اللحظة.
+            obj.put("created_ms", System.currentTimeMillis())
             appendRow("products", obj)
             projectProduct(obj, id)
             recomputeStock(listOf(id))  // مخزون الصنف ده بس، مش القاعدة كلها
@@ -1635,6 +1666,10 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val safeDraft = draft.copy(qty = storedQty)
         sql.transaction {
             val obj = itemJson(id, safeDraft)
+            // **التعديل ما بيغيّرش تاريخ الإضافة** — والصنف القديم اللي ملوش تاريخ يفضل من غيره.
+            val made = (sql.query("SELECT COALESCE(created_ms,0) FROM products WHERE id = ? LIMIT 1", listOf(id))
+                .firstOrNull()?.get(0) as? Number)?.toLong() ?: 0L
+            if (made > 0L) obj.put("created_ms", made)
             val seq = chunkOf("products", id)
             if (seq != null) rewriteRows("products", { it.optString("id") == id }, listOf(obj), setOf(seq))
             else appendRow("products", obj)
@@ -1752,6 +1787,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             // الجديد يتكتب — فيدخل هو مرة واحدة بس من `indexParty` اللي تحت.
             ensurePartyIndex()
             val obj = partyJson(id, draft)
+            // **تاريخ الإضافة**: نفس قاعدة الأصناف — صف الملف والجدول في عملية واحدة.
+            obj.put("created_ms", System.currentTimeMillis())
             appendRow(partyTable(draft.kind), obj)
             projectParty(obj, id, draft.kind)
             // **فهرس البحث**: الطرف الجديد يدخل الفهرس في نفس المعاملة.
@@ -1768,6 +1805,10 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val oldKind = old[0] as? String ?: "customer"
         sql.transaction {
             val obj = partyJson(id, draft)
+            // **التعديل ما بيغيّرش تاريخ الإضافة**.
+            val made = (sql.query("SELECT COALESCE(created_ms,0) FROM parties WHERE id = ? LIMIT 1", listOf(id))
+                .firstOrNull()?.get(0) as? Number)?.toLong() ?: 0L
+            if (made > 0L) obj.put("created_ms", made)
             val seq = chunkOf(partyTable(oldKind), id)
             if (seq != null) rewriteRows(partyTable(oldKind), { it.optString("id") == id }, listOf(obj), setOf(seq))
             else appendRow(partyTable(oldKind), obj)
@@ -2100,8 +2141,12 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             "SELECT COALESCE(number,''), COALESCE(stock_applied,0), COALESCE(type,'') FROM invoices WHERE id = ? LIMIT 1",
             listOf(id),
         ).firstOrNull() ?: return "الفاتورة مش موجودة"
-        val linked = sql.query("SELECT COUNT(*) FROM payments WHERE invoice_id = ?", listOf(id))
-            .firstOrNull()?.get(0) as? Number ?: 0
+        // **سند ردّ الكاش (`refund-…`) جزء من المرتجع مش سند مربوط**: قبل كده كان بيمنع حذف
+        // أي مرتجع فيه كاش — مفيش طريقة تفك الربط في البرنامج، فالمرتجع كان بيفضل للأبد.
+        val linked = sql.query(
+            "SELECT COUNT(*) FROM payments WHERE invoice_id = ? AND id NOT LIKE 'refund-%'",
+            listOf(id),
+        ).firstOrNull()?.get(0) as? Number ?: 0
         if ((linked.toInt()) > 0) return "في $linked سند مربوط بالفاتورة — اشيل الربط الأول"
         // **مرتجع مربوط بالفاتورة**: حذف الفاتورة ويسيب المرتجع بيخلّي صافي البيع سالب
         // (المستند الأصلي راح والمرتجع لسه بيتحسب). الحذف بيقف هنا.
@@ -2140,6 +2185,15 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             if (itemChunks.isNotEmpty()) {
                 rewriteRows("invoice_items", { it.optString("invoice_id") == id }, emptyList(), itemChunks)
                 sql.exec("DELETE FROM item_chunk WHERE invoice_id = ?", listOf(id))
+            }
+            // **سند ردّ الكاش بيتشال مع المرتجع** (في الجدول وفي الملف).
+            step("del.refund") {
+                val refundId = "refund-$id"
+                val refundSeq = chunkOf("payments", refundId)
+                if (refundSeq != null) {
+                    rewriteRows("payments", { it.optString("id") == refundId }, emptyList(), setOf(refundSeq))
+                }
+                sql.exec("DELETE FROM payments WHERE id = ?", listOf(refundId))
             }
             step("del.rows") {
                 val invChunk = chunkOf("invoices", id)
@@ -2241,7 +2295,12 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         /** **مجموع السطور بعد خصم كل سطر** — وبعده خصم الفاتورة الكلي. */
         val subtotal: Double get() = Money.round2(lines.sumOf { it.netTotal })
         val linesTotal: Double get() = Money.round2(subtotal - discount + extraCharges)
-        /** **الضريبة = إجمالي الفاتورة بعد الخصم × النسبة** — بتتحسب على الفاتورة مش على كل بند. */
+        /**
+         * **الضريبة بتتبع الإعداد** (قرار مينا ١ يناير ٢٠٢٧): النسبة من الإعدادات لما تكون مفعّلة،
+         * وصفر لما تكون مطفية — فالسطر ما يظهرش خالص على مستند شركة مش بتتعامل بضريبة.
+         * **المستند القديم اللي عليه ضريبة مخزّنة بيفضل بضريبته** (`overrideTax`)، والمرتجع بيفضل
+         * بنصيبه من ضريبة الأصل — مش بنسبة النهاردة.
+         */
         val tax: Double get() = overrideTax?.let { Money.round2(it) }
             ?: Money.round2(linesTotal * taxRate / 100.0)
         /** الإجمالي قبل أي إجمالي محفوظ: البنود + الضريبة (الضريبة فوق الإجمالي، مش جواه). */
@@ -2276,22 +2335,18 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      * بيعتمد على `number_tail` لكل المستندات (حتى غير المحتفظ بيها) فمستحيل يتكرر رقم بعد حذف.
      */
     fun nextInvoiceNumber(type: String): String {
-        // **قراءة واحدة على الفهرس** (`i_inv_type_tail`): أكبر رقم، وآخر مستند من نفس النوع —
-        // كان قبل كده استعلامين بيمسحوا الجدول كله، وده اللي كان بيكلّف ٢٠٠ مللي عند ٢٠٠ ألف.
-        val row = sql.query(
-            "SELECT COALESCE(MAX(number_tail), 0), (SELECT i2.number FROM invoices i2 " +
-                "WHERE i2.type = ? AND i2.number IS NOT NULL AND i2.number <> '' " +
-                "ORDER BY i2.number_tail DESC LIMIT 1) FROM invoices WHERE type = ?",
-            listOf(type, type),
-        ).firstOrNull()
-        val max = (row?.get(0) as? Number)?.toLong() ?: 0L
-        val next = max + 1
-        // **البادئة من آخر مستند من نفس النوع** (أعلى رقم): أرقامه عدّت من `ق-` ← `CS-` ← `L-CS-`،
-        // وآخر مستنداته كلها `L-…`، فالجديد يكمّل بنفس الشكل بدل ما يفتح سلسلة تانية.
-        val lastNumber = row?.get(1) as? String
-        val fromLast = lastNumber?.replace(Regex("\\d+\\s*$"), "")?.trimEnd('-', ' ')
-        val prefix = if (!fromLast.isNullOrBlank()) fromLast else numberPrefix(type)
-        return prefix + "-" + next.toString().padStart(5, '0')
+        // **رقم بس، بلا بادئة نوع** (قرار مينا ٥ ديسمبر) و**عدّاد واحد لكل الأنواع** (١ يناير):
+        // عدّاد لكل نوع كان ممكن يطلّع نفس الرقم على مستندين مختلفين بعد شيل البادئة.
+        // والأرقام القديمة (`L-CS-16731`) بتفضل بشكلها — الجديد بس هو اللي بيتغيّر.
+        //
+        // **العدّاد ما يرجعش لورا**: أعلى رقم بيتسجل في `meta` (`doc_counter`) وبيزيد بس،
+        // فحذف آخر مستند ما بيرجّعش الرقم اللي بعده للي اتحذف.
+        val maxTable = (sql.query("SELECT COALESCE(MAX(number_tail),0) FROM invoices")
+            .firstOrNull()?.get(0) as? Number)?.toLong() ?: 0L
+        val stored = (meta("doc_counter") ?: "").toLongOrNull() ?: 0L
+        val next = Math.max(maxTable, stored) + 1
+        putMeta("doc_counter", next.toString())
+        return next.toString().padStart(5, '0')
     }
 
     private fun isReturnType(type: String) = type == "sale_return" || type == "purchase_return"
@@ -3609,7 +3664,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
 
     fun reps(): List<Rep> = sql.query(
         "SELECT id, COALESCE(name,''), COALESCE(phone,''), COALESCE(commission_rate,0), COALESCE(commission_fixed,0) " +
-            "FROM reps ORDER BY name",
+            "FROM reps ORDER BY COALESCE(created_ms,0) DESC, name",
         emptyList<String>(),
     ).map { Rep(it[0] as String, it[1] as? String ?: "", it[2] as? String ?: "", (it[3] as? Number)?.toDouble() ?: 0.0, (it[4] as? Number)?.toDouble() ?: 0.0) }
 
@@ -3878,10 +3933,28 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     data class PartyFilter(
         val kind: String = "customer",
         val query: String? = null,
-        val sort: String = "balance_desc",
+        /** **الافتراضي «الأحدث»** (قرار مينا ١ يناير ٢٠٢٧). */
+        val sort: String = "newest",
         /** `debtor` عليه فلوس · `creditor` ليه فلوس · `settled` مصفّى. */
         val balance: String? = null,
     )
+
+    /**
+     * **أشكال رقم التليفون** اللي بتتكتب في البحث: الرقم المخزّن مطبَّع (`+201012345678`)،
+     * فاللي بيكتب `01012345678` لازم يلاقيه. بنولّد الأشكال المتوقعة بدل ما نطبّع العمود.
+     */
+    private fun phonePatterns(q: String): List<String> {
+        val digits = q.filter { it.isDigit() }
+        if (digits.isEmpty()) return emptyList()
+        val out = LinkedHashSet<String>()
+        out.add("%$digits%")
+        if (digits.startsWith("0") && digits.length >= 9) {
+            out.add("%20${digits.drop(1)}%")
+            out.add("%${digits.drop(1)}%")
+        }
+        if (digits.startsWith("20") && digits.length >= 11) out.add("%0${digits.drop(2)}%")
+        return out.toList()
+    }
 
     private fun partyWhere(f: PartyFilter): Pair<String, MutableList<Any?>> {
         val where = ArrayList<String>()
@@ -3895,13 +3968,27 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         }
         val q = f.query?.trim().orEmpty()
         if (q.isNotEmpty()) {
-            where.add("(name LIKE ? OR phone LIKE ?)")
-            args.add("%$q%"); args.add("%$q%")
+            // **نفس مسار منتقي الطرف**: الأرقام بتتقارن بأشكالها (المخزّن `+20…` والمكتوب
+            // `010…`)، والاسم بيدور في فهرس البحث المطبَّع — «احمد» بيلاقي «أحمد».
+            val byPhone = q.any { it.isDigit() }
+            val match = if (byPhone) null else partyMatch(q)
+            if (match != null) {
+                where.add("id IN (SELECT party_id FROM party_fts WHERE party_fts MATCH ?)")
+                args.add(match)
+            } else {
+                val pats = phonePatterns(q)
+                val ors = ArrayList<String>()
+                ors.add("name LIKE ?"); args.add("%$q%")
+                for (p in pats) { ors.add("phone LIKE ?"); args.add(p) }
+                where.add("(" + ors.joinToString(" OR ") + ")")
+            }
         }
         return where.joinToString(" AND ") to args
     }
 
     private fun partyOrder(sort: String): String = when (sort) {
+        // **الأحدث**: اللي اتضاف آخر واحد فوق، والقديم اللي ملوش تاريخ آخر القايمة.
+        "newest" -> "COALESCE(created_ms,0) DESC, name ASC"
         "balance_asc" -> "COALESCE(balance,0) ASC, name ASC"
         "name_asc" -> "name ASC"
         "name_desc" -> "name DESC"
@@ -3954,10 +4041,21 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                     listOf(kind, match, limit, offset),
                 )
             } else {
+                val pats = phonePatterns(q)
+                val ors = ArrayList<String>().apply {
+                    add("name LIKE ?")
+                    for (p in pats) add("phone LIKE ?")
+                }
+                val a = ArrayList<Any?>().apply {
+                    add(kind); add("%$q%")
+                    for (p in pats) add(p)
+                    add(limit); add(offset)
+                }
                 sql.query(
-                    "SELECT id, name, phone, kind, balance, COALESCE(opening_balance,0) FROM parties WHERE kind = ? AND (name LIKE ? OR phone LIKE ?) " +
+                    "SELECT id, name, phone, kind, balance, COALESCE(opening_balance,0) FROM parties WHERE kind = ? AND (" +
+                        ors.joinToString(" OR ") + ") " +
                         "ORDER BY ABS(COALESCE(balance,0)) DESC, name LIMIT ? OFFSET ?",
-                    listOf(kind, "%$q%", "%$q%", limit, offset),
+                    a,
                 )
             }
         }
@@ -4369,14 +4467,18 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         return null
     }
 
-    /** أعلى وأقل رصيد — للملخص فوق قايمة العملاء. */
-    fun partyTotals(kind: String): Pair<Double, Int> {
-        val r = sql.query(
-            "SELECT COALESCE(SUM(balance),0), COUNT(*) FROM parties WHERE kind = ?",
-            listOf(kind),
-        ).firstOrNull()
+    /**
+     * **الملخص فوق القايمة بيتبع الفلتر** (قرار مينا ١ يناير ٢٠٢٧): نفس `partyWhere` اللي القايمة
+     * بتقرا منه — فالعدد والإجمالي بيقولوا اللي معروض على الشاشة، مش كل الأطراف.
+     */
+    fun partyTotalsFiltered(f: PartyFilter): Pair<Double, Int> {
+        val (where, args) = partyWhere(f)
+        val r = sql.query("SELECT COALESCE(SUM(balance),0), COUNT(*) FROM parties WHERE $where", args).firstOrNull()
         return ((r?.get(0) as? Number)?.toDouble() ?: 0.0) to ((r?.get(1) as? Number)?.toInt() ?: 0)
     }
+
+    /** إجمالي كل أطراف النوع — من غير فلتر. */
+    fun partyTotals(kind: String): Pair<Double, Int> = partyTotalsFiltered(PartyFilter(kind = kind))
 
     // ---------------------------------------------------------------- التقارير
 
@@ -5932,7 +6034,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     data class ItemFilter(
         val query: String? = null,
         val status: String? = null,
-        val sort: String = "name_asc",
+        /** **الافتراضي «الأحدث»** (قرار مينا ١ يناير ٢٠٢٧) — اللي ضفته دلوقتي يطلع فوق. */
+        val sort: String = "newest",
     )
 
     private fun itemWhere(f: ItemFilter): Pair<String, MutableList<Any?>> {
@@ -5945,14 +6048,18 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         }
         val q = f.query?.trim().orEmpty()
         if (q.isNotEmpty()) {
-            where.add("(name LIKE ? OR code LIKE ? OR barcode LIKE ?)")
-            args.add("%$q%"); args.add("%$q%"); args.add("%$q%")
+            // **الكود البديل كمان** — المندوب بيدوّر باللي مكتوب على العلبة (زي منتقي الصنف).
+            where.add("(name LIKE ? OR code LIKE ? OR barcode LIKE ? OR alt_code LIKE ?)")
+            args.add("%$q%"); args.add("%$q%"); args.add("%$q%"); args.add("%$q%")
         }
         if (where.isEmpty()) where.add("1=1")
         return where.joinToString(" AND ") to args
     }
 
     private fun itemOrder(sort: String): String = when (sort) {
+        // **الأحدث**: اللي اتضاف آخر واحد فوق. الصنف القديم اللي ملوش تاريخ (٠) بيروح آخر
+        // القايمة — وهو فعلاً الأقدم (قرار مينا ١ يناير ٢٠٢٧).
+        "newest" -> "COALESCE(created_ms,0) DESC, name ASC"
         "name_desc" -> "name DESC"
         "qty_desc" -> "COALESCE(qty_on_hand,0) DESC, name ASC"
         "qty_asc" -> "COALESCE(qty_on_hand,0) ASC, name ASC"

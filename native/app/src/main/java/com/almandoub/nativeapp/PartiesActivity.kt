@@ -337,7 +337,8 @@ class PartiesActivity : ChildActivity() {
             val parts = raw.split("|")
             partyFilter = partyFilter.copy(
                 balance = parts.getOrNull(0)?.ifBlank { null },
-                sort = parts.getOrNull(1)?.ifBlank { "balance_desc" } ?: "balance_desc",
+                // **الافتراضي «الأحدث»** (قرار مينا ١ يناير ٢٠٢٧).
+                sort = parts.getOrNull(1)?.ifBlank { "newest" } ?: "newest",
             )
         } catch (ignored: Throwable) {
         }
@@ -358,6 +359,7 @@ class PartiesActivity : ChildActivity() {
             "settled" -> parts.add("مصفّرين")
         }
         when (partyFilter.sort) {
+            "newest" -> parts.add("الأحدث")
             "name_asc" -> parts.add("الاسم أ←ي")
             "name_desc" -> parts.add("الاسم ي←أ")
             "balance_asc" -> parts.add("الأصغر أولًا")
@@ -403,7 +405,8 @@ class PartiesActivity : ChildActivity() {
             } catch (e: Throwable) {
                 emptyList<BackupStore.PartyRow>()
             }
-            val totals = try { db.partyTotals(k) } catch (e: Throwable) { 0.0 to 0 }
+            // **الملخص بيتبع الفلتر**: العدد والإجمالي لللي معروض، مش لكل الأطراف.
+            val totals = try { db.partyTotalsFiltered(partyFilter.copy(kind = k, query = q)) } catch (e: Throwable) { 0.0 to 0 }
             runOnUiThread {
                 for (r in page) {
                     val side = if (r.balance > 0) "مديونية" else if (r.balance < 0) "رصيد له" else "متصفّي"

@@ -217,7 +217,8 @@ class InventoryActivity : ChildActivity() {
             val parts = raw.split("|")
             itemFilter = itemFilter.copy(
                 status = parts.getOrNull(0)?.ifBlank { null },
-                sort = parts.getOrNull(1)?.ifBlank { "name_asc" } ?: "name_asc",
+                // **الافتراضي «الأحدث»** (قرار مينا ١ يناير ٢٠٢٧) — نفس افتراضي الفلتر نفسه.
+                sort = parts.getOrNull(1)?.ifBlank { "newest" } ?: "newest",
             )
         } catch (ignored: Throwable) {
         }
@@ -238,6 +239,7 @@ class InventoryActivity : ChildActivity() {
             "in" -> parts.add("فيه رصيد")
         }
         when (itemFilter.sort) {
+            "newest" -> parts.add("الأحدث")
             "qty_desc" -> parts.add("الكمية الأكبر")
             "qty_asc" -> parts.add("الكمية الأصغر")
             "name_desc" -> parts.add("الاسم ي←أ")
@@ -284,6 +286,12 @@ class InventoryActivity : ChildActivity() {
             } catch (e: Throwable) {
                 emptyList<BackupStore.ItemRow>()
             }
+            // **عدد الأصناف بيتبع الفلتر والبحث** — وبيتحسب بره الخيط الرئيسي زي أي قراءة.
+            val shownTotal = try {
+                db.countItemsFiltered(itemFilter.copy(query = q))
+            } catch (e: Throwable) {
+                total
+            }
             runOnUiThread {
                 for (r in page) {
                     val status = r.status
@@ -316,9 +324,7 @@ class InventoryActivity : ChildActivity() {
                     loadPage()
                     return@runOnUiThread
                 }
-                if (offset > 0 && stats.text.startsWith("بيفتح")) {
-                    stats.text = "أصناف: $total"
-                }
+                stats.text = "أصناف: $shownTotal"
             }
         }.start()
     }

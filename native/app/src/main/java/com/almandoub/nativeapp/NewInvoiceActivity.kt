@@ -628,7 +628,10 @@ class NewInvoiceActivity : ChildActivity() {
         // السابقة. بيتحسب هنا (مش في الخانة) عشان الإجمالي المحفوظ يبقى صح مهما اتغيّرت الكميات.
         val ref = refOrig
         val fromOriginal = ref != null && isReturn(type)
-        val returnSubtotal = Money.round2(lines.sumOf { Money.round2(it.qty * it.price) })
+        // **نفس أساس الأصل**: `ref.subtotal` = مجموع صافي البنود بعد خصم السطر، فالنصيب لازم
+        // يتحسب على نفس الرقم. قبل كده كان `qty*price` (قبل الخصم) مقابل صافي الأصل، فنصيب
+        // الخصم كان بيطلع أكبر من حقه.
+        val returnSubtotal = Money.round2(lines.sumOf { it.netTotal })
         val sharedDiscount = if (fromOriginal) {
             ReturnShares.discountShare(ref!!.discount, ref.subtotal, returnSubtotal)
         } else null
@@ -828,6 +831,8 @@ class NewInvoiceActivity : ChildActivity() {
         expiry: String? = null,
         manual: Boolean = false,
         code: String? = null,
+        discountKind: String? = null,
+        discountValue: Double = 0.0,
     ) {
         // **السطر كارت** زي القوايم، والاسم بحبر أساسي مقروء في الشمس.
         val row = LinearLayout(this).apply {
@@ -989,6 +994,13 @@ class NewInvoiceActivity : ChildActivity() {
         )
         r.discBtn = discBtn
         r.card = card
+        // **خصم الأصل بينزل على سطر المرتجع** — والمرتجع ما بيرجّعش أكتر من المدفوع.
+        if (discountKind != null && discountValue > 0.0) {
+            r.discountKind = discountKind
+            r.discountValue = discountValue
+            r.discountManual = true
+            paintDiscount(r)
+        }
         unitBtn?.text = unit ?: levels.firstOrNull()?.name ?: "وحدة"
         holder = r
         rows.add(r)
@@ -1469,7 +1481,8 @@ class NewInvoiceActivity : ChildActivity() {
         val scroll = ScrollView(this).apply { addView(list) }
         fun fill(q: String?) {
             list.removeAllViews()
-            for (inv in db.pageInvoices(0, 15, q)) {
+            // **فواتير بيع بس**: قبل كده كانت المرتجعات نفسها بتظهر كأصل.
+            for (inv in db.pageInvoices(0, 15, q).filter { it.type == "cash_sale" || it.type == "credit_sale" }) {
                 list.addView(Tokens.action(this, "").apply {
                     text = "${Tokens.ltr(inv.number)} · ${inv.partyName} · ${Paper.money(inv.total)}"
                     textSize = 13f
@@ -1489,16 +1502,23 @@ class NewInvoiceActivity : ChildActivity() {
                         // غلط). الحساب في `draft()` لأن الكمية بتتغيّر بعد كده.
                         if (src != null && src.lines.isNotEmpty()) {
                             clearRows()
+                            // **الكمية القابلة للترجيع** = الأصل − اللي اترجع قبل كده (عيب ٨).
+                            val alreadyReturned = db.returnedQty(inv.id)
                             for (l in src.lines) {
                                 addRow(
                                     l.productId, l.productName, l.unit, l.price, l.unitFactor,
                                     unitCost = l.unitCost,
                                     costNote = "من الأصل ${Tokens.ltr(src.number)} · ${Paper.money(l.price)}",
+                                    // **خصم السطر بينتقل** (عيب ٧): من غيره المرتجع بيرجّع أكتر من المدفوع.
+                                    discountKind = l.discountKind,
+                                    discountValue = l.discountValue,
                                 )
                             }
                             for (i in src.lines.indices) if (i < rows.size) {
-                                val q = src.lines[i].qty
-                                rows[i].qty.setText(if (q == Math.floor(q)) q.toLong().toString() else q.toString())
+                                val src = src.lines[i]
+                                val used = (alreadyReturned[src.productId ?: ""] ?: 0.0)
+                                val left = Money.round2(Math.max(src.qty - used / (if (src.unitFactor > 0) src.unitFactor else 1.0), 0.0))
+                                rows[i].qty.setText(if (left == Math.floor(left)) left.toLong().toString() else left.toString())
                             }
                             // **الطرف من الأصل** لو الشاشة لسه فاضية — وبيبان في خانته ويتعدّل عادي.
                             if (partyId == null && !src.partyId.isNullOrBlank()) {
@@ -1781,6 +1801,29 @@ class NewInvoiceActivity : ChildActivity() {
         InvoiceGuards.returnNeedsOriginal(type, refInvoiceId != null, StoreInfo.roleOf(this))?.let { why ->
             Tokens.dialog(this).setMessage(why).setPositiveButton("تمام", null).show()
             return
+        }
+        // **ممنوع مرتجع أكبر من اللي اتباع** (عيب ٨): السقف لكل بند = كمية الأصل − اللي اترجع قبل كده.
+        if (isReturn(type) && refOrig != null) {
+            val already = refInvoiceId?.let { db.returnedQty(it) } ?: emptyMap()
+            val over = StringBuilder()
+            for (r in rows) {
+                val pid = r.productId ?: continue
+                val orig = refOrig!!.lines.firstOrNull { it.productId == pid } ?: continue
+                val used = already[pid] ?: 0.0
+                val left = Money.round2(orig.qty - used / (if (orig.unitFactor > 0) orig.unitFactor else 1.0))
+                val asked = num(r.qty)
+                if (asked > left + 0.004) {
+                    if (over.isNotEmpty()) over.append("\n")
+                    over.append("«${r.name}»: المتاح للترجيع ${Paper.qtyText(left)}، وانت كاتب ${Paper.qtyText(asked)}")
+                }
+            }
+            if (over.isNotEmpty()) {
+                Tokens.dialog(this)
+                    .setMessage("المرتجع أكبر من اللي اتباع:\n$over")
+                    .setPositiveButton("تمام", null)
+                    .show()
+                return
+            }
         }
         val id = invoiceId
         val totalText = Paper.money(d.total)

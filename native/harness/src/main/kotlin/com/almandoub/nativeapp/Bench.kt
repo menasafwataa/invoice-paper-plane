@@ -53,6 +53,11 @@ fun main(args: Array<String>) {
         println("فواتير stock_applied=1 = " + q("SELECT COUNT(*) FROM invoices WHERE COALESCE(stock_applied,0) = 1")[0][0] +
             " · =0 = " + q("SELECT COUNT(*) FROM invoices WHERE COALESCE(stock_applied,0) = 0")[0][0])
         println("حركات المخزون: " + q("SELECT COALESCE(kind,''), COUNT(*) FROM stock_movements GROUP BY kind").joinToString(" · ") { it[0].toString() + "=" + it[1] })
+        println("حركات kind فاضي — التواريخ: " + q("SELECT COUNT(*), MIN(created_at), MAX(created_at) FROM stock_movements WHERE COALESCE(kind,'') = ''").joinToString(" | ") { it.toString() })
+        println("نماذج من الفاضية (id · صنف · كمية · تاريخ):")
+        for (r in q("SELECT id, COALESCE(product_id,''), COALESCE(qty,0), COALESCE(created_at,'') FROM stock_movements WHERE COALESCE(kind,'') = '' LIMIT 6")) println("   " + r)
+        println("نماذج من «جرد»: ")
+        for (r in q("SELECT id, COALESCE(product_id,''), COALESCE(qty,0), COALESCE(created_at,'') FROM stock_movements WHERE kind = 'count' LIMIT 3")) println("   " + r)
         println("أمثلة اختلفت:")
         for (r in q("SELECT name, COALESCE(qty,0), COALESCE(qty_on_hand,0) FROM products WHERE ABS(COALESCE(qty,0)-COALESCE(qty_on_hand,0)) > 0.004 LIMIT 5")) println("   " + r)
         c2.close(); tmp.delete()

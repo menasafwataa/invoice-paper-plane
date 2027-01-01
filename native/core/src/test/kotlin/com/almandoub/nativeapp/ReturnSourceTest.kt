@@ -67,4 +67,32 @@ class ReturnSourceTest {
         doReturn(b, ref, qty = 2.0)
         assertEquals("بعد التاني — السقف ٣", 3.0, b.store.returnedQty(ref)["p1"] ?: 0.0, 0.01)
     }
+
+    /** **مرتجع فيه كاش بيتمسح** (عيب ٩): سند ردّ الكاش جزء من المرتجع مش سند مربوط. */
+    @Test
+    fun cashReturnCanBeDeleted() {
+        val b = bench()
+        b.store.saveParty(BackupStore.PartyDraft(kind = "customer", name = "عميل"))
+        val party = b.store.dumpQuery("SELECT id FROM parties WHERE name = 'عميل'").first()[0] as String
+        val ref = b.store.saveInvoice(
+            BackupStore.InvoiceDraft(
+                type = "credit_sale", partyId = party, partyName = "عميل",
+                createdAt = "2027-01-02T10:00:00Z",
+                lines = listOf(BackupStore.DraftLine(productId = "p1", productName = "صنف", unit = "قطعة", qty = 2.0, price = 100.0)),
+            ),
+        )
+        val ret = b.store.saveInvoice(
+            BackupStore.InvoiceDraft(
+                type = "sale_return", partyId = party, partyName = "عميل",
+                createdAt = "2027-01-05T10:00:00Z", refInvoiceId = ref, refundCash = 100.0,
+                lines = listOf(BackupStore.DraftLine(productId = "p1", productName = "صنف", unit = "قطعة", qty = 1.0, price = 100.0)),
+            ),
+        )
+        val refunds = b.store.dumpQuery("SELECT COUNT(*) FROM payments WHERE id = ?", listOf("refund-$ret")).first()[0] as Number
+        assertEquals("سند ردّ الكاش اتعمل", 1, refunds.toInt())
+
+        assertEquals("الحذف لازم ينجح", null, b.store.deleteInvoice(ret))
+        val after = b.store.dumpQuery("SELECT COUNT(*) FROM payments WHERE id = ?", listOf("refund-$ret")).first()[0] as Number
+        assertEquals("سند ردّ الكاش اتشال معاه", 0, after.toInt())
+    }
 }
