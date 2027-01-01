@@ -97,7 +97,8 @@ object SpeedHarness {
                     t = System.nanoTime()
                     store.saveInvoice(draft())
                     out.add(Reading("حفظ فاتورة (تاني)", ms(t)))
-                    out.add(Reading("منها: إعادة حساب القاعدة كلها", store.derivedPassMs()))
+                    // **الحساب الكامل مش جزء من الحفظ بقى**: الحفظ بيحسب المتأثر بس،
+                    // فقياس «إعادة حساب القاعدة كلها» هنا كان بيخلّص الرام عند مليون بلا فايدة.
                 }
                 peak = maxOf(peak, used())
                 out.add(Reading("أقصى رام مستخدمة", 0, mb(peak)))

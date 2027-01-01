@@ -96,8 +96,9 @@ class PartyEditActivity : ChildActivity() {
     }
 
     private fun load(id: String) {
-        val row = db.partiesPage(0, 100000, kind, null).firstOrNull { it.id == id }
-            ?: db.partiesPage(0, 100000, if (kind == "customer") "supplier" else "customer", null).firstOrNull { it.id == id }
+        // **قراءة واحدة بالمعرّف**: قبل كده كان بيحمّل ١٠٠ ألف طرف في الرام عشان يلاقي واحد.
+        val row = db.partyById(id)
+            ?: db.partiesPage(0, 20, if (kind == "customer") "supplier" else "customer", null).firstOrNull { it.id == id }
             ?: return
         kind = row.kind
         name.setText(row.name)

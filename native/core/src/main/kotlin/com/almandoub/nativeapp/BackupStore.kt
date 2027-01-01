@@ -3222,6 +3222,21 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         }
     }
 
+    /** **طرف واحد بمعرّفه** — مش تحميل ١٠٠ ألف طرف عشان نلاقي واحد. */
+    fun partyById(id: String): PartyRow? = sql.query(
+        "SELECT id, name, phone, kind, balance, COALESCE(opening_balance,0) FROM parties WHERE id = ? LIMIT 1",
+        listOf(id),
+    ).firstOrNull()?.let {
+        PartyRow(
+            id = it[0] as String,
+            name = it[1] as? String ?: "",
+            phone = it[2] as? String,
+            kind = it[3] as? String ?: "customer",
+            balance = Money.round2((it[4] as? Number)?.toDouble() ?: 0.0),
+            opening = Money.round2((it[5] as? Number)?.toDouble() ?: 0.0),
+        )
+    }
+
     fun countParties(kind: String): Int =
         (sql.query("SELECT COUNT(*) FROM parties WHERE kind = ?", listOf(kind))
             .firstOrNull()?.get(0) as? Number)?.toInt() ?: 0

@@ -497,7 +497,10 @@ class MainActivity : Activity() {
             val from = java.time.LocalDate.of(y1, m1 + 1, d1).toString()
             android.app.DatePickerDialog(this, { _, y2, m2, d2 ->
                 val to = java.time.LocalDate.of(y2, m2 + 1, d2).toString()
-                filter = filter.copy(fromDay = from, toDay = to)
+                // **«من» بعد «إلى» بيتظبطوا لوحدهم** — ما ينفعش المستخدم يطلع بقايمة فاضية
+                // وهو مش فاهم ليه.
+                val (lo, hi) = if (from <= to) from to to else to to from
+                filter = filter.copy(fromDay = lo, toDay = hi)
                 updateFilterLabel()
                 persistFilter()
                 resetList()
@@ -524,7 +527,7 @@ class MainActivity : Activity() {
             "بيع آجل", "بيع نقدي", "مرتجع بيع", "شراء", "مرتجع شراء",
             "الأحدث أولًا", "الأقدم أولًا", "المبلغ الأكبر أولًا", "المبلغ الأصغر أولًا",
             "الرقم تنازلي", "الرقم تصاعدي", "الاسم أ←ي",
-            "آخر ٧ أيام", "آخر ٣٠ يوم", "الشهر الحالي", "الشهر اللي فات", "من غير تاريخ",
+            "آخر ٧ أيام", "آخر ٣٠ يوم", "الشهر الحالي", "الشهر اللي فات", "مسح التاريخ",
             "تاريخ مخصص…", "مسح الفلتر",
         )
         Tokens.dialog(this).setItems(options) { _, which ->
