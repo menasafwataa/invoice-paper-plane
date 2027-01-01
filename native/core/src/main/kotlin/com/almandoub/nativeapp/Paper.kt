@@ -32,6 +32,16 @@ object Paper {
      * **إجمالي الكمية** = مجموع كميات البنود — مش مستنتج من أي رقم فلوس.
      * البنود اللي كميتها صفر أو سالبة ما بتتحسبش.
      */
+    /**
+     * **خصم السطر على الورق**: «خصم ١٠٪» أو «خصم ٥٠» جنب السطر، وبس لما يكون فيه خصم فعلًا —
+     * فكل فاتورة قديمة أو بلا خصم ورقتها زي ما هي بالحرف.
+     */
+    fun lineDiscountNote(l: BackupStore.Line): String {
+        if (l.discountAmount <= 0.005) return ""
+        return if (l.discountKind == "percent") " · خصم " + qtyText(l.discountValue) + "٪"
+        else " · خصم " + money(l.discountAmount)
+    }
+
     fun totalQty(d: BackupStore.InvoiceDetail): Double =
         Money.round2(d.lines.sumOf { if (it.qty > 0) it.qty else 0.0 })
 
@@ -55,7 +65,7 @@ object Paper {
         sb.appendLine()
         if (d.lines.isNotEmpty()) {
             for (l in d.lines) {
-                sb.appendLine("${l.productName} · ${fmt(l.qty)} × ${money(l.price)} = ${money(l.total)}")
+                sb.appendLine("${l.productName} · ${fmt(l.qty)} × ${money(l.price)}" + lineDiscountNote(l) + " = ${money(l.total)}")
             }
             sb.appendLine()
         }
@@ -74,7 +84,7 @@ object Paper {
         val rows = StringBuilder()
         for (l in d.lines) {
             rows.append(
-                "<tr><td>${esc(l.productName)}</td><td>${fmt(l.qty)}</td><td>${money(l.price)}</td><td>${money(l.total)}</td></tr>"
+                "<tr><td>${esc(l.productName)}${esc(lineDiscountNote(l))}</td><td>${fmt(l.qty)}</td><td>${money(l.price)}</td><td>${money(l.total)}</td></tr>"
             )
         }
         return """
@@ -112,7 +122,7 @@ object Paper {
         val items = StringBuilder()
         for (l in d.lines) {
             items.append("<tr><td class=\"n\">${esc(l.productName)}</td>")
-            items.append("<td class=\"q\">${fmt(l.qty)} × ${money(l.price)}</td>")
+            items.append("<td class=\"q\">${fmt(l.qty)} × ${money(l.price)}${esc(lineDiscountNote(l))}</td>")
             items.append("<td class=\"t\">${money(l.total)}</td></tr>")
         }
         val lines = accountLines(d).joinToString("") {

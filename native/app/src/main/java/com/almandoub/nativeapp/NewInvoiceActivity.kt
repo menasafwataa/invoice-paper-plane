@@ -70,6 +70,12 @@ class NewInvoiceActivity : ChildActivity() {
         var priceManual: Boolean = false,
         /** إحنا اللي بنكتب السعر دلوقتي (مش المستخدم) — عشان ما نعلّمش السطر «يدوي» بالغلط. */
         var applying: Boolean = false,
+        /** **خصم السطر**: نوعه وقيمته، وزرّه اللي بيفتح التعديل. */
+        var discountKind: String? = null,
+        var discountValue: Double = 0.0,
+        var discBtn: TextView? = null,
+        /** اسم عرض الكمية اللي اتطبق على السطر (لو جاء من عرض). */
+        var promoName: String? = null,
     )
 
     private val rows = ArrayList<Row>()
@@ -272,6 +278,9 @@ class NewInvoiceActivity : ChildActivity() {
                 qty = num(it.qty),
                 price = num(it.price),
                 unitFactor = it.factor,
+                discountKind = it.discountKind,
+                discountValue = it.discountValue,
+                promoName = it.promoName,
             )
         }
         return BackupStore.InvoiceDraft(
@@ -415,6 +424,9 @@ class NewInvoiceActivity : ChildActivity() {
             row.addView(unitLabel, LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT))
         }
 
+        // **خصم السطر**: زر صغير على السطر بيفتح نسبة/مبلغ. الشكل: «خصم» أو «خصم ١٠٪» أو «خصم ٥٠».
+        val discBtn = Tokens.chip(this, "خصم", tappable = true).apply { setOnClickListener { holder?.let { pickLineDiscount(it) } } }
+        row.addView(discBtn, LinearLayout.LayoutParams(dp(56), ViewGroup.LayoutParams.WRAP_CONTENT))
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(4), dp(2), dp(4), dp(2))
@@ -423,6 +435,7 @@ class NewInvoiceActivity : ChildActivity() {
         Tokens.cardify(card)
         linesBox.addView(card)
         val r = Row(productId, name, unit, factor, qty, priceView, unitBtn, levels, priceManual = manual)
+        r.discBtn = discBtn
         unitBtn?.text = unit ?: levels.firstOrNull()?.name ?: "وحدة"
         holder = r
         rows.add(r)
@@ -437,6 +450,78 @@ class NewInvoiceActivity : ChildActivity() {
         // الصنف اللي بلا شرائح ما بنلمسش سعره — يفضل زي دلوقتي بالحرف.
         applyTierPrice(r, restoreWhenNone = false)
         recalc()
+    }
+
+    /** نص زر الخصم على السطر: «خصم» أو «خصم ١٠٪» أو «خصم ٥٠». */
+    private fun discountLabel(r: Row): String {
+        val v = r.discountValue
+        if (v <= 0.0) return "خصم"
+        return if (r.discountKind == "percent") "خصم " + Paper.qtyText(v) + "٪" else "خصم " + Paper.amount(v)
+    }
+
+    private fun paintDiscount(r: Row) {
+        r.discBtn?.text = discountLabel(r)
+    }
+
+    /**
+     * **خصم السطر**: نسبة أو مبلغ. الخصم بيتحفظ على البند ومتجمد وقت الحفظ، وتغيير أي حاجة بعده
+     * ما بيغيّرش فاتورة قديمة. صفر = بدون خصم.
+     */
+    private fun pickLineDiscount(r: Row) {
+        var kind = r.discountKind ?: "percent"
+        val value = Tokens.field(this).apply {
+            hint = "القيمة"
+            textSize = 15f
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setText(if (r.discountValue > 0.0) Tokens.editNumber(r.discountValue) else "")
+        }
+        val kindBtn = TextView(this)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            addView(TextView(this@NewInvoiceActivity).apply {
+                text = "خصم السطر — نسبة من السطر أو مبلغ بالفلوس"
+                textSize = 12f
+                setTextColor(Tokens.textMuted)
+            })
+        }
+        fun paintKind() {
+            kindBtn.text = if (kind == "percent") "نسبة ٪" else "مبلغ"
+        }
+        kindBtn.apply {
+            textSize = 14f
+            setPadding(0, dp(8), 0, dp(8))
+            setTextColor(Tokens.textPrimary)
+            setOnClickListener { kind = if (kind == "percent") "amount" else "percent"; paintKind() }
+        }
+        paintKind()
+        box.addView(kindBtn)
+        box.addView(value)
+        val dialog = Tokens.dialog(this).setTitle("خصم السطر").setView(box)
+            .setPositiveButton("تمام", null)
+            .setNeutralButton("بدون خصم", null)
+            .setNegativeButton("إلغاء", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val v = Tokens.parseNumber(value.text) ?: 0.0
+                r.discountKind = if (v > 0.0) kind else null
+                r.discountValue = if (v > 0.0) v else 0.0
+                paintDiscount(r)
+                linesDirty = true
+                recalc()
+                dialog.dismiss()
+            }
+            dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                r.discountKind = null
+                r.discountValue = 0.0
+                paintDiscount(r)
+                linesDirty = true
+                recalc()
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
     }
 
     /** البيع بس اللي بياخد عروض الكميات (نقدي وآجل) — المشتريات والمرتجعات زي ما هي. */
@@ -633,6 +718,11 @@ class NewInvoiceActivity : ChildActivity() {
         for (i in d.lines.indices) if (i < rows.size) {
             val q = d.lines[i].qty
             rows[i].qty.setText(if (q == Math.floor(q)) q.toLong().toString() else q.toString())
+            // **خصم السطر زي ما هو محفوظ** — الفاتورة القديمة بتتفتح بأرقامها.
+            rows[i].discountKind = d.lines[i].discountKind
+            rows[i].discountValue = d.lines[i].discountValue
+            rows[i].promoName = d.lines[i].promoName
+            paintDiscount(rows[i])
         }
         paintTypes()
         linesDirty = false

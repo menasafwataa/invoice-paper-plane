@@ -180,7 +180,7 @@ class InvoiceActivity : ChildActivity() {
             col.addView(warn("مفيش بنود محفوظة للفاتورة دي في الملف"))
         }
         for (l in detail.lines) {
-            col.addView(line("${l.productName} · ${num(l.qty)} × ${money(l.price)} = ${money(l.total)}"))
+            col.addView(line("${l.productName} · ${num(l.qty)} × ${money(l.price)}" + Paper.lineDiscountNote(l) + " = ${money(l.total)}"))
         }
         col.addView(row("مجموع البنود", money(detail.linesTotal)))
         // **إجمالي الكمية**: مجموع كميات البنود، مش مستنتج من الفلوس.
