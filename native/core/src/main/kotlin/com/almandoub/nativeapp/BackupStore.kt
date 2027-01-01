@@ -5285,7 +5285,41 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val overdueDay: String? = null,
         /** `date_desc` (الافتراضي) · `date_asc` · `amount_desc` · `amount_asc` · `name_asc` · `name_desc` · `number_desc` · `number_asc`. */
         val sort: String = "date_desc",
-    )
+    ) {
+        /** الفلتر بيتحفظ نص واحد في الإعدادات، فبيرجع زي ما هو لما تفتح الشاشة تاني. */
+        fun toJson(): String = JSONObject().apply {
+            put("query", query ?: "")
+            put("from", fromDay ?: "")
+            put("to", toDay ?: "")
+            put("types", JSONArray(types))
+            put("party", partyId ?: "")
+            put("status", status ?: "")
+            put("overdue", overdueDay ?: "")
+            put("sort", sort)
+        }.toString()
+
+        companion object {
+            fun fromJson(raw: String?): InvoiceFilter {
+                if (raw.isNullOrBlank()) return InvoiceFilter()
+                return try {
+                    val o = JSONObject(raw)
+                    val arr = o.optJSONArray("types") ?: JSONArray()
+                    InvoiceFilter(
+                        query = o.optString("query", "").ifBlank { null },
+                        fromDay = o.optString("from", "").ifBlank { null },
+                        toDay = o.optString("to", "").ifBlank { null },
+                        types = (0 until arr.length()).map { arr.optString(it, "") }.filter { it.isNotBlank() },
+                        partyId = o.optString("party", "").ifBlank { null },
+                        status = o.optString("status", "").ifBlank { null },
+                        overdueDay = o.optString("overdue", "").ifBlank { null },
+                        sort = o.optString("sort", "date_desc").ifBlank { "date_desc" },
+                    )
+                } catch (e: Throwable) {
+                    InvoiceFilter()
+                }
+            }
+        }
+    }
 
     private fun invoiceWhere(f: InvoiceFilter): Pair<String, MutableList<Any?>> {
         val where = ArrayList<String>()

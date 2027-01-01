@@ -38,6 +38,9 @@ class MainActivity : Activity() {
     private var loading = false
     private var exhausted = false
     private var query: String? = null
+    /** **الفلتر محفوظ مع الشاشة**: بيرجع زي ما هو لما ترجع للقايمة، ومحفوظ في الإعدادات كمان. */
+    private var filter = BackupStore.InvoiceFilter()
+    private var filterButton: TextView? = null
     private var heroAmount: TextView? = null
     private var heroCaption: TextView? = null
     private var chipsRow: LinearLayout? = null
@@ -223,6 +226,24 @@ class MainActivity : Activity() {
             textSize = 14f
         }
         root.addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        // **صف الفلتر**: الزرار بيقول الفلتر الشغّال، ودوسه بيفتح الاختيارات. الفلتر كله
+        // بيتنفّذ في SQL على كل النتائج، مش على الصفحة اللي متحمّلة.
+        val filterChip = TextView(this).apply {
+            textSize = 13f
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setTextColor(Tokens.text)
+            background = Tokens.plate(this@MainActivity, Tokens.surface, Tokens.border)
+            setOnClickListener { openFilterDialog() }
+        }
+        filterButton = filterChip
+        val filterRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(8), dp(6), dp(8), dp(2))
+            addView(filterChip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        root.addView(filterRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        updateFilterLabel()
 
         list = ListView(this)
         list.layoutParams = LinearLayout.LayoutParams(
@@ -432,6 +453,72 @@ class MainActivity : Activity() {
         })
     }
 
+    /** الفلتر المحفوظ من آخر مرة — من غير ما الشاشة تفتح على «كل حاجة» كل مرة. */
+    private fun restoreFilter() {
+        try {
+            filter = BackupStore.InvoiceFilter.fromJson(db.setting("filter:invoices"))
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    private fun persistFilter() {
+        try {
+            db.setSetting("filter:invoices", filter.toJson())
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    private fun updateFilterLabel() {
+        val parts = ArrayList<String>()
+        when (filter.status) {
+            "paid" -> parts.add("مدفوع")
+            "credit" -> parts.add("آجل")
+            "overdue" -> parts.add("متأخر")
+        }
+        if (filter.types.size == 1) parts.add(typeLabel(filter.types[0]))
+        if (!filter.fromDay.isNullOrBlank() || !filter.toDay.isNullOrBlank()) {
+            parts.add((filter.fromDay ?: "البداية") + " ← " + (filter.toDay ?: "النهاردة"))
+        }
+        when (filter.sort) {
+            "date_asc" -> parts.add("الأقدم أولًا")
+            "amount_desc" -> parts.add("المبلغ الأكبر")
+            "amount_asc" -> parts.add("المبلغ الأصغر")
+            "name_asc" -> parts.add("الاسم أ←ي")
+            "number_desc" -> parts.add("الرقم تنازلي")
+        }
+        filterButton?.text = if (parts.isEmpty()) "فلتر" else "فلتر: " + parts.joinToString(" · ")
+    }
+
+    private fun openFilterDialog() {
+        val options = arrayOf(
+            "كل الفواتير", "مدفوع", "آجل", "متأخر",
+            "بيع آجل", "بيع نقدي", "مرتجع بيع", "شراء", "مرتجع شراء",
+            "الأحدث أولًا", "الأقدم أولًا", "المبلغ الأكبر أولًا", "المبلغ الأصغر أولًا",
+            "مسح الفلتر",
+        )
+        Tokens.dialog(this).setItems(options) { _, which ->
+            filter = when (which) {
+                0 -> filter.copy(types = emptyList())
+                1 -> filter.copy(status = "paid")
+                2 -> filter.copy(status = "credit")
+                3 -> filter.copy(status = "overdue")
+                4 -> filter.copy(types = listOf("credit_sale"))
+                5 -> filter.copy(types = listOf("cash_sale"))
+                6 -> filter.copy(types = listOf("sale_return"))
+                7 -> filter.copy(types = listOf("purchase"))
+                8 -> filter.copy(types = listOf("purchase_return"))
+                9 -> filter.copy(sort = "date_desc")
+                10 -> filter.copy(sort = "date_asc")
+                11 -> filter.copy(sort = "amount_desc")
+                12 -> filter.copy(sort = "amount_asc")
+                else -> BackupStore.InvoiceFilter()
+            }
+            updateFilterLabel()
+            persistFilter()
+            resetList()
+        }.show()
+    }
+
     private fun openDatabase() {
         retryButton?.visibility = View.GONE
         resetButton?.visibility = View.GONE
@@ -446,6 +533,9 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     db = opened
                     count = c
+                    // **الفلتر المحفوظ يرجع قبل أول صفحة**، وإلا القايمة تفتح على «كل حاجة» وترجع تتفلتر.
+                    restoreFilter()
+                    updateFilterLabel()
                     loadPage()
                     if (count == 0) {
                         stats.text = "مفيش بيانات — «استورد نسخة» أول زرار في الشريط اللي فوق، جيب ملف .json.gz"
@@ -571,7 +661,7 @@ class MainActivity : Activity() {
         val start = SystemClock.uptimeMillis()
         Thread {
             val page = try {
-                db.pageInvoices(offset, pageSize, q)
+                db.pageInvoicesFiltered(offset, pageSize, filter.copy(query = q))
             } catch (e: Exception) {
                 emptyList<BackupStore.InvoiceRow>()
             }

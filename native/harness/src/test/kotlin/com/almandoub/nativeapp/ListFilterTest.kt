@@ -144,6 +144,19 @@ class ListFilterTest {
     }
 
     @Test
+    fun the_filter_survives_a_save_and_restore_as_json() {
+        val f = BackupStore.InvoiceFilter(
+            query = "عميل", fromDay = "2024-03-01", toDay = "2024-03-04",
+            types = listOf("credit_sale", "sale_return"), partyId = "c-2",
+            status = "credit", overdueDay = "2024-02-01", sort = "amount_desc",
+        )
+        val back = BackupStore.InvoiceFilter.fromJson(f.toJson())
+        assertEquals("الفلتر رجع زي ما هو", f, back)
+        assertEquals("فلتر فاضي", BackupStore.InvoiceFilter(), BackupStore.InvoiceFilter.fromJson(null))
+        assertEquals("نص بايظ", BackupStore.InvoiceFilter(), BackupStore.InvoiceFilter.fromJson("{لخبطه"))
+    }
+
+    @Test
     fun parties_and_items_lists_filter_and_sort_in_sql() {
         val s = open()
         val byName = s.pagePartiesFiltered(0, 100, BackupStore.PartyFilter(sort = "name_asc"))
