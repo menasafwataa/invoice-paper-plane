@@ -298,7 +298,9 @@ class InventoryActivity : ChildActivity() {
                     val shownQty = "${Paper.qtyText(r.onHand)} ${r.unit ?: ""}".trim()
                     // **رقم واحد في القايمة**: المعروض. المخزّن تفصيل بيتشاف في كارت الصنف، مش في السطر.
                     val storedNote = ""
-                    lines.add("${r.name}\u0001$shownQty$storedNote\u0001$shownStatus")
+                    // **الكود جنب الاسم**: المندوب بيدوّر بالكود اللي على العلبة.
+                    val codePrefix = if (r.code.isNullOrBlank()) "" else "[" + r.code + "] "
+                    lines.add("$codePrefix${r.name}\u0001$shownQty$storedNote\u0001$shownStatus")
                     ids.add(r.id)
                 }
                 adapter.notifyDataSetChanged()

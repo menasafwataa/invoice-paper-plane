@@ -200,9 +200,9 @@ private fun dumpAll(store: BackupStore, outDir: File) {
 
     File(outDir, "items.csv").bufferedWriter().use { w ->
         w.write("id,name,code,unit,stored,delta,on_hand,min_qty,status\n")
-        for (r in q("SELECT id, name, code, unit, qty, qty_delta, qty_on_hand, min_qty FROM products ORDER BY name")) {
+        for (r in q("SELECT id, name, code, alt_code, unit, qty, qty_delta, qty_on_hand, min_qty FROM products ORDER BY name")) {
             val item = store.itemDetail(r[0] as String)!!
-            val row = BackupStore.ItemRow(item.id, item.name, r[2] as? String, item.unit, item.onHand, item.stored, item.minQty)
+            val row = BackupStore.ItemRow(item.id, item.name, r[2] as? String, r[3] as? String, item.unit, item.onHand, item.stored, item.minQty)
             w.write(csv(listOf(item.id, item.name, r[2] ?: "", item.unit ?: "", item.stored, item.delta, item.onHand, item.minQty, row.status)))
         }
     }

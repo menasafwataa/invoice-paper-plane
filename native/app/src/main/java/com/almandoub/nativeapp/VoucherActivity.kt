@@ -128,6 +128,10 @@ class VoucherActivity : ChildActivity() {
         })
         root.addView(invRow)
 
+        // **طباعة السند**: نفس قالب الفاتورة (لوجو · اسم المحل · العنوان والتليفون · التوقيع).
+        if (voucherId != null) {
+            root.addView(Tokens.action(this, "طباعة السند").apply { setOnClickListener { printVoucher() } })
+        }
         root.addView(Tokens.action(this, "احفظ", primary = true).apply { setOnClickListener { save() } })
         if (voucherId != null) {
             root.addView(Tokens.action(this, "ورقة A4").apply {
@@ -142,9 +146,6 @@ class VoucherActivity : ChildActivity() {
                         "voucher-" + v.number,
                     )
                 }
-            })
-            root.addView(Tokens.action(this, "طباعة السند").apply {
-                setOnClickListener { printVoucher() }
             })
             root.addView(Tokens.action(this, "").apply {
                 text = "احذف السند"

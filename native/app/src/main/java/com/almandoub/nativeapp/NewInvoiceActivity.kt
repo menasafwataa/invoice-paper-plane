@@ -33,6 +33,12 @@ class NewInvoiceActivity : ChildActivity() {
     private lateinit var totalView: TextView
     private lateinit var typeRow: LinearLayout
     private var partyId: String? = null
+    /** **المندوب على الفاتورة** — نسبته ومبلغه الثابت بيتجمّدوا مع المستند وقت الحفظ. */
+    private var repId: String? = null
+    private var repName: String? = null
+    private var repRate = 0.0
+    private var repFixed = 0.0
+    private lateinit var repView: TextView
     /** إجمالي الفاتورة المخزّن لما بنفتح للتعديل — البنود ممكن ما تساويش الرقم اللي اتحاسب عليه. */
     private var storedTotal: Double? = null
     /** هل المستخدم لمس البنود؟ لو لأ، الإجمالي المخزّن بيتحفظ زي ما هو. */
@@ -199,6 +205,16 @@ class NewInvoiceActivity : ChildActivity() {
             setOnClickListener { pickParty() }
         })
         root.addView(partyRow)
+
+        // **المندوب** (اختياري): بيتحدد على الفاتورة، وعمولته بتتحسب وتتجمّد وقت الحفظ.
+        val repRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        repView = TextView(this).apply { text = "المندوب: —"; textSize = 14f; setTextColor(Tokens.textBody) }
+        repRow.addView(repView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        repRow.addView(Tokens.action(this, "").apply {
+            text = "المندوب"
+            setOnClickListener { pickRep() }
+        })
+        root.addView(repRow)
 
         // الأصناف — **بعناوين أعمدة**: من غيرها الرقمين (كمية وسعر) بيبانوا رقمين بلا اسم،
         // ومينا قال «الكمية مش ظاهرة» وهو بيبص على ٥٫٠ | ٥٠٫٠ جانب بعض.
@@ -409,15 +425,21 @@ class NewInvoiceActivity : ChildActivity() {
             paidParts = partFields.entries
                 .filter { num(it.value) != 0.0 }
                 .map { BackupStore.PaidPart(it.key, Money.round2(num(it.value))) },
+            repId = repId,
+            repName = repName,
+            commissionRate = repRate,
+            commissionFixed = repFixed,
         )
     }
 
     private fun recalc() {
         val d = draft()
+        val commission = d.commission
         totalView.text = "الإجمالي: ${Paper.money(d.total)}" +
             // **سطر الضريبة في شاشة الإدخال**: بيتقال قبل الحفظ، وما يظهرش خالص لو النسبة صفر.
             (if (d.tax != 0.0) "  ·  ضريبة القيمة المضافة ${Paper.money(d.tax)} (" + taxRateText(d.taxRate) + "٪)" else "") +
-            "  ·  البنود: ${d.lines.size}"
+            "  ·  البنود: ${d.lines.size}" +
+            (if (commission != 0.0) "  ·  عمولة المندوب: " + Paper.money(commission) else "")
         val stored = storedTotal
         val diff = if (stored != null) Money.round2(stored - d.computedTotal) else 0.0
         if (stored != null && Math.abs(diff) > 0.004) {
@@ -460,6 +482,7 @@ class NewInvoiceActivity : ChildActivity() {
         onHand: Double? = null,
         expiry: String? = null,
         manual: Boolean = false,
+        code: String? = null,
     ) {
         // **السطر كارت** زي القوايم، والاسم بحبر أساسي مقروء في الشمس.
         val row = LinearLayout(this).apply {
@@ -470,7 +493,8 @@ class NewInvoiceActivity : ChildActivity() {
         // السطر بيتملى بعد ما الحقول تتولد؛ الحقول محتاجاه عشان تعرف تعلّم «السعر اتكتب يدوي».
         var holder: Row? = null
         val nameView = TextView(this).apply {
-            text = name
+            // **كود الصنف جنب الاسم** في السطر — من غير ما يبقى عمود جديد يزنّ الشاشة.
+            text = if (code.isNullOrBlank()) name else "$name · " + Tokens.ltr(code)
             textSize = 13f
             setTextColor(Tokens.textPrimary)
             maxLines = 2
@@ -910,7 +934,7 @@ class NewInvoiceActivity : ChildActivity() {
                     layoutDirection = View.LAYOUT_DIRECTION_RTL
                 }
                 card.addView(Tokens.action(this, "").apply {
-                    text = p.name
+                    text = (if (p.code.isNullOrBlank()) "" else "[" + p.code + "] ") + p.name
                     textSize = 13f
                     setOnClickListener {
                         val isSale = type == "cash_sale" || type == "credit_sale"
@@ -929,6 +953,7 @@ class NewInvoiceActivity : ChildActivity() {
                                     "من غير تكلفة — اكتب تكلفة الصنف في كارت الصنف أو سجّل شراءه"
                                 },
                                 onHand = p.onHand,
+                                code = p.code,
                             )
                         } else {
                             // **على الشراء**: آخر سعر شراء من نفس المورد ← آخر سعر شراء من أي مورد
@@ -942,7 +967,7 @@ class NewInvoiceActivity : ChildActivity() {
                                 "card" -> "مفيش شراء سابق للصنف — السعر من كارت الصنف"
                                 else -> "مفيش شراء سابق ولا تكلفة على الكارت — اكتب سعر الشراء"
                             }
-                            addRow(p.id, p.name, p.unit, start.price, costNote = note, onHand = p.onHand)
+                            addRow(p.id, p.name, p.unit, start.price, costNote = note, onHand = p.onHand, code = p.code)
                         }
                         (scroll.parent as? android.app.Dialog)?.dismiss()
                     }
@@ -963,6 +988,100 @@ class NewInvoiceActivity : ChildActivity() {
         }
         fill(input.text.toString())
         Tokens.dialog(this).setTitle("أضف صنف").setView(box).setNegativeButton("إلغاء", null).show()
+    }
+
+    /**
+     * **اختيار المندوب**: من قايمة المناديب، أو إضافة مندوب جديد من هنا لو مش موجود.
+     * ميزة مدفوعة: اللي مش مفعّل بتطلعله رسالة تفعيل بدل ما القايمة تفتح.
+     */
+    private fun pickRep() {
+        if (!StoreInfo.isPaid(this)) {
+            Tokens.dialog(this)
+                .setMessage("عمولة المندوب من ميزات النسخة المدفوعة — محتاج تفعيل من الإعدادات.")
+                .setPositiveButton("تمام", null)
+                .show()
+            return
+        }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply { addView(box) }
+        fun fill() {
+            box.removeAllViews()
+            box.addView(Tokens.action(this, "").apply {
+                text = "بدون مندوب"
+                setOnClickListener {
+                    repId = null; repName = null; repRate = 0.0; repFixed = 0.0
+                    paintRep()
+                    (scroll.parent as? android.app.Dialog)?.dismiss()
+                }
+            })
+            for (r in db.reps()) {
+                val basis = buildString {
+                    if (r.rate > 0) append("نسبة ").append(Tokens.editNumber(r.rate)).append("٪")
+                    if (r.fixed > 0) { if (isNotEmpty()) append(" + "); append("ثابت ").append(Tokens.money(r.fixed)) }
+                    if (isEmpty()) append("من غير عمولة")
+                }
+                box.addView(Tokens.action(this, "").apply {
+                    text = r.name + " — " + basis
+                    textSize = 13f
+                    setOnClickListener {
+                        repId = r.id; repName = r.name; repRate = r.rate; repFixed = r.fixed
+                        paintRep()
+                        recalc()
+                        (scroll.parent as? android.app.Dialog)?.dismiss()
+                    }
+                })
+            }
+            box.addView(Tokens.action(this, "").apply {
+                text = "أضف مندوب جديد"
+                setOnClickListener {
+                    addRepInline()
+                    fill()
+                }
+            })
+        }
+        fill()
+        Tokens.dialog(this).setTitle("اختر المندوب").setView(scroll).setNegativeButton("إلغاء", null).show()
+    }
+
+    /** **مندوب جديد من نفس الشاشة** — الاسم والنسبة والمبلغ الثابت، وبيتحفظ في قايمة المناديب. */
+    private fun addRepInline() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val name = Tokens.field(this).apply { hint = "اسم المندوب"; textSize = 15f }
+        val rate = Tokens.field(this).apply {
+            hint = "نسبة ٪ (اختياري)"; textSize = 15f
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        }
+        val fixed = Tokens.field(this).apply {
+            hint = "مبلغ ثابت لكل فاتورة (اختياري)"; textSize = 15f
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        }
+        box.addView(name); box.addView(rate); box.addView(fixed)
+        Tokens.dialog(this).setTitle("مندوب جديد").setView(box)
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("احفظ") { _, _ ->
+                val n = name.text.toString().trim()
+                if (n.isEmpty()) return@setPositiveButton
+                val id = db.saveRep(n, "", Tokens.parseNumber(rate.text) ?: 0.0, Tokens.parseNumber(fixed.text) ?: 0.0)
+                val saved = db.rep(id)
+                if (saved != null) {
+                    repId = saved.id; repName = saved.name; repRate = saved.rate; repFixed = saved.fixed
+                    paintRep()
+                    recalc()
+                }
+            }
+            .show()
+    }
+
+    /** سطر المندوب على الشاشة: الاسم وأساس عمولته. */
+    private fun paintRep() {
+        val name = repName
+        repView.text = when {
+            name.isNullOrBlank() -> "المندوب: —"
+            repRate > 0 && repFixed > 0 -> "المندوب: $name · " + Tokens.editNumber(repRate) + "٪ + " + Tokens.money(repFixed)
+            repRate > 0 -> "المندوب: $name · نسبة " + Tokens.editNumber(repRate) + "٪"
+            repFixed > 0 -> "المندوب: $name · ثابت " + Tokens.money(repFixed)
+            else -> "المندوب: $name"
+        }
     }
 
     /** اختيار الفاتورة الأصلية للمرتجع: بحث برقم المستند. */
@@ -1037,6 +1156,11 @@ class NewInvoiceActivity : ChildActivity() {
         val refId = d.refInvoiceId
         if (refId != null) refView.text = "الفاتورة الأصلية: " + (db.invoiceNumber(refId) ?: refId)
         for (p in d.paidParts) partFields[p.method]?.setText(p.amount.toString())
+        repId = d.repId
+        repName = d.repName
+        repRate = d.commissionRate
+        repFixed = d.commissionFixed
+        paintRep()
         storedTotal = d.total
         storedTax = d.taxAmount
         taxRate = d.taxRate

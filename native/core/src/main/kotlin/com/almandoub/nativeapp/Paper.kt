@@ -5,6 +5,10 @@ package com.almandoub.nativeapp
  * للسطور، فمستحيل ورقتين يطلعوا أرقام مختلفة.
  *
  * الأرقام كلها بتيجي من `InvoiceDetail` (طبقة الرقم الواحد)، والمولّد ده مش بيحسب أي رقم.
+ *
+ * **القالب** ([PaperTemplate]) هو اللي بيحدد ترتيب السطور وإظهارها وحجم الخط والمحاذاة —
+ * وكل المخرجات (A4 · حراري · مشاركة · كشف · سند) بتقرا من نفس القالب. الافتراضي بيرجّع
+ * الورقة اللي كانت بتطلع بالحرف قبل القالب، فمستخدم ما لمسش حاجة ما بيشوفش أي فرق.
  */
 object Paper {
 
@@ -19,6 +23,17 @@ object Paper {
      * الرمز من [Currency] (اللي بيتقرا من إعدادات البرنامج)، مش من أي مكان تاني.
      */
     fun money(v: Double): String = amount(v) + Currency.suffix()
+
+    /** كل اللي الورقة محتاجاه من بره المستند: المحل واللوجو والقالب. */
+    data class Ctx(
+        val storeName: String,
+        val storePhone: String = "",
+        val storeAddress: String = "",
+        val logoDataUri: String? = null,
+        val partyPhone: String = "",
+        val template: PaperTemplate = PaperTemplate.DEFAULT,
+    )
+
 
     /** رقم أو كود في اتجاه LTR معزول — جوه نص عربي أو جوه HTML. */
     fun ltr(s: String): String = "\u2066" + s + "\u2069"
@@ -54,64 +69,182 @@ object Paper {
         else -> type
     }
 
-    /** نص عادي للمشاركة على واتساب أو أي تطبيق. */
-    fun shareText(d: BackupStore.InvoiceDetail, storeName: String, storePhone: String = ""): String {
+    // ————————————————————— أجزاء الورقة المشتركة —————————————————————
+
+    private fun px(v: Double): String =
+        if (v == Math.floor(v)) v.toInt().toString() else String.format(java.util.Locale.US, "%.1f", v)
+
+    private fun logoHtml(ctx: Ctx, cls: String): String {
+        val uri = ctx.logoDataUri
+        if (uri.isNullOrBlank()) return ""
+        return "<div class=\"" + cls + "\"><img src=\"" + uri + "\" alt=\"\"></div>\n"
+    }
+
+    /** سطر «ت: …» و«العنوان: …» — بيتطبعوا بس لو فيه حاجة تتطبع. */
+    private fun contactLines(ctx: Ctx, divOpen: String = "<div>", divClose: String = "</div>\n"): String {
         val sb = StringBuilder()
-        if (storeName.isNotBlank()) sb.appendLine(storeName)
-        if (storePhone.isNotBlank()) sb.appendLine("ت: " + ltr(storePhone))
-        sb.appendLine("فاتورة " + ltr(if (d.number.isBlank()) "بدون رقم · " + d.id.take(8) else d.number) + " — " + typeLabel(d.type))
-        sb.appendLine("الطرف: ${d.partyName}")
-        sb.appendLine("التاريخ: ${dateText(d.createdAt)}")
-        sb.appendLine()
-        if (d.lines.isNotEmpty()) {
-            for (l in d.lines) {
-                sb.appendLine("${l.productName} · ${fmt(l.qty)} × ${money(l.price)}" + lineDiscountNote(l) + " = ${money(l.total)}")
-            }
-            sb.appendLine()
+        if (ctx.storeAddress.isNotBlank()) sb.append(divOpen).append(esc(ctx.storeAddress)).append(divClose)
+        if (ctx.storePhone.isNotBlank()) {
+            sb.append(divOpen).append("ت: <span dir=\"ltr\">").append(esc(ctx.storePhone)).append("</span>").append(divClose)
         }
-        val tq = totalQty(d)
-        if (tq > 0) sb.appendLine("إجمالي الكمية: " + qtyText(tq))
-        for (l in accountLines(d)) sb.appendLine("${l.label}: ${l.value}")
+        return sb.toString()
+    }
+
+    private fun docLine(d: BackupStore.InvoiceDetail, divOpen: String = "<div>", divClose: String = "</div>\n"): String =
+        divOpen + "فاتورة " + (if (divOpen.contains("class")) "" else "<span dir=\"ltr\">") +
+            esc(if (d.number.isBlank()) "بدون رقم · " + d.id.take(8) else d.number) +
+            (if (divOpen.contains("class")) "" else "</span>") +
+            " — " + esc(typeLabel(d.type)) + divClose
+
+    private fun partyLine(d: BackupStore.InvoiceDetail, ctx: Ctx, divOpen: String = "<div>", divClose: String = "</div>\n"): String {
+        val phone = ctx.partyPhone
+        val tail = if (phone.isBlank()) "" else " · ت: <span dir=\"ltr\">" + esc(phone) + "</span>"
+        return divOpen + "الطرف: " + esc(d.partyName) + tail + divClose
+    }
+
+    private fun dateLine(d: BackupStore.InvoiceDetail, divOpen: String = "<div>", divClose: String = "</div>\n"): String =
+        divOpen + "التاريخ: " + dateText(d.createdAt) + divClose
+
+    /** حمولة الـQR: رقم المستند والتاريخ والإجمالي والمحل — نص بيقراه أي ماسح، من غير إنترنت. */
+    fun qrPayload(d: BackupStore.InvoiceDetail, ctx: Ctx): String {
+        val sb = StringBuilder()
+        if (ctx.storeName.isNotBlank()) sb.append(ctx.storeName).append('\n')
+        sb.append("فاتورة ").append(if (d.number.isBlank()) d.id.take(8) else d.number).append('\n')
+        sb.append(dateText(d.createdAt)).append('\n')
+        if (d.partyName.isNotBlank()) sb.append(d.partyName).append('\n')
+        sb.append("الإجمالي ").append(money(d.total))
+        return sb.toString()
+    }
+
+    /** الرمز نفسه — SVG من موديولات، بيطبع حاد على أي مقاس. */
+    fun qrSvg(d: BackupStore.InvoiceDetail, ctx: Ctx, modulePx: Int): String {
+        val code = Qr.encode(qrPayload(d, ctx)) ?: return ""
+        return "<div class=\"qr\">" + code.svg(modulePx) + "</div>\n"
+    }
+
+    private fun signatureBlock(): String =
+        "<div class=\"sign\">التوقيع: ............................</div>\n"
+
+    private fun notesBlock(d: BackupStore.InvoiceDetail): String =
+        if (d.notes.isNullOrBlank()) "" else "<div class=\"notes\">ملاحظات: " + esc(d.notes!!) + "</div>\n"
+
+    /** خلية الصنف: الكود تحت الاسم لو موجود والقالب بيظهره. */
+    private fun itemCell(l: BackupStore.Line, tpl: PaperTemplate): String {
+        val name = esc(l.productName)
+        val code = l.code
+        if (!tpl.shows(PaperTemplate.ITEM_CODE) || code.isNullOrBlank()) return name
+        return "<div>" + name + "</div><div class=\"code\">" + esc(code) + "</div>"
+    }
+
+    /** نص عادي للمشاركة على واتساب أو أي تطبيق. */
+    fun shareText(d: BackupStore.InvoiceDetail, storeName: String, storePhone: String = ""): String =
+        shareText(d, Ctx(storeName, storePhone))
+
+    fun shareText(d: BackupStore.InvoiceDetail, ctx: Ctx): String {
+        val tpl = ctx.template
+        val sb = StringBuilder()
+        var itemsWritten = false
+        for (key in tpl.sections()) {
+            when (key) {
+                PaperTemplate.STORE -> if (ctx.storeName.isNotBlank()) sb.appendLine(ctx.storeName)
+                PaperTemplate.CONTACT -> {
+                    if (ctx.storeAddress.isNotBlank()) sb.appendLine(ctx.storeAddress)
+                    if (ctx.storePhone.isNotBlank()) sb.appendLine("ت: " + ltr(ctx.storePhone))
+                }
+                PaperTemplate.DOC -> sb.appendLine(
+                    "فاتورة " + ltr(if (d.number.isBlank()) "بدون رقم · " + d.id.take(8) else d.number) + " — " + typeLabel(d.type)
+                )
+                PaperTemplate.PARTY -> {
+                    val phone = ctx.partyPhone
+                    sb.appendLine("الطرف: ${d.partyName}" + (if (phone.isBlank()) "" else " · " + ltr(phone)))
+                }
+                PaperTemplate.DATE -> {
+                    sb.appendLine("التاريخ: ${dateText(d.createdAt)}")
+                    sb.appendLine()
+                }
+                PaperTemplate.ITEMS -> if (d.lines.isNotEmpty()) {
+                    for (l in d.lines) {
+                        val code = if (tpl.shows(PaperTemplate.ITEM_CODE) && !l.code.isNullOrBlank()) "[" + l.code + "] " else ""
+                        sb.appendLine("$code${l.productName} · ${fmt(l.qty)} × ${money(l.price)} = ${money(l.total)}")
+                    }
+                    sb.appendLine()
+                    itemsWritten = true
+                }
+                PaperTemplate.QTY -> {
+                    val tq = totalQty(d)
+                    if (tq > 0) sb.appendLine("إجمالي الكمية: " + qtyText(tq))
+                }
+                PaperTemplate.BALANCE -> for (l in accountLines(d)) sb.appendLine("${l.label}: ${l.value}")
+                PaperTemplate.NOTES -> if (!d.notes.isNullOrBlank()) sb.appendLine("ملاحظات: " + d.notes)
+                PaperTemplate.SIGNATURE -> sb.appendLine("التوقيع: ............................")
+                else -> Unit
+            }
+        }
+        // **الفرق بين البنود والإجمالي ما يتقالش للعميل**: دي ملاحظة داخلية بتظهر على الشاشة بس.
         if (d.overpaid > 0.005) {
             sb.appendLine("زيادة مدفوعة: ${money(d.overpaid)}" + overpaidNote(d))
         }
-        // **الفرق بين البنود والإجمالي ما يتقالش للعميل**: دي ملاحظة داخلية بتظهر على الشاشة بس.
+        if (!itemsWritten && d.lines.isNotEmpty()) sb.appendLine()
         return sb.toString()
     }
 
     /** HTML للطباعة: نفس الأرقام، بتنسيق ورقة. */
-    fun printHtml(d: BackupStore.InvoiceDetail, storeName: String, storePhone: String = ""): String {
+    fun printHtml(d: BackupStore.InvoiceDetail, storeName: String, storePhone: String = ""): String =
+        printHtml(d, Ctx(storeName, storePhone))
+
+    fun printHtml(d: BackupStore.InvoiceDetail, ctx: Ctx): String {
+        val tpl = ctx.template
         val rows = StringBuilder()
         for (l in d.lines) {
             rows.append(
-                "<tr><td>${esc(l.productName)}${esc(lineDiscountNote(l))}</td><td>${fmt(l.qty)}</td><td>${money(l.price)}</td><td>${money(l.total)}</td></tr>"
+                "<tr><td>" + itemCell(l, tpl) + esc(lineDiscountNote(l)) + "</td><td>${fmt(l.qty)}</td><td>${money(l.price)}</td><td>${money(l.total)}</td></tr>"
             )
         }
+        val align = tpl.alignCss()
+        // **سطر واحد بيتكتب في مكانه من الترتيب** — نفس اللوب لكل المخرجات.
+        val body = StringBuilder()
+        for (key in tpl.sections()) {
+            when (key) {
+                PaperTemplate.LOGO -> body.append(logoHtml(ctx, "logo"))
+                PaperTemplate.STORE -> body.append("<h2>" + esc(ctx.storeName.ifBlank { "فاتورة" }) + "</h2>\n")
+                PaperTemplate.CONTACT -> body.append(contactLines(ctx))
+                PaperTemplate.DOC -> body.append(docLine(d))
+                PaperTemplate.PARTY -> body.append(partyLine(d, ctx))
+                PaperTemplate.DATE -> body.append(dateLine(d))
+                PaperTemplate.ITEMS -> body.append("""
+                    <table>
+                      <tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr>
+                      $rows
+                    </table>
+                """.trimIndent() + "\n")
+                PaperTemplate.QTY -> if (totalQty(d) > 0)
+                    body.append("<div class=\"qtytotal\">إجمالي الكمية: " + qtyText(totalQty(d)) + "</div>\n")
+                PaperTemplate.BALANCE -> body.append("""
+                    <table class="totals">
+                      ${accountLines(d).joinToString("") { "<tr><td>" + esc(it.label) + "</td><td>" + esc(it.value) + "</td></tr>" }}
+                    </table>
+                """.trimIndent() + "\n")
+                PaperTemplate.NOTES -> body.append(notesBlock(d))
+                PaperTemplate.SIGNATURE -> body.append(signatureBlock())
+                PaperTemplate.QR -> body.append(qrSvg(d, ctx, 4))
+            }
+        }
         return """
-            <html dir="rtl"><head><meta charset="utf-8">
-            <style>
-              body { font-family: sans-serif; font-size: 13px; }
-              h2 { margin: 0 0 6px 0; }
-              table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-              th, td { border-bottom: 1px solid #ccc; padding: 4px; text-align: right; }
-              .totals td { font-weight: bold; border: none; padding: 2px 4px; }
-            </style></head><body>
-            <h2>${esc(storeName.ifBlank { "فاتورة" })}</h2>
-            ${if (storePhone.isNotBlank()) "<div>ت: <span dir=\"ltr\">" + esc(storePhone) + "</span></div>" else ""}
-            <div>فاتورة <span dir=\"ltr\">${esc(if (d.number.isBlank()) "بدون رقم · " + d.id.take(8) else d.number)}</span> — ${esc(typeLabel(d.type))}</div>
-            <div>الطرف: ${esc(d.partyName)}</div>
-            <div>التاريخ: ${dateText(d.createdAt)}</div>
-            <table>
-              <tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr>
-              $rows
-            </table>
-            ${if (totalQty(d) > 0) "<div class=\"qtytotal\">إجمالي الكمية: " + qtyText(totalQty(d)) + "</div>" else ""}
-            <table class="totals">
-              ${accountLines(d).joinToString("") { "<tr><td>" + esc(it.label) + "</td><td>" + esc(it.value) + "</td></tr>" }}
-              ${if (d.overpaid > 0.005) "<tr><td>زيادة مدفوعة" + overpaidNote(d) + "</td><td>" + money(d.overpaid) + "</td></tr>" else ""}
-            </table>
-            </body></html>
-        """.trimIndent()
+<html dir="rtl"><head><meta charset="utf-8">
+<style>
+  body { font-family: sans-serif; font-size: ${px(tpl.bodyPx(PaperKind.A4))}px; text-align: $align; }
+  h2 { margin: 0 0 6px 0; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  th, td { border-bottom: 1px solid #ccc; padding: 4px; text-align: $align; }
+  .totals td { font-weight: bold; border: none; padding: 2px 4px; }
+  .logo img { max-height: 60px; max-width: 60%; }
+  .code { font-size: 0.8em; color: #555; }
+  .notes { margin-top: 8px; }
+  .sign { margin-top: 14px; }
+  .qr { margin-top: 8px; }
+</style></head><body>
+${body}</body></html>
+""".trimIndent()
     }
 
     /**
@@ -156,54 +289,96 @@ object Paper {
      * **إيصال حراري ٨٠ مم**: عرض الورق اللي المندوب شايله، نفس أرقام الورقة A4 بالحرف —
      * الاتنين بيقروا من `accountLines`، فمستحيل يختلفوا.
      */
-    fun thermalHtml(d: BackupStore.InvoiceDetail, storeName: String, storePhone: String = ""): String {
+    fun thermalHtml(d: BackupStore.InvoiceDetail, storeName: String, storePhone: String = ""): String =
+        thermalHtml(d, Ctx(storeName, storePhone))
+
+    fun thermalHtml(d: BackupStore.InvoiceDetail, ctx: Ctx): String {
+        val tpl = ctx.template
         val items = StringBuilder()
         for (l in d.lines) {
-            items.append("<tr><td class=\"n\">${esc(l.productName)}</td>")
-            items.append("<td class=\"q\">${fmt(l.qty)} × ${money(l.price)}${esc(lineDiscountNote(l))}</td>")
+            items.append("<tr><td class=\"n\">" + itemCell(l, tpl) + "</td>")
+            items.append("<td class=\"q\">${fmt(l.qty)} × ${money(l.price)}" + esc(lineDiscountNote(l)) + "</td>")
             items.append("<td class=\"t\">${money(l.total)}</td></tr>")
         }
-        val lines = accountLines(d).joinToString("") {
-            "<tr><td class=\"l\">${esc(it.label)}</td><td class=\"v\">${esc(it.value)}</td></tr>"
-        }
-        return """
-            <html dir="rtl"><head><meta charset="utf-8">
-            <style>
-              @page { size: 80mm auto; margin: 2mm; }
-              body { font-family: sans-serif; font-size: 11px; color: #000; margin: 0; padding: 0 2mm; box-sizing: border-box; }
-              h1 { font-size: 14px; margin: 0 0 1mm 0; text-align: center; }
-              .meta { font-size: 10px; text-align: center; }
-              .doc { font-size: 11px; margin: 0.5mm 0; }
-              table { width: 100%; border-collapse: collapse; }
-              td { padding: 0.4mm 0; vertical-align: top; }
-              .n { text-align: right; }
-              .q { text-align: left; white-space: nowrap; font-size: 10px; width: 24mm; }
-              .t { text-align: left; white-space: nowrap; width: 16mm; }
-              .l { text-align: right; }
-              .v { text-align: left; white-space: nowrap; width: 22mm; }
-              .last td { font-weight: bold; font-size: 12px; }
-              hr { border: none; border-top: 1px dashed #000; margin: 1mm 0; }
-              .foot { font-size: 9px; text-align: center; margin-top: 1mm; }
-            </style></head><body>
-            <h1>${esc(storeName.ifBlank { "فاتورة" })}</h1>
-            ${if (storePhone.isNotBlank()) "<div class=\"meta\">ت: <span dir=\"ltr\">" + esc(storePhone) + "</span></div>" else ""}
-            <div class=\"doc\">فاتورة ${esc(if (d.number.isBlank()) "بدون رقم" else d.number)} — ${esc(typeLabel(d.type))}</div>
-            <div class=\"doc\">${esc(d.partyName)} · ${esc(dateText(d.createdAt))}</div>
-            <hr>
-            <table>$items</table>
-            ${if (totalQty(d) > 0) "<div class=\"doc\">إجمالي الكمية: " + qtyText(totalQty(d)) + "</div>" else ""}
-            <hr>
-            <table>${accountLines(d).let { list ->
-                list.joinToString("") { line ->
-                    val last = line === list.last()
-                    "<tr" + (if (last) " class=\"last\"" else "") + "><td class=\"l\">" + esc(line.label) + "</td><td class=\"v\">" + esc(line.value) + "</td></tr>"
+        val body = StringBuilder()
+        val order = tpl.sections()
+        var i = 0
+        while (i < order.size) {
+            when (val key = order[i]) {
+                PaperTemplate.LOGO -> body.append(logoHtml(ctx, "logo"))
+                PaperTemplate.STORE -> body.append("<h1>" + esc(ctx.storeName.ifBlank { "فاتورة" }) + "</h1>\n")
+                PaperTemplate.CONTACT -> body.append(contactLines(ctx, "<div class=\"meta\">"))
+                PaperTemplate.DOC -> body.append(
+                    "<div class=\"doc\">فاتورة " + esc(if (d.number.isBlank()) "بدون رقم" else d.number) +
+                        " — " + esc(typeLabel(d.type)) + "</div>\n"
+                )
+                PaperTemplate.PARTY -> {
+                    // **الطرف والتاريخ على سطر واحد** في الإيصال الحراري (مساحة الورق) —
+                    // ولو واحد منهم اتخبى، اللي فاضل بيتطبع لوحده.
+                    val nextIsDate = i + 1 < order.size && order[i + 1] == PaperTemplate.DATE
+                    if (nextIsDate) {
+                        body.append("<div class=\"doc\">" + esc(d.partyName) + " · " + esc(dateText(d.createdAt)) + "</div>\n")
+                        i++
+                    } else {
+                        body.append("<div class=\"doc\">" + esc(d.partyName) + "</div>\n")
+                    }
                 }
-            }}</table>
-            ${if (d.overpaid > 0.005) "<hr><table><tr><td class=\"l\">زيادة مدفوعة</td><td class=\"v\">" + money(d.overpaid) + "</td></tr></table>" else ""}
-            <hr>
-            <div class=\"foot\">شكرًا لتعاملكم معنا</div>
-            </body></html>
-        """.trimIndent()
+                PaperTemplate.DATE -> body.append("<div class=\"doc\">" + esc(dateText(d.createdAt)) + "</div>\n")
+                PaperTemplate.ITEMS -> body.append("<hr>\n<table>$items</table>\n")
+                PaperTemplate.QTY -> if (totalQty(d) > 0)
+                    body.append("<div class=\"doc\">إجمالي الكمية: " + qtyText(totalQty(d)) + "</div>\n")
+                PaperTemplate.BALANCE -> {
+                    val lines = accountLines(d).let { list ->
+                        list.joinToString("") { line ->
+                            val last = line === list.last()
+                            "<tr" + (if (last) " class=\"last\"" else "") + "><td class=\"l\">" + esc(line.label) + "</td><td class=\"v\">" + esc(line.value) + "</td></tr>"
+                        }
+                    }
+                    body.append("<hr>\n<table>$lines</table>\n")
+                    if (d.overpaid > 0.005) {
+                        body.append(
+                            "<hr><table><tr><td class=\"l\">زيادة مدفوعة</td><td class=\"v\">" + money(d.overpaid) + "</td></tr></table>\n"
+                        )
+                    }
+                }
+                PaperTemplate.NOTES -> body.append(notesBlock(d))
+                PaperTemplate.SIGNATURE -> body.append(signatureBlock())
+                PaperTemplate.QR -> body.append(qrSvg(d, ctx, 3))
+            }
+            i++
+        }
+        val align = tpl.alignCss()
+        // **مقاسات الحراري الافتراضية زي ما هي بالحرف** (١١ · ١٤ · ١٠ · ١٢ · ٩)، والقالب بيضربها في معامل حجم الخط.
+        val f = tpl.bodyPx(PaperKind.THERMAL) / 11.0
+        return """
+<html dir="rtl"><head><meta charset="utf-8">
+<style>
+  @page { size: 80mm auto; margin: 2mm; }
+  body { font-family: sans-serif; font-size: ${px(11.0 * f)}px; color: #000; margin: 0; padding: 0 2mm; box-sizing: border-box; text-align: $align; }
+  h1 { font-size: ${px(14.0 * f)}px; margin: 0 0 1mm 0; text-align: center; }
+  .meta { font-size: ${px(10.0 * f)}px; text-align: center; }
+  .doc { font-size: ${px(11.0 * f)}px; margin: 0.5mm 0; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 0.4mm 0; vertical-align: top; }
+  .n { text-align: right; }
+  .q { text-align: left; white-space: nowrap; font-size: ${px(10.0 * f)}px; width: 24mm; }
+  .t { text-align: left; white-space: nowrap; width: 16mm; }
+  .l { text-align: right; }
+  .v { text-align: left; white-space: nowrap; width: 22mm; }
+  .last td { font-weight: bold; font-size: ${px(12.0 * f)}px; }
+  hr { border: none; border-top: 1px dashed #000; margin: 1mm 0; }
+  .foot { font-size: ${px(9.0 * f)}px; text-align: center; margin-top: 1mm; }
+  .logo img { max-height: 16mm; max-width: 70%; }
+  .logo { text-align: center; }
+  .code { font-size: 0.85em; }
+  .notes { font-size: 0.95em; }
+  .sign { margin-top: 2mm; }
+  .qr { text-align: center; margin-top: 2mm; }
+</style></head><body>
+${body}<hr>
+<div class="foot">شكرًا لتعاملكم معنا</div>
+</body></html>
+""".trimIndent()
     }
 
     /** **كشف حساب مطبوع**: الافتتاحي، الحركات بالترتيب، والرصيد بعد كل حركة، وآخر سطر الرصيد. */
@@ -213,7 +388,10 @@ object Paper {
         storePhone: String = "",
         from: String? = null,
         to: String? = null,
-    ): String {
+    ): String = statementHtml(st, Ctx(storeName, storePhone), from, to)
+
+    fun statementHtml(st: BackupStore.Statement, ctx: Ctx, from: String? = null, to: String? = null): String {
+        val tpl = ctx.template
         val rows = StringBuilder()
         // **الرصيد الافتتاحي أول سطر** — الرقم اللي الكشف بيبدأ منه، مش حاشية تحت الجدول.
         if (Math.abs(st.opening) > 0.004) {
@@ -227,37 +405,97 @@ object Paper {
                 "<tr><td>${esc(r.date)}</td><td>$label</td><td>${money(r.effect)}</td><td>${money(r.running)}</td></tr>"
             )
         }
-        val period = if (from != null && to != null) "<div>الفترة: ${esc(dateText(from))} — ${esc(dateText(to))}</div>" else ""
+        val period = if (from != null && to != null) "<div>الفترة: ${esc(dateText(from))} — ${esc(dateText(to))}</div>\n" else ""
+        val head = StringBuilder()
+        for (key in tpl.sections()) {
+            when (key) {
+                PaperTemplate.LOGO -> head.append(logoHtml(ctx, "logo"))
+                PaperTemplate.STORE -> head.append("<h2>" + esc(ctx.storeName.ifBlank { "كشف حساب" }) + "</h2>\n")
+                PaperTemplate.CONTACT -> head.append(contactLines(ctx))
+                PaperTemplate.PARTY -> head.append(
+                    "<div>كشف حساب: " + esc(st.name) + " — " + (if (st.kind == "supplier") "مورد" else "عميل") + "</div>\n"
+                )
+                PaperTemplate.DATE -> head.append("<div>تاريخ الطباعة: " + esc(dateText(java.time.Instant.now().toString())) + "</div>\n")
+            }
+        }
+        // **سطور الفترة** — بيانات مش سطور قالب: بتتحط جوه قسم «سطور الفترة»، وظاهرة افتراضيًا
+        // بنفس شكل الورقة الحالية بالحرف.
+        val sumBlock = if (true) {
+            "\n  <div><span>رصيد سابق</span><span>" + money(st.opening) + "</span></div>" +
+                (if (st.taxTotal != 0.0) "\n  <div><span>ضريبة القيمة المضافة</span><span>" + money(st.taxTotal) + "</span></div>" else "") +
+                "\n  <div><span>إجمالي مدين (الفترة)</span><span>" + money(st.debit) + "</span></div>" +
+                "\n  <div><span>إجمالي دائن (الفترة)</span><span>" + money(st.credit) + "</span></div>" +
+                "\n  <div><span>الصافي (الفترة)</span><span>" + money(st.net) + "</span></div>" +
+                "\n  <div><span>الرصيد الحالي</span><span>" + money(st.closing) + "</span></div>\n"
+        } else ""
+        val sign = if (tpl.shows(PaperTemplate.SIGNATURE)) signatureBlock() else ""
+        val align = tpl.alignCss()
+        val sf = tpl.bodyPx(PaperKind.STATEMENT) / 12.0
         return """
-            <html dir="rtl"><head><meta charset="utf-8">
-            <style>
-              @page { size: A4; margin: 12mm; }
-              body { font-family: sans-serif; font-size: 12px; color: #000; }
-              h2 { margin: 0 0 4px 0; }
-              table { width: 100%; border-collapse: collapse; margin-top: 6px; }
-              th, td { border-bottom: 1px solid #bbb; padding: 3px 4px; text-align: right; }
-              .sum { margin-top: 8px; font-size: 13px; }
-              .sum div { display: flex; justify-content: space-between; padding: 2px 0; }
-            </style></head><body>
-            <h2>${esc(storeName.ifBlank { "كشف حساب" })}</h2>
-            ${if (storePhone.isNotBlank()) "<div>ت: <span dir=\"ltr\">" + esc(storePhone) + "</span></div>" else ""}
-            <div>كشف حساب: ${esc(st.name)} — ${if (st.kind == "supplier") "مورد" else "عميل"}</div>
-            <div>تاريخ الطباعة: ${esc(dateText(java.time.Instant.now().toString()))}</div>
-            $period
-            <table>
-              <tr><th>التاريخ</th><th>الحركة</th><th>المبلغ</th><th>الرصيد</th></tr>
-              $rows
-            </table>
-            <div class="sum">
-              <div><span>رصيد سابق</span><span>${money(st.opening)}</span></div>
-              ${if (st.taxTotal != 0.0) "<div><span>ضريبة القيمة المضافة</span><span>" + money(st.taxTotal) + "</span></div>" else ""}
-              <div><span>إجمالي مدين (الفترة)</span><span>${money(st.debit)}</span></div>
-              <div><span>إجمالي دائن (الفترة)</span><span>${money(st.credit)}</span></div>
-              <div><span>الصافي (الفترة)</span><span>${money(st.net)}</span></div>
-              <div><span>الرصيد الحالي</span><span>${money(st.closing)}</span></div>
-            </div>
-            </body></html>
-        """.trimIndent()
+<html dir="rtl"><head><meta charset="utf-8">
+<style>
+  @page { size: A4; margin: 12mm; }
+  body { font-family: sans-serif; font-size: ${px(12.0 * sf)}px; color: #000; text-align: $align; }
+  h2 { margin: 0 0 4px 0; }
+  table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+  th, td { border-bottom: 1px solid #bbb; padding: 3px 4px; text-align: $align; }
+  .sum { margin-top: 8px; font-size: ${px(13.0 * sf)}px; }
+  .sum div { display: flex; justify-content: space-between; padding: 2px 0; }
+  .logo img { max-height: 60px; max-width: 60%; }
+  .sign { margin-top: 14px; }
+</style></head><body>
+${head}$period<table>
+  <tr><th>التاريخ</th><th>الحركة</th><th>المبلغ</th><th>الرصيد</th></tr>
+  $rows
+</table>
+<div class="sum">$sumBlock</div>
+$sign</body></html>
+""".trimIndent()
+    }
+
+    /**
+     * **سند قبض/صرف مطبوع**: نفس رأس الورقة (لوجو · اسم المحل · العنوان والتليفون · التوقيع)
+     * ونفس القالب، والجسم بيت السند: الطرف والمبلغ وطريقة الدفع والتاريخ.
+     */
+    fun voucherHtml(v: BackupStore.Voucher, ctx: Ctx, linkedInvoiceNumber: String? = null): String {
+        val tpl = ctx.template
+        val kind = if (v.direction == "out") "سند صرف" else "سند قبض"
+        val head = StringBuilder()
+        for (key in tpl.sections()) {
+            when (key) {
+                PaperTemplate.LOGO -> head.append(logoHtml(ctx, "logo"))
+                PaperTemplate.STORE -> head.append("<h2>" + esc(ctx.storeName.ifBlank { kind }) + "</h2>\n")
+                PaperTemplate.CONTACT -> head.append(contactLines(ctx))
+                PaperTemplate.DOC -> head.append(
+                    "<div>" + kind + " <span dir=\"ltr\">" + esc(if (v.number.isBlank()) "بدون رقم" else v.number) + "</span></div>\n"
+                )
+                PaperTemplate.PARTY -> head.append("<div>الطرف: " + esc(v.partyName) + "</div>\n")
+                PaperTemplate.DATE -> head.append("<div>التاريخ: " + dateText(v.createdAt) + "</div>\n")
+            }
+        }
+        val rows = StringBuilder()
+        rows.append("<tr><td>المبلغ</td><td>" + money(v.amount) + "</td></tr>")
+        rows.append("<tr><td>طريقة الدفع</td><td>" + esc(v.method ?: "نقدي") + "</td></tr>")
+        if (!linkedInvoiceNumber.isNullOrBlank()) {
+            rows.append("<tr><td>على فاتورة</td><td><span dir=\"ltr\">" + esc(linkedInvoiceNumber) + "</span></td></tr>")
+        }
+        val notes = if (tpl.shows(PaperTemplate.NOTES) && !v.partyName.isBlank()) "" else ""
+        val sign = if (tpl.shows(PaperTemplate.SIGNATURE)) signatureBlock() else ""
+        val align = tpl.alignCss()
+        return """
+<html dir="rtl"><head><meta charset="utf-8">
+<style>
+  @page { size: A4; margin: 12mm; }
+  body { font-family: sans-serif; font-size: ${px(tpl.bodyPx(PaperKind.VOUCHER))}px; color: #000; text-align: $align; }
+  h2 { margin: 0 0 6px 0; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  th, td { border-bottom: 1px solid #ccc; padding: 4px; text-align: $align; }
+  .logo img { max-height: 60px; max-width: 60%; }
+  .sign { margin-top: 14px; }
+</style></head><body>
+${head}<table>$rows</table>
+$notes$sign</body></html>
+""".trimIndent()
     }
 
     /**
