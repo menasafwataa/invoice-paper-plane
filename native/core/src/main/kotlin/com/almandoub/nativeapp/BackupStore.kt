@@ -71,6 +71,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
 
         /** **سطر السجل اللي بيكتبه الاستيراد** — ثابت واحد عشان الاختبارات والشاشة يتكلموا نفس اللغة. */
     const val IMPORT_ACTION = "مستورد"
+    /** **سطر ملخّص الاستيراد** — action مختلف عن `IMPORT_ACTION`، عشان تنضيف السطور القديمة
+     *  ما يمسحوش. السطر القديم كان سطر لكل مستند؛ الملخّص سطر واحد لكل استيراد. */
+    const val IMPORT_SUMMARY_ACTION = "ملخص-استيراد"
     const val IMPORT_WHO = "استيراد"
 
     /** إصدار فهرس بحث الأطراف — لو اتغيّر، الفهرس بيتبني من جديد أول بحث. */
@@ -616,6 +619,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         backfillCompanyIds()
         // **`kept` الفاضي يبقى ١** — والفلتر بقى `kept = 1` مساواة مباشرة عشان الفهرسة.
         backfillKept()
+        // **سطور الاستيراد القديمة تتشال مرة واحدة** — كانت ٤٠٠ ألف صف على ٣٠٠ ألف فاتورة.
+        pruneImportLog()
         // **عدّاد الترقيم بيتنقل للشركة** (١ يناير ٢٠٢٧): المفتاح بقى `doc_counter:<company>`.
         migrateDocCounter()
         // **مرة واحدة لكل إصدار — مش كل فتحة** (١ يناير ٢٠٢٧): العلامة القديمة `schema_additions`
@@ -961,14 +966,6 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                         }
                         inChunk++
                         storeRow(name, row)
-                        // **سطر سجل لكل مستند مستورد** (قرار مينا، ١ يناير ٢٠٢٧): مين جه من الملف
-                        // وإمتى — من غير ما يلمس أي رقم في المستند.
-                        if (name == "invoices" || name == "payments") {
-                            val docId = row.optString("id", "")
-                            if (docId.isNotEmpty()) {
-                                logImport(docId, if (name == "invoices") "invoice" else "voucher", started)
-                            }
-                        }
                         seq++
                         rows++
                         // **تقدّم كل ٥٠٠ سطر**: الشاشة بتتحرك بدل ما تقف على «بيستورد…» دقايق.
@@ -1010,6 +1007,10 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             putMeta("additions_verified", ADDITIONS)
         }
 
+        // **سطر سجل واحد لكل استيراد** (مراجعة ١ يناير): قبل كده كان سطر لكل مستند — ٤٠٠ ألف
+        // صف في `activity_log` على ٣٠٠ ألف فاتورة، وده كان ٤٠٪ من حجم النسخة الاحتياطية.
+        // الملخّص بيفضل مفيد (كام مستند وإمتى) من غير ما يكبّر الملف.
+        try { logImportSummary(invoices, payments, started) } catch (ignored: Throwable) {}
         return ImportStats(tables, rows, invoices, items, payments, System.currentTimeMillis() - started)
     }
 
@@ -5711,15 +5712,31 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     )
 
     /** **سطر سجل الاستيراد**: مستند واحد جه من ملف نسخة احتياطية — `action = "مستورد"`. */
-    private fun logImport(docId: String, docType: String, startedMs: Long) {
+    /** **سطر ملخّص واحد للاستيراد**: كام فاتورة وكام سند وإمتى — بدل سطر لكل مستند. */
+    private fun logImportSummary(invoices: Int, payments: Int, startedMs: Long) {
         sql.exec(
             "INSERT INTO activity_log(id, doc_id, doc_type, action, field, old_value, new_value, at_iso, at_ms, who)" +
                 " VALUES(?,?,?,?,?,?,?,?,?,?)",
             listOf(
-                java.util.UUID.randomUUID().toString(), docId, docType, IMPORT_ACTION, null, null, null,
-                nowIso(), startedMs, IMPORT_WHO,
+                "import-" + startedMs, null, "import", IMPORT_SUMMARY_ACTION, null, null,
+                "$invoices فاتورة و$payments سند", nowIso(), startedMs, IMPORT_WHO,
             ),
         )
+    }
+
+    /**
+     * **تنضيف سطور الاستيراد القديمة مرة واحدة** (مراجعة ١ يناير): الأجهزة اللي استوردت
+     * بالكود القديم عندها سطر لكل مستند (مئات الآلاف)، وهي أكبر حاجة في النسخة الاحتياطية.
+     * بيمسح `IMPORT_ACTION` بس — **سطر الملخّص (`IMPORT_SUMMARY_ACTION`) بيفضل**، وهو اللي
+     * بيبقى في النسخة بعد كده.
+     */
+    private fun pruneImportLog() {
+        if (meta("import_log_pruned") == "1") return
+        try {
+            sql.exec("DELETE FROM activity_log WHERE action = ?", listOf(IMPORT_ACTION))
+            putMeta("import_log_pruned", "1")
+        } catch (ignored: Throwable) {
+        }
     }
 
     private fun logAdd(docId: String, docType: String, action: String, field: String, oldV: String?, newV: String?) {
