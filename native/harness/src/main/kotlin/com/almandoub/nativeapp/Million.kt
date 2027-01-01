@@ -136,16 +136,23 @@ fun gate(dir: String) {
 fun measure(dim: String, path: String) {
     val c = conn(path)
     val store = BackupStore(JdbcSql(c)) { File(path).length() }
+    println("SIZE\t$dim\t" + File(path).length() / 1024 / 1024 + "MB")
     val bean = ManagementFactory.getMemoryMXBean()
     var failed = false
     fun ram(): Long { System.gc(); Thread.sleep(120); return bean.heapMemoryUsage.used / 1024 / 1024 }
     fun row(op: String, block: () -> Unit) {
-        val t = System.nanoTime()
-        block()
-        val ms = (System.nanoTime() - t) / 1_000_000
-        val ramMb = ram()
-        val ok = ms <= 1000 && ramMb <= 50
-        println("ROW\t$dim\t$op\t$ms\t" + ramMb + "\t" + (if (ok) "PASS" else "FAIL"))
+        // **٣ قياسات** — مينا بيطلب المدى مش المتوسط
+        val runs = ArrayList<Long>()
+        var ramMb = 0L
+        repeat(3) {
+            val t = System.nanoTime()
+            block()
+            runs.add((System.nanoTime() - t) / 1_000_000)
+            ramMb = ram()
+        }
+        val min = runs.min(); val max = runs.max()
+        val ok = max <= 1000 && ramMb <= 50
+        println("ROW\t$dim\t$op\t" + runs.joinToString(",") + "\t$min\t$max\t" + ramMb + "\t" + (if (ok) "PASS" else "FAIL"))
         if (!ok) anyFailed = true
         System.out.flush()
     }
@@ -188,7 +195,8 @@ fun measure(dim: String, path: String) {
         }
         "products" -> {
             row("قايمة الأصناف أول صفحة") { store.pageItemsFiltered(0, 30, BackupStore.ItemFilter()) }
-            row("بحث صنف") { store.pageItemsFiltered(0, 30, BackupStore.ItemFilter(query = "صنف 9999")) }
+            row("بحث صنف بالاسم") { store.pageItemsFiltered(0, 30, BackupStore.ItemFilter(query = "صنف 999999")) }
+            row("بحث صنف بالكود") { store.pageItemsFiltered(0, 30, BackupStore.ItemFilter(query = "P999999")) }
             row("بحث نصي (LIKE %q%)") { store.pageItemsFiltered(0, 30, BackupStore.ItemFilter(query = "نف 999")) }
             row("فلتر خلص") { store.pageItemsFiltered(0, 30, BackupStore.ItemFilter(status = "out")) }
             row("قايمة الأصناف (itemsPage)") { store.itemsPage(0, 30, null) }
@@ -197,7 +205,11 @@ fun measure(dim: String, path: String) {
             row("تقرير الأصناف الأسبوعي") { Reports.sheet(store, Reports.Kind.PRODUCTS_WEEK, "1900-01-01", "9999-12-31", "2027-01-01") }
         }
         "invoices", "years" -> {
-            row("قايمة الفواتير") { store.pageInvoices(0, 30, null) }
+            row("قايمة الفواتير — أول صفحة") { store.pageInvoices(0, 30, null) }
+            val totalInv = store.countInvoices()
+            row("قايمة الفواتير — آخر صفحة") { store.pageInvoices(maxOf(0, totalInv - 30), 30, null) }
+            val oneId = store.pageInvoices(0, 1, null).firstOrNull()?.id
+            if (oneId != null) row("فتح فاتورة واحدة") { store.invoiceDetail(oneId) }
             row("بحث برقم") { store.pageInvoices(0, 30, "1000") }
             row("بحث نصي (LIKE %q%)") { store.pageInvoices(0, 30, "500") }
             row("عدد الفواتير") { store.countInvoices() }
