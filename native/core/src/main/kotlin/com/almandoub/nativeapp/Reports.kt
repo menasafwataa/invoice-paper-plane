@@ -339,7 +339,7 @@ object Reports {
                       COALESCE(SUM(CASE WHEN direction = 'out' THEN amount ELSE 0 END),0),
                       COALESCE(SUM(CASE WHEN COALESCE(direction,'') NOT IN ('in','out') THEN amount ELSE 0 END),0)
                FROM payments WHERE cairo_day >= ? AND cairo_day <= ?
-               GROUP BY m ORDER BY 2 DESC""",
+               GROUP BY m ORDER BY CASE WHEN m = 'غير محدد' THEN 1 ELSE 0 END, 2 DESC""",
             listOf(from, to),
         ).map { r ->
             listOf(
@@ -359,9 +359,12 @@ object Reports {
         ).map { r ->
             listOf(s(r.getOrNull(0)), i(r.getOrNull(1)).toString(), Paper.money(d(r.getOrNull(2))))
         }
+        // **اللي من غير نوع مش داخل في المجاميع** — والقبض والصرف محسوبين على المسجّل بس،
+        // فالسطر ده بيقولها بالحرف عشان مينا ما يقارنش الرقم بإجمالي السندات ويلاقي فرق.
         val note = if (unknownCount > 0) {
             "فيه $unknownCount سند من غير نوع مسجّل (قبض/صرف) بإجمالي " + Paper.money(unknownSum) +
-                " — سندات قديمة قبل ما النوع يتسجّل، وبتتجمّع تحت «من غير نوع»."
+                " — سندات قديمة قبل ما النوع يتسجّل. **مش داخلة في القبض ولا الصرف ولا الصافي**: " +
+                "المجاميع فوق محسوبة على السندات المسجّلة بس، وعددها " + (count - unknownCount) + "."
         } else {
             ""
         }
@@ -372,7 +375,10 @@ object Reports {
                 Line("إجمالي القبض", Paper.money(cashIn)),
                 Line("إجمالي الصرف", Paper.money(cashOut)),
                 Line("الصافي (قبض − صرف)", Paper.money(Money.round2(cashIn - cashOut)), strong = true),
-                Line("سندات من غير نوع", unknownCount.toString()),
+                Line(
+                    if (unknownCount > 0) "سندات من غير نوع (مش في المجاميع)" else "سندات من غير نوع",
+                    unknownCount.toString(),
+                ),
             ),
             listOf(
                 Block("الأنواع", listOf("النوع", "عدد", "الإجمالي"), kinds, null),
