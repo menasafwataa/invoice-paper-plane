@@ -50,7 +50,7 @@
              الاختلاف قبل البناء. -->
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
-            android:value="ca-app-pub-3940256099942544~3347511713" />
+            android:value="ca-app-pub-4799854513747385~8014838222" />
         <!-- **مشاركة PDF**: الملف بيتكتب في كاش التطبيق وبيتبعت كـcontent:// — أندرويد بيرفض file://
              على ٧+ (FileUriExposedException)، والمشاركة لازم تكون من provider. -->
         <provider
