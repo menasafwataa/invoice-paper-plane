@@ -93,6 +93,26 @@ class DiagnosticsActivity : ChildActivity() {
             "مطابقة الملف" to (db.importCheckLine() ?: "—"),
         )))
 
+        // **أرصدة مش متطابقة**: الرقم المخزّن القديم (`products.qty`) مقابل الرقم الحقيقي اللي
+        // الشاشات بتقراه (`qty_on_hand`). بنعرضهم ومش بنصلح حاجة تلقائيًا — مينا يشوف الرقمين الأول.
+        val gapRows = ArrayList<Pair<String, String>>()
+        val gapTotal = db.stockMismatchCount()
+        val gaps = db.stockMismatches(20)
+        gapRows.add("أصناف رقمها المخزّن مش مساوي لرصيدها" to gapTotal.toString())
+        if (gapTotal == 0) {
+            gapRows.add("الحالة" to "الرقمين متطابقين في كل الأصناف")
+        } else {
+            for (g in gaps) {
+                gapRows.add(
+                    g.name to ("مخزّن " + Tokens.money(g.stored) + " · حقيقي " + Tokens.money(g.onHand) +
+                        " · الفرق " + Tokens.money(g.diff)),
+                )
+            }
+            if (gapTotal > gaps.size) gapRows.add("معروض" to ("أول " + gaps.size + " من " + gapTotal))
+            gapRows.add("ملاحظة" to "مفيش تصليح تلقائي — الفرق يبان عشان يتشاف ويتصلح بجرد")
+        }
+        col.addView(card("أرصدة مش متطابقة", gapRows))
+
         // **الطريق الكامل**: بيعيد حساب القاعدة كلها من المستندات. الحفظ بقى يحسب اللي اتغيّر بس،
         // والزرار ده هو اللي بيثبت إن الأرقام صح لما يبقى فيه شك.
         val fullCard = card("إعادة الحساب الكامل", listOf(

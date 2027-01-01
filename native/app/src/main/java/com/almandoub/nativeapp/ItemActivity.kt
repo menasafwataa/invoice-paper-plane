@@ -202,8 +202,8 @@ class ItemActivity : ChildActivity() {
         }
 
         if (detail.countRows.isNotEmpty()) {
-            col.addView(title("جرد (${detail.countRows.size})"))
-            for (m in detail.countRows) col.addView(line("${m.date} · جرد · ${Tokens.money(m.effect)}"))
+            col.addView(title("حركات المخزن (${detail.countRows.size})"))
+            for (m in detail.countRows) col.addView(line("${m.date} · ${m.label} · ${Tokens.money(m.effect)}"))
         }
 
         ActivityLogView.build(this, detail.id)?.let { col.addView(it) }

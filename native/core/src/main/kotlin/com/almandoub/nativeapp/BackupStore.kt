@@ -1662,6 +1662,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     fun applyCount(lines: List<CountLine>, at: String = Instant.now().toString()): Int {
         if (lines.isEmpty()) return 0
         var changed = 0
+        // **حركة الجرد بتتسجّل على المخزن الأول**: الجرد بيظبط رصيد الصنف على مستوى الشركة،
+        // والمخزن الأول هو اللي شايل الباقي — فالفرق بيبان كحركة تسوية في سجل المخزن.
+        val home = homeWarehouseId()
         sql.transaction {
             for (l in lines) {
                 val current = sql.query("SELECT COALESCE(qty,0) FROM products WHERE id = ? LIMIT 1", listOf(l.productId))
@@ -1677,6 +1680,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 move.put("product_id", l.productId)
                 move.put("qty", Money.round2(l.counted))
                 move.put("kind", "count")
+                move.put("warehouse_id", home ?: JSONObject.NULL)
                 move.put("created_at", at)
                 move.put("source", "native")
                 appendRow("stock_movements", move)
@@ -1686,6 +1690,23 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             if (changed > 0) recomputeStock(null)  // الجرد بيغيّر count_ms: المخزون كله مرة واحدة
         }
         return changed
+    }
+
+    /**
+     * **المخزن الأول** لو جدول المخازن موجود (شاشة المخازن هي اللي بتنشئه) — اللي شايل الباقي
+     * من رصيد كل صنف. لو لسه مفيش مخازن، الحركة بتتسجّل من غير مخزن وبتتحسب على المخزن الأول
+     * لما يتعمل (الرصيد مشتق من جديد، فالرقم ما بيضيعش).
+     */
+    private fun homeWarehouseId(): String? {
+        val exists = sql.query(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'warehouses'",
+            emptyList<String>(),
+        )
+        if (exists.isEmpty()) return null
+        return sql.query(
+            "SELECT id FROM warehouses ORDER BY COALESCE(created_ms,0), COALESCE(name,''), id LIMIT 1",
+            emptyList<String>(),
+        ).firstOrNull()?.get(0) as? String
     }
 
     // ===================== العملاء والموردين =====================
@@ -5856,6 +5877,43 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         (sql.query("SELECT COUNT(*) FROM products").firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
 
     /**
+     * **رصيد مش متطابق**: الرقم المخزّن (`products.qty`) مقابل الرقم الحقيقي (`qty_on_hand`).
+     *
+     * المستندات اللي بتتحفظ من البرنامج بتتحسب في `qty_on_hand` بس، فـ`products.qty` بيفضل رقم
+     * قديم لحد ما جرد يلمسه. الشاشة بتعرض الاتنين عشان مينا يشوفهم — **مفيش تصليح تلقائي**.
+     */
+    data class StockGap(val id: String, val name: String, val stored: Double, val onHand: Double) {
+        val diff: Double get() = Money.round2(onHand - stored)
+    }
+
+    /** شرط «الرقمين مختلفين» — نفس تعبير القراءة في كل مكان (`qty_on_hand` بيرجع لـ`qty` لو مش محسوب). */
+    private val stockGapWhere =
+        "ABS(COALESCE(qty,0) - COALESCE(qty_on_hand, COALESCE(qty,0))) > 0.004"
+
+    /** كام صنف رقمه المخزّن مش مساوي لرصيده الحقيقي. */
+    fun stockMismatchCount(): Int =
+        (sql.query("SELECT COUNT(*) FROM products WHERE $stockGapWhere", emptyList<String>())
+            .firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
+
+    /** **أرصدة مش متطابقة** — للعرض والمراجعة بس؛ مفيش صف بيتصلّح من هنا. */
+    fun stockMismatches(limit: Int = 50, offset: Int = 0): List<StockGap> =
+        sql.query(
+            """SELECT id, COALESCE(name,''), COALESCE(qty,0), COALESCE(qty_on_hand, COALESCE(qty,0))
+               FROM products
+               WHERE $stockGapWhere
+               ORDER BY ABS(COALESCE(qty,0) - COALESCE(qty_on_hand, COALESCE(qty,0))) DESC, name
+               LIMIT ? OFFSET ?""",
+            listOf(limit, offset),
+        ).map {
+            StockGap(
+                id = it[0] as String,
+                name = it[1] as? String ?: "",
+                stored = Money.round2((it[2] as? Number)?.toDouble() ?: 0.0),
+                onHand = Money.round2((it[3] as? Number)?.toDouble() ?: 0.0),
+            )
+        }
+
+    /**
      * **فلتر قايمة الأصناف**: بحث + حالة المخزون + ترتيب.
      * الحالة: `out` خلص · `low` وصل حد الطلب · `in` فيه رصيد.
      * الترتيب: `name_asc` (الافتراضي) · `name_desc` · `qty_desc` · `qty_asc`.
@@ -6152,9 +6210,17 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             "SELECT qty, created_at, kind FROM stock_movements WHERE product_id = ? ORDER BY created_at DESC LIMIT 100",
             listOf(id),
         ).map {
+            // **الاسم من نوع الحركة**: التحويل بيكتب حركتين هنا، وكانت الشاشة بتسمّيهم كلهم «جرد».
+            // الحركات القديمة اللي `kind` بتاعها فاضي بتفضل «جرد» زي ما كانت — مش بتتلمس.
+            val kind = (it[2] as? String)?.takeIf { s -> s.isNotBlank() } ?: "count"
             ItemMovement(
-                kind = it[2] as? String ?: "count",
-                label = "جرد",
+                kind = kind,
+                label = when (kind) {
+                    "count" -> "جرد"
+                    "transfer_in" -> "تحويل داخل"
+                    "transfer_out" -> "تحويل خارج"
+                    else -> kind
+                },
                 number = "",
                 date = dateText(it[1] as? String),
                 effect = (it[0] as? Number)?.toDouble() ?: 0.0,

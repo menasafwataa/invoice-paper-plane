@@ -9,9 +9,12 @@ import java.time.Instant
  *
  * قواعد مينا اللي الملف ده بيحرسها:
  * - **مفيش رصيد بيتغيّر من غير حركة**: كل تحويل بيكتب **حركتين** في `stock_movements`
- *   (خارج من المخزن المصدر · داخل للمخزن المستلم)، و`product_stock` بيتحدّث بعدهم.
+ *   (خارج من المخزن المصدر · داخل للمخزن المستلم).
+ * - **الرصيد مشتق، مش مخزّن**: رصيد المخزن بيتحسب من الحركات + صفوف الافتتاح اللي جت مع
+ *   الملف، والمخزن الأول شايل الباقي — فمجموع أرصدة المخازن لصنف = رصيد الصنف بالحرف،
+ *   ومستحيل يتفرّقوا. التفصيل في قسم «الأرصدة» تحت.
  * - **التحويل بين المخازن ما بيغيّرش إجمالي الشركة**: نفس الكمية بتتنقل، فمجموع كل المخازن
- *   قبل التحويل = بعده بالحرف. (`products.qty` هو إجمالي الشركة ومش بيتلمس في التحويل.)
+ *   قبل التحويل = بعده بالحرف. (رصيد الصنف نفسه مش بيتلمس في التحويل.)
  * - **الطلب قبل التنفيذ**: التحويل بيتسجل «مطلوب»، وبيتنفّذ لما يتأكد إن المصدر فيه الكمية.
  *   التنفيذ مرة واحدة، والطلب الملغي مش بيتنفّذ.
  * - **أوفلاين بالكامل**، وكل صف بيتكتب في `chunks` بنفس شكل الويب.
@@ -86,7 +89,8 @@ class WarehouseStore(sql: Sql, private val store: BackupStore) : RowFile(sql, st
         sql.exec("CREATE INDEX IF NOT EXISTS i_stock_wh ON product_stock(warehouse_id, product_id)")
         sql.exec("CREATE INDEX IF NOT EXISTS i_stock_prod ON product_stock(product_id)")
         sql.exec("CREATE INDEX IF NOT EXISTS i_transfer_day ON stock_transfers(created_at DESC)")
-        ensureTableOrder(WAREHOUSES, STOCK, TRANSFERS)
+        ensureTableOrder(WAREHOUSES, STOCK, TRANSFERS, MOVEMENTS)
+        dropLegacyStockRows()
         syncProjection()
     }
 
@@ -205,80 +209,221 @@ class WarehouseStore(sql: Sql, private val store: BackupStore) : RowFile(sql, st
 
     // ===================== الأرصدة =====================
 
-    fun stockOf(productId: String, warehouseId: String): Double =
-        (sql.query("SELECT COALESCE(qty,0) FROM product_stock WHERE product_id = ? AND warehouse_id = ? LIMIT 1", listOf(productId, warehouseId))
+    /**
+     * **رقم المخزن مشتق، مش مخزّن.**
+     *
+     * - **إجمالي الشركة** لصنف = رصيد الصنف اللي كل الشاشات بتقراه
+     *   (`qty_on_hand`، ولو لسه ما اتحسبش بيرجع لـ`qty`) — نفس رقم شاشة المخزون وكارت الصنف
+     *   بالحرف. مفيش جمع تاني ولا نسخة تانية من الرقم.
+     * - **رصيد أي مخزن** = صفوف الافتتاح اللي جت مع الملف (`product_stock`) + حركاته
+     *   (`stock_movements`)، والمخزن **الأول** (الأقدم) شايل الباقي: إجمالي الصنف ناقص اللي
+     *   متخصّص لمخازن تانية.
+     *
+     * يعني مجموع أرصدة المخازن لصنف = إجمالي الصنف **دايمًا**، ومفيش رقم مخزّن يقدر يتفرّق عن
+     * الأصل: البيع والمرتجع والجرد بيغيّروا رصيد الصنف، والمخزن الأول بيتحرك معاهم في نفس اللحظة
+     * اللي الشاشة بتقرا فيها. والتحويل بيكتب حركتين بس — مش بيلمس رصيد الصنف ولا إجماليه.
+     *
+     * المخزن الأول هو أول مخزن اتعمل، فبيستقبل الرصيد الحالي كله كرصيد افتتاحي من غير أي خطوة
+     * ترحيل، والباقي بيتوزّع بالتحويل.
+     */
+    fun homeWarehouseId(): String? =
+        sql.query(
+            "SELECT id FROM warehouses ORDER BY COALESCE(created_ms,0), COALESCE(name,''), id LIMIT 1",
+            emptyList<String>(),
+        ).firstOrNull()?.get(0) as? String
+
+    /** صفوف التخصيص: افتتاح الملف + حركات المخزن — للمخازن والأصناف اللي لسه موجودة بس. */
+    private val allocatedRows: String
+        get() = """SELECT s.product_id AS product_id, s.warehouse_id AS warehouse_id, COALESCE(s.qty,0) AS qty
+                     FROM product_stock s
+                     JOIN warehouses w ON w.id = s.warehouse_id
+                     JOIN products p ON p.id = s.product_id
+                   UNION ALL
+                   SELECT m.product_id AS product_id, m.warehouse_id AS warehouse_id, COALESCE(m.qty,0) AS qty
+                     FROM stock_movements m
+                     JOIN warehouses w2 ON w2.id = m.warehouse_id
+                     JOIN products p2 ON p2.id = m.product_id"""
+
+    /** اللي متخصّص لمخازن غير المخزن الأول، صنف صنف. */
+    private val allocatedElsewhereRows: String
+        get() = "SELECT product_id, SUM(qty) AS s FROM ($allocatedRows) WHERE warehouse_id <> ? GROUP BY product_id"
+
+    /** اللي متخصّص لمخزن واحد، صنف صنف. */
+    private val allocatedInRows: String
+        get() = "SELECT product_id, SUM(qty) AS s FROM ($allocatedRows) WHERE warehouse_id = ? GROUP BY product_id"
+
+    /**
+     * **صفوف تخصيص صنف واحد** — الاستعلام بيدخل بالفهرس على `product_id` بدل ما يلف على كل
+     * الحركات، عشان فتح كارت صنف أو تحويل ما يتأثرش بكتر البيانات.
+     */
+    private val allocOfProductRows: String
+        get() = """SELECT s.warehouse_id AS warehouse_id, COALESCE(s.qty,0) AS qty
+                     FROM product_stock s JOIN warehouses w ON w.id = s.warehouse_id
+                    WHERE s.product_id = ?
+                   UNION ALL
+                   SELECT m.warehouse_id AS warehouse_id, COALESCE(m.qty,0) AS qty
+                     FROM stock_movements m JOIN warehouses w2 ON w2.id = m.warehouse_id
+                    WHERE m.product_id = ?"""
+
+    /** رصيد الصنف اللي الشاشات بتقراه — نفس رقم شاشة المخزون. */
+    private fun productQty(productId: String): Double =
+        (sql.query("SELECT COALESCE(qty_on_hand, COALESCE(qty,0)) FROM products WHERE id = ? LIMIT 1", listOf(productId))
             .firstOrNull()?.get(0) as? Number)?.toDouble() ?: 0.0
 
-    fun warehouseTotal(warehouseId: String): Double =
-        Money.round2((sql.query("SELECT COALESCE(SUM(qty),0) FROM product_stock WHERE warehouse_id = ?", listOf(warehouseId))
-            .firstOrNull()?.get(0) as? Number)?.toDouble() ?: 0.0)
+    /** إجمالي كل الأصناف — نفس مجموع أرصدة شاشة المخزون. */
+    private fun companyQty(): Double =
+        (sql.query("SELECT COALESCE(SUM(COALESCE(qty_on_hand, COALESCE(qty,0))),0) FROM products", emptyList<String>())
+            .firstOrNull()?.get(0) as? Number)?.toDouble() ?: 0.0
 
-    /** إجمالي كل المخازن — الرقم اللي التحويل ما بيغيّرش فيه. */
-    fun companyTotal(): Double =
-        Money.round2((sql.query("SELECT COALESCE(SUM(qty),0) FROM product_stock", emptyList<String>())
-            .firstOrNull()?.get(0) as? Number)?.toDouble() ?: 0.0)
+    private fun allocatedElsewhere(productId: String, homeId: String): Double =
+        (sql.query(
+            "SELECT COALESCE(SUM(qty),0) FROM ($allocOfProductRows) WHERE warehouse_id <> ?",
+            listOf(productId, productId, homeId),
+        ).firstOrNull()?.get(0) as? Number)?.toDouble() ?: 0.0
+
+    private fun allocatedIn(productId: String, warehouseId: String): Double =
+        (sql.query(
+            "SELECT COALESCE(SUM(qty),0) FROM ($allocOfProductRows) WHERE warehouse_id = ?",
+            listOf(productId, productId, warehouseId),
+        ).firstOrNull()?.get(0) as? Number)?.toDouble() ?: 0.0
+
+    /** رصيد صنف في مخزن: مشتق من الحركات، والمخزن الأول شايل الباقي. */
+    fun stockOf(productId: String, warehouseId: String): Double {
+        val home = homeWarehouseId() ?: return 0.0
+        return Money.round2(
+            if (warehouseId == home) productQty(productId) - allocatedElsewhere(productId, home)
+            else allocatedIn(productId, warehouseId),
+        )
+    }
+
+    fun warehouseTotal(warehouseId: String): Double {
+        val home = homeWarehouseId() ?: return 0.0
+        val raw = if (warehouseId == home) {
+            companyQty() - ((sql.query("SELECT COALESCE(SUM(qty),0) FROM ($allocatedRows) WHERE warehouse_id <> ?", listOf(home))
+                .firstOrNull()?.get(0) as? Number)?.toDouble() ?: 0.0)
+        } else {
+            (sql.query("SELECT COALESCE(SUM(qty),0) FROM ($allocatedRows) WHERE warehouse_id = ?", listOf(warehouseId))
+                .firstOrNull()?.get(0) as? Number)?.toDouble() ?: 0.0
+        }
+        return Money.round2(raw)
+    }
+
+    /** إجمالي كل المخازن — لازم يساوي إجمالي الأصناف بالحرف. */
+    fun companyTotal(): Double = Money.round2(companyQty())
 
     /** رصيد صنف في كل المخازن — الشاشة بتعرضه تحت اسم الصنف. */
-    fun stockByWarehouse(productId: String): Map<String, Double> =
-        sql.query(
-            "SELECT warehouse_id, COALESCE(SUM(qty),0) FROM product_stock WHERE product_id = ? GROUP BY warehouse_id",
-            listOf(productId),
-        ).associate { (it[0] as? String ?: "") to ((it[1] as? Number)?.toDouble() ?: 0.0) }
+    fun stockByWarehouse(productId: String): Map<String, Double> {
+        val home = homeWarehouseId() ?: return emptyMap()
+        val out = LinkedHashMap<String, Double>()
+        for (w in warehouses()) out[w.id] = 0.0
+        for (r in sql.query(
+            "SELECT warehouse_id, COALESCE(SUM(qty),0) FROM ($allocOfProductRows) GROUP BY warehouse_id",
+            listOf(productId, productId),
+        )) {
+            val id = r[0] as? String ?: continue
+            if (id == home) continue
+            out[id] = Money.round2((r[1] as? Number)?.toDouble() ?: 0.0)
+        }
+        out[home] = Money.round2(productQty(productId) - allocatedElsewhere(productId, home))
+        return out
+    }
 
     /** أصناف المخزن بالأحدث — الأصناف اللي ليها رصيد في المخزن ده. */
     fun stockPage(warehouseId: String, query: String? = null, offset: Int = 0, limit: Int = 50): List<StockRow> {
-        val w = StringBuilder("s.warehouse_id = ?")
-        val args = ArrayList<Any?>(listOf(warehouseId))
+        val home = homeWarehouseId() ?: return emptyList()
         val q = query?.trim().orEmpty()
+        val like = "%$q%"
+        if (warehouseId == home) {
+            val search = if (q.isEmpty()) "" else " WHERE (COALESCE(p.name,'') LIKE ? OR COALESCE(p.code,'') LIKE ?)"
+            val args = ArrayList<Any?>(listOf(home))
+            if (q.isNotEmpty()) {
+                args.add(like); args.add(like)
+            }
+            args.add(limit); args.add(offset)
+            return sql.query(
+                """SELECT id, name, qty FROM (
+                       SELECT p.id AS id, COALESCE(p.name,'') AS name,
+                              COALESCE(p.qty_on_hand, COALESCE(p.qty,0)) - COALESCE(a.s,0) AS qty
+                       FROM products p LEFT JOIN ($allocatedElsewhereRows) a ON a.product_id = p.id$search
+                   ) WHERE ABS(qty) > 0.0001
+                   ORDER BY qty DESC, name
+                   LIMIT ? OFFSET ?""",
+                args,
+            ).map { StockRow(it[0] as String, it[1] as? String ?: "", Money.round2((it[2] as? Number)?.toDouble() ?: 0.0)) }
+        }
+        val search = if (q.isEmpty()) "" else " AND (COALESCE(p.name,'') LIKE ? OR COALESCE(p.code,'') LIKE ?)"
+        val args = ArrayList<Any?>(listOf(warehouseId))
         if (q.isNotEmpty()) {
-            w.append(" AND (COALESCE(p.name,'') LIKE ? OR COALESCE(p.code,'') LIKE ?)")
-            val like = "%$q%"
             args.add(like); args.add(like)
         }
         args.add(limit); args.add(offset)
         return sql.query(
-            """SELECT s.product_id, COALESCE(p.name,''), COALESCE(SUM(s.qty),0)
-               FROM product_stock s LEFT JOIN products p ON p.id = s.product_id
-               WHERE $w
-               GROUP BY s.product_id
-               ORDER BY COALESCE(SUM(s.qty),0) DESC, p.name
+            """SELECT a.product_id, COALESCE(p.name,''), SUM(a.qty)
+               FROM ($allocatedRows) a LEFT JOIN products p ON p.id = a.product_id
+               WHERE a.warehouse_id = ?$search
+               GROUP BY a.product_id
+               HAVING ABS(SUM(a.qty)) > 0.0001
+               ORDER BY SUM(a.qty) DESC, p.name
                LIMIT ? OFFSET ?""",
             args,
         ).map { StockRow(it[0] as String, it[1] as? String ?: "", Money.round2((it[2] as? Number)?.toDouble() ?: 0.0)) }
     }
 
     fun stockCount(warehouseId: String, query: String? = null): Int {
-        val w = StringBuilder("s.warehouse_id = ?")
-        val args = ArrayList<Any?>(listOf(warehouseId))
+        val home = homeWarehouseId() ?: return 0
         val q = query?.trim().orEmpty()
-        if (q.isNotEmpty()) {
-            w.append(" AND (COALESCE(p.name,'') LIKE ? OR COALESCE(p.code,'') LIKE ?)")
-            val like = "%$q%"
-            args.add(like); args.add(like)
+        val like = "%$q%"
+        val args = ArrayList<Any?>(listOf(if (warehouseId == home) home else warehouseId))
+        val inner: String
+        if (warehouseId == home) {
+            val search = if (q.isEmpty()) "" else " WHERE (COALESCE(p.name,'') LIKE ? OR COALESCE(p.code,'') LIKE ?)"
+            if (q.isNotEmpty()) {
+                args.add(like); args.add(like)
+            }
+            inner = """SELECT p.id AS id, COALESCE(p.qty_on_hand, COALESCE(p.qty,0)) - COALESCE(a.s,0) AS qty
+                        FROM products p LEFT JOIN ($allocatedElsewhereRows) a ON a.product_id = p.id$search"""
+        } else {
+            val search = if (q.isEmpty()) "" else " AND (COALESCE(p.name,'') LIKE ? OR COALESCE(p.code,'') LIKE ?)"
+            if (q.isNotEmpty()) {
+                args.add(like); args.add(like)
+            }
+            inner = """SELECT a.product_id AS id, SUM(a.qty) AS qty
+                        FROM ($allocatedRows) a LEFT JOIN products p ON p.id = a.product_id
+                        WHERE a.warehouse_id = ?$search GROUP BY a.product_id"""
         }
-        return (sql.query(
-            "SELECT COUNT(DISTINCT s.product_id) FROM product_stock s LEFT JOIN products p ON p.id = s.product_id WHERE $w",
-            args,
-        ).firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
+        return (sql.query("SELECT COUNT(*) FROM ($inner) WHERE ABS(qty) > 0.0001", args)
+            .firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
     }
 
     /** بحث الأصناف للتحويل: الاسم والكود، والرصيد في المخزن المصدر. */
     fun productsForTransfer(fromWarehouseId: String, query: String?, offset: Int = 0, limit: Int = 50): List<StockRow> {
-        val args = ArrayList<Any?>()
-        val w = StringBuilder("1=1")
+        val home = homeWarehouseId() ?: return emptyList()
         val q = query?.trim().orEmpty()
+        val like = "%$q%"
+        val w = StringBuilder("1=1")
+        val tail = ArrayList<Any?>()
         if (q.isNotEmpty()) {
             w.append(" AND (COALESCE(p.name,'') LIKE ? OR COALESCE(p.code,'') LIKE ? OR COALESCE(p.barcode,'') LIKE ?)")
-            val like = "%$q%"
-            args.add(like); args.add(like); args.add(like)
+            tail.add(like); tail.add(like); tail.add(like)
         }
-        args.add(fromWarehouseId); args.add(limit); args.add(offset)
-        return sql.query(
-            """SELECT p.id, COALESCE(p.name,''), COALESCE((SELECT SUM(s.qty) FROM product_stock s
-                        WHERE s.product_id = p.id AND s.warehouse_id = ?), 0)
-               FROM products p WHERE $w ORDER BY p.name LIMIT ? OFFSET ?""",
-            args,
-        ).map { StockRow(it[0] as String, it[1] as? String ?: "", Money.round2((it[2] as? Number)?.toDouble() ?: 0.0)) }
+        val args = ArrayList<Any?>()
+        val sqlText = if (fromWarehouseId == home) {
+            args.add(home)
+            args.addAll(tail)
+            """SELECT p.id, COALESCE(p.name,''),
+                      COALESCE(p.qty_on_hand, COALESCE(p.qty,0)) - COALESCE(a.s,0)
+               FROM products p LEFT JOIN ($allocatedElsewhereRows) a ON a.product_id = p.id
+               WHERE $w ORDER BY p.name LIMIT ? OFFSET ?"""
+        } else {
+            args.add(fromWarehouseId)
+            args.addAll(tail)
+            """SELECT p.id, COALESCE(p.name,''), COALESCE(a.s,0)
+               FROM products p LEFT JOIN ($allocatedInRows) a ON a.product_id = p.id
+               WHERE $w ORDER BY p.name LIMIT ? OFFSET ?"""
+        }
+        args.add(limit); args.add(offset)
+        return sql.query(sqlText, args)
+            .map { StockRow(it[0] as String, it[1] as? String ?: "", Money.round2((it[2] as? Number)?.toDouble() ?: 0.0)) }
     }
 
     // ===================== التحويل =====================
@@ -297,6 +442,8 @@ class WarehouseStore(sql: Sql, private val store: BackupStore) : RowFile(sql, st
         if (draft.fromId == draft.toId) return "مش ينفع تحوّل لنفس المخزن"
         if (draft.productId.isBlank()) return "اختار الصنف"
         if (!(draft.qty > 0)) return "اكتب كمية صحيحة"
+        if (warehouses().none { it.id == draft.fromId }) return "المخزن المصدر مش موجود"
+        if (warehouses().none { it.id == draft.toId }) return "المخزن المستلم مش موجود"
         val name = productName(draft.productId) ?: return "الصنف مش موجود"
         val o = JSONObject()
         o.put("id", id)
@@ -324,8 +471,9 @@ class WarehouseStore(sql: Sql, private val store: BackupStore) : RowFile(sql, st
             .firstOrNull()?.get(0) as? String
 
     /**
-     * **تنفيذ التحويل**: بيتأكد إن المصدر فيه الكمية، بينقلها في `product_stock`، وبيكتب
-     * **حركتين** في `stock_movements` — والطلب يتعلّم «اتنفّذ». التنفيذ مرة واحدة.
+     * **تنفيذ التحويل**: بيتأكد إن المصدر فيه الكمية، وبيكتب **حركتين** في `stock_movements`
+     * (خارج من المصدر · داخل للمستلم) — والطلب يتعلّم «اتنفّذ». التنفيذ مرة واحدة.
+     * رصيد الصنف وإجمالي الشركة ما بيتلمسوش: الكمية بتتوزّع بس.
      */
     fun executeTransfer(id: String, at: String = Instant.now().toString()): String? {
         val t = transfer(id) ?: return "التحويل مش موجود"
@@ -337,9 +485,6 @@ class WarehouseStore(sql: Sql, private val store: BackupStore) : RowFile(sql, st
             return "المخزن المصدر فيه ${Money.round2(available)} بس — مش كفاية لتحويل ${Money.round2(t.qty)}"
         }
         sql.transaction {
-            setStock(productId, t.fromId, Money.round2(available - t.qty))
-            val toQty = stockOf(productId, t.toId)
-            setStock(productId, t.toId, Money.round2(toQty + t.qty))
             movement(productId, t.fromId, -t.qty, "transfer_out", at)
             movement(productId, t.toId, t.qty, "transfer_in", at)
             val o = JSONObject()
@@ -387,16 +532,23 @@ class WarehouseStore(sql: Sql, private val store: BackupStore) : RowFile(sql, st
         return null
     }
 
-    /** رصيد مخزن لصنف: بيتكتب في `product_stock` وفي الملف بنفس الشكل. */
-    private fun setStock(productId: String, warehouseId: String, qty: Double) {
-        val id = stockId(productId, warehouseId)
-        val o = JSONObject()
-        o.put("id", id)
-        o.put("product_id", productId)
-        o.put("warehouse_id", warehouseId)
-        o.put("qty", Money.round2(qty))
-        writeRow(STOCK, id, o)
-        projectStock(o)
+    /**
+     * **تنضيف صفوف الرصيد القديمة**: قبل التعديل ده كان التحويل بيكتب رصيد مطلق في
+     * `product_stock` بمعرّف `صنف@مخزن`. الرصيد بقى مشتق من الحركات، فالصفوف دي كانت هتحسب
+     * التحويل مرتين. بتتشال مرة واحدة، ومعرّفها هو اللي بيميّزها عن صفوف الافتتاح اللي جت
+     * مع ملف البرنامج. وبعد أي استعادة القاعدة بتبقى جديدة والعلم مش موجود، فبتتشال تاني
+     * لو النسخة القديمة رجّعتها — وده مأمون لأن مفيش صف جديد بيتكتب بالمعرّف ده.
+     */
+    private fun dropLegacyStockRows() {
+        if (meta("stock_rows_v2") == "1") return
+        val legacy = rowsOf(STOCK)
+            .filter { it.optString("product_id").isNotBlank() && it.optString("warehouse_id").isNotBlank() }
+            .filter { it.optString("id") == stockId(it.optString("product_id"), it.optString("warehouse_id")) }
+            .map { it.optString("id") }
+        sql.transaction {
+            for (id in legacy) deleteRow(STOCK, id)
+            putMeta("stock_rows_v2", "1")
+        }
     }
 
     /**
