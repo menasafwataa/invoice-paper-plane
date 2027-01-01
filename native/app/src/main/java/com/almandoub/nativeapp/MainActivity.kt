@@ -1183,17 +1183,61 @@ class MainActivity : Activity() {
      * التطبيق، فشكلها واحد على كل جهاز، وبنفس مقاس ولون شيب باقي البلاطات (٣٠dp أبيض،
      * أيقونة ١٨dp بلون البلاطة).
      */
-    private fun actionTile(label: String, iconRes: Int, base: Int, dark: Int, onClick: () -> Unit): View {
+    /**
+     * **بلاطة الرئيسية** — بتاخد صورة اختيارية (`imageRes`).
+     *
+     * لما الصورة تيجي: بتملا البلاطة (`CENTER_CROP`) وفوقها طبقة تعتيم، والنص بيفضل أبيض عريض
+     * بظل + شريط خفيف تحته — لأن صور كتير فاتحة والنص الأبيض عليها بيختفي. ولما مفيش صورة،
+     * البلاطة زي ما هي بلونها وأيقونتها.
+     *
+     * **المقاس**: `TILE_HEIGHT_DP` — نفس ارتفاع كل البلاطات، والصورة بتتظبط عليه.
+     */
+    private fun actionTile(
+        label: String,
+        iconRes: Int,
+        base: Int,
+        dark: Int,
+        imageRes: Int? = null,
+        onClick: () -> Unit,
+    ): View {
         val d = resources.displayMetrics.density
-        val tile = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            background = Tokens.tile(this@MainActivity, base, dark)
-            setPadding(dp(6), dp(10), dp(6), dp(12))
+        val tile = android.widget.FrameLayout(this).apply {
             isClickable = true
             isFocusable = true
-            minimumHeight = (84 * d).toInt()
+            minimumHeight = dp(TILE_HEIGHT_DP)
+            background = Tokens.tile(this@MainActivity, base, dark)
             setOnClickListener { onClick() }
+            // **حواف مدوّرة للصورة كمان** — من غير القص الصورة بتطلع مربعة فوق بلاطة مدوّرة.
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, 14 * d)
+                }
+            }
+            clipToOutline = true
+        }
+        if (imageRes != null) {
+            tile.addView(
+                android.widget.ImageView(this).apply {
+                    setImageResource(imageRes)
+                    scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                    contentDescription = label
+                },
+                android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
+            )
+            // **طبقة تعتيم**: النص أبيض — على صورة فاتحة بيختفي من غيرها.
+            tile.addView(
+                View(this).apply { setBackgroundColor(0x59000000) },
+                android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
+            )
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(6), dp(10), dp(6), dp(12))
         }
         val chip = LinearLayout(this).apply {
             gravity = Gravity.CENTER
@@ -1213,16 +1257,30 @@ class MainActivity : Activity() {
             },
             LinearLayout.LayoutParams(glyph, glyph),
         )
-        tile.addView(chip, LinearLayout.LayoutParams(side, side))
-        tile.addView(
+        content.addView(chip, LinearLayout.LayoutParams(side, side))
+        content.addView(
             TextView(this).apply {
                 text = label
                 textSize = 12f
                 gravity = Gravity.CENTER
                 setTextColor(Tokens.surface)
                 setTypeface(Fonts.weight(this@MainActivity, Fonts.BOLD))
-                setPadding(0, dp(6), 0, 0)
+                setPadding(dp(6), dp(6), dp(6), dp(2))
+                // **الظل والشريط**: بيخلّوا النص مقروء فوق أي صورة، وبيبانوا برضه على اللون المسطح.
+                setShadowLayer(4f, 0f, 1f, 0xCC000000.toInt())
+                if (imageRes != null) {
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = 8 * d
+                        setColor(0x66000000)
+                    }
+                }
             },
+        )
+        tile.addView(
+            content,
+            android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
         )
         return tile
     }
