@@ -189,6 +189,26 @@ class MainActivity : Activity() {
                 startActivity(Intent(this, DocumentsActivity::class.java).putExtra("kind", DocKind.QUOTE.table))
             })
         }
+        // **الشيكات · العهدة · الزيارات · المخازن**: بياناتها كانت في القاعدة من غير شاشة،
+        // وكل واحدة ليها بلاطتها زي باقي الوظايف.
+        if (StoreInfo.can(this, "cheques")) {
+            barViews.add(actionTile("الشيكات", "◫", Tokens.negative, Tokens.coralDark) {
+                startActivity(Intent(this, ChequesActivity::class.java))
+            })
+        }
+        if (StoreInfo.can(this, "stock")) {
+            barViews.add(actionTile("المخازن", "▧", Tokens.warning, Tokens.mangoDark) {
+                startActivity(Intent(this, WarehousesActivity::class.java))
+            })
+            barViews.add(actionTile("العهدة", "◉", Tokens.purchase, Tokens.violetDark) {
+                startActivity(Intent(this, CustodyActivity::class.java))
+            })
+        }
+        if (StoreInfo.can(this, "visits")) {
+            barViews.add(actionTile("الزيارات", "◎", Tokens.info, Tokens.skyDark) {
+                startActivity(Intent(this, VisitsActivity::class.java))
+            })
+        }
         if (StoreInfo.can(this, "reports") || StoreInfo.can(this, "customers")) {
             barViews.add(actionTile("الحسابات", "◍", Tokens.purchase, Tokens.violetDark) {
                 startActivity(Intent(this, PartiesActivity::class.java))

@@ -111,6 +111,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             if (!hadChunks && legacyRows) convertLegacyRows()
             if (chunkCount() > 0) rebuildProjectionsFromChunks()
             computeDerived()
+            syncSideProjections()
             markSchemaReady()
         }
     }
@@ -576,6 +577,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         // من فهرس النوع ويمسح ٨٠٠ ألف صف بدل ما يبدأ من مدى التاريخ. ANALYZE مرة واحدة.
         try { sql.exec("ANALYZE") } catch (ignored: Throwable) {}
         putMeta("schema_additions", ADDITIONS)
+        // قاعدة موجودة بالفعل: الجداول الجديدة بتتبني وتتزامن مع كل فتحة (استعلام بصمة رخيص).
+        syncSideProjections()
     }
 
     data class ImportStats(
@@ -762,6 +765,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             // إحصائيات جديدة بعد استيراد كبير — الفلترة والترتيب بيعتمدوا عليها.
             try { sql.exec("ANALYZE") } catch (ignored: Throwable) {}
             writeImportCheck()
+            // الجداول اللي ليها شاشة بقت مقروءة: تتزامن مع الاستيراد نفسه.
+            syncSideProjections()
         }
 
         return ImportStats(tables, rows, invoices, items, payments, System.currentTimeMillis() - started)
@@ -5830,6 +5835,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     /** قراءة خام للتفريغ والفحص الخارجي (مش للشاشات). */
     fun dumpQuery(query: String, args: List<Any?> = emptyList()): List<List<Any?>> = sql.query(query, args)
 
+
     // ---------------------------------------------------------------- المصروفات
 
     /**
@@ -5942,6 +5948,40 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      */
     fun hasRepColumn(): Boolean = sql.query("PRAGMA table_info(invoices)")
         .any { (it.getOrNull(1) as? String) == "rep_id" }
+
+
+    /**
+     * **ضمّ جداول جديدة لترتيب ملف النسخة الاحتياطية** — للشاشات اللي ليها جداول لوحدها
+     * (شيكات · عهدة · زيارات · مخازن). بيضيف بس، وعمره ما بيشيل جدول ولا بيعيد ترتيب الموجود.
+     */
+    fun ensureTablesInExportOrder(vararg tables: String) {
+        // **قاعدة لسه ما استوردتش ملف**: `table_order` مش مكتوب، فالترتيب بيتاخد من الجداول
+        // اللي فعلاً في القطع — وإلا أي جدول تاني (فواتير · سندات · أصناف) كان هيغيب عن التصدير.
+        val current = tableOrder()
+        val order = if (current.isNotEmpty()) {
+            current.toMutableList()
+        } else {
+            sql.query("SELECT DISTINCT tbl FROM chunks ORDER BY tbl")
+                .mapNotNull { it.firstOrNull() as? String }.toMutableList()
+        }
+        var changed = false
+        for (t in tables) if (!order.contains(t)) {
+            order.add(t)
+            changed = true
+        }
+        if (changed) putMeta("table_order", JSONArray(order).toString())
+    }
+    /**
+     * **جداول الشاشات الأربعة بتتزامن مع القاعدة نفسها** (شيكات · عهدة · زيارات · مخازن):
+     * الجداول بتتبني لو مش موجودة، وصفوفها بتتقرا من `chunks` — عشان العدّاد والنسخة
+     * الاحتياطية يشوفوها من غير ما حد يفتح شاشة.
+     */
+    fun syncSideProjections() {
+        ChequeStore(sql, this).sync()
+        CustodyStore(sql, this).sync()
+        VisitStore(sql, this).sync()
+        WarehouseStore(sql, this).sync()
+    }
 
     private fun tableOrder(): List<String> {
         val raw = meta("table_order") ?: return emptyList()
