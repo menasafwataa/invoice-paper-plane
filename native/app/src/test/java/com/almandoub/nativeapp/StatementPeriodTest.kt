@@ -66,4 +66,24 @@ class StatementPeriodTest {
         assertEquals("كل الحركات", 3, all.rows.size)
         assertEquals("رصيد الطرف = ختام الكشف", balance, all.closing, 0.005)
     }
+
+    /** **الكشف الحراري**: نفس أرقام A4 — رصيد سابق والمجاميع والرصيد، والفترة. */
+    @Test
+    fun thermal_statement_has_the_same_numbers() {
+        AndroidDb.reset(ctx)
+        val s = AndroidDb.get(ctx)
+        val party = s.saveParty(
+            BackupStore.PartyDraft(kind = "customer", name = "عميل حراري", phone = "01000000000", openingBalance = 1000.0),
+        )
+        sale(s, party, "2027-01-10", 500.0)
+        val st = s.partyStatement(party, "2027-01-01", "2027-02-28")!!
+        val html = Paper.statementThermalHtml(st, "محل مينا", "01000000000", "2027-01-01", "2027-02-28")
+        println("== حراري: طول " + html.length)
+        for (needle in listOf("80mm", "رصيد سابق", "مدين", "دائن", "الصافي", "الرصيد", "1,500.00", "500.00")) {
+            org.junit.Assert.assertTrue("ناقص في الحراري: " + needle, html.contains(needle))
+        }
+        // **نفس أرقام A4**: الافتتاحي والختامي زي ما هما
+        org.junit.Assert.assertTrue(html.contains(Paper.money(st.opening)))
+        org.junit.Assert.assertTrue(html.contains(Paper.money(st.closing)))
+    }
 }

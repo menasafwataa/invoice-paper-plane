@@ -212,6 +212,66 @@ object Paper {
     }
 
     /**
+     * **كشف الحساب على الورق الحراري (٨٠ مم)**: نفس أرقام كشف A4 بالحرف — من نفس `Statement`،
+     * فمستحيل ورقتين يطلعوا أرقام مختلفة. الفترة تنطبق هنا زي هناك.
+     */
+    fun statementThermalHtml(
+        st: BackupStore.Statement,
+        storeName: String,
+        storePhone: String = "",
+        from: String? = null,
+        to: String? = null,
+    ): String {
+        val rows = StringBuilder()
+        if (Math.abs(st.opening) > 0.004) {
+            rows.append("<tr><td>—</td><td class=\"l\">رصيد سابق</td><td class=\"v\">${money(st.opening)}</td></tr>")
+        }
+        for (r in st.rows) {
+            val num = if (r.number.isBlank()) "" else " <span dir=\"ltr\">" + esc(r.number) + "</span>"
+            val label = if (r.isVoucher) "سند$num" else "${esc(r.label)}$num"
+            rows.append(
+                "<tr><td>${esc(r.date)}</td><td class=\"l\">$label</td><td class=\"v\">${money(r.effect)}</td></tr>"
+            )
+        }
+        val period = if (from != null || to != null) {
+            "<div class=\"meta\">الفترة: " + esc(if (from != null) dateText(from) else "البداية") +
+                " — " + esc(if (to != null) dateText(to) else "اليوم") + "</div>"
+        } else ""
+        return """
+            <html dir="rtl"><head><meta charset="utf-8">
+            <style>
+              @page { size: 80mm auto; margin: 2mm; }
+              body { font-family: sans-serif; font-size: 11px; color: #000; margin: 0; padding: 0 2mm; box-sizing: border-box; }
+              h1 { font-size: 14px; margin: 0 0 1mm 0; text-align: center; }
+              .meta { font-size: 10px; text-align: center; }
+              .doc { font-size: 11px; margin: 0.5mm 0; }
+              table { width: 100%; border-collapse: collapse; }
+              td { padding: 0.4mm 0; vertical-align: top; }
+              .l { text-align: right; }
+              .v { text-align: left; white-space: nowrap; width: 22mm; }
+              .sum td { font-weight: bold; border-top: 0.3mm solid #000; }
+            </style></head><body>
+            <h1>${esc(storeName.ifBlank { "كشف حساب" })}</h1>
+            ${if (storePhone.isNotBlank()) "<div class=\"meta\">ت: <span dir=\"ltr\">" + esc(storePhone) + "</span></div>" else ""}
+            <div class="doc">كشف حساب: ${esc(st.name)} — ${if (st.kind == "supplier") "مورد" else "عميل"}</div>
+            $period
+            <div class="meta">${esc(dateText(java.time.Instant.now().toString()))}</div>
+            <table>
+              <tr><td>التاريخ</td><td class="l">الحركة</td><td class="v">المبلغ</td></tr>
+              $rows
+            </table>
+            <table>
+              <tr class="sum"><td>رصيد سابق</td><td class="v">${money(st.opening)}</td></tr>
+              <tr><td>مدين</td><td class="v">${money(st.debit)}</td></tr>
+              <tr><td>دائن</td><td class="v">${money(st.credit)}</td></tr>
+              <tr><td>الصافي</td><td class="v">${money(st.net)}</td></tr>
+              <tr class="sum"><td>الرصيد</td><td class="v">${money(st.closing)}</td></tr>
+            </table>
+            </body></html>
+        """.trimIndent()
+    }
+
+    /**
      * **الزيادة رايحة فين؟** الرصيد بعد الفاتورة هو اللي بيقول:
      * - لسه عليه فلوس (موجب) → الزيادة اتخصمت من رصيده السابق.
      * - الرصيد بقى صفر أو سالب → الزيادة فضلت في حسابه (رصيد له).

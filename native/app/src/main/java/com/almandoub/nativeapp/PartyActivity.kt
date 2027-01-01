@@ -83,6 +83,23 @@ class PartyActivity : ChildActivity() {
             }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         actions.addView(Tokens.action(this, "").apply {
+            text = "طباعة حرارية"
+            setOnClickListener {
+                val html = Paper.statementThermalHtml(
+                    st, StoreInfo.name(this@PartyActivity), StoreInfo.phone(this@PartyActivity), fromIso, toIso,
+                )
+                val web = android.webkit.WebView(this@PartyActivity)
+                web.settings.javaScriptEnabled = false
+                web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+                web.webViewClient = object : android.webkit.WebViewClient() {
+                    override fun onPageFinished(view: android.webkit.WebView, url: String) {
+                        val pm = getSystemService(android.content.Context.PRINT_SERVICE) as android.print.PrintManager
+                        pm.print("كشف ${st.name}", view.createPrintDocumentAdapter("statement-thermal"), null)
+                    }
+                }
+            }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        actions.addView(Tokens.action(this, "").apply {
             text = "سند جديد"
             setOnClickListener {
                 startActivity(android.content.Intent(this@PartyActivity, VoucherActivity::class.java))
