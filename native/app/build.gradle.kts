@@ -30,6 +30,19 @@ android {
         jvmTarget = "17"
     }
 
+    buildFeatures {
+        // بصمة شهادة التوقيع المتوقعة بتيجي وقت البناء (`-Palmandoub.certSha256=...`) — مفيش
+        // بصمة مكتوبة في الكود، وبناء محلي من غيرها ما بيقفلش أي ميزة.
+        buildConfig = true
+    }
+    defaultConfig {
+        buildConfigField(
+            "String",
+            "CERT_SHA256",
+            "\"" + ((project.findProperty("almandoub.certSha256") as String?) ?: "") + "\"",
+        )
+    }
+
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all { it.maxHeapSize = "800m" }

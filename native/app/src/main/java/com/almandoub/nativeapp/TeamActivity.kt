@@ -160,22 +160,29 @@ class TeamActivity : ChildActivity() {
                 }
             )
             if (m.phone.isNotBlank()) row.addView(small(Tokens.ltr(m.phone)))
-            val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            val roleBtn = Tokens.action(this, "").apply { text = "تغيير الدور" }
-            roleBtn.setOnClickListener { pickRole(m) }
-            val lockBtn = Tokens.action(this, "").apply { text = if (m.locked) "فتح" else "قفل" }
-            lockBtn.setOnClickListener { db.setMemberLocked(m.id, !m.locked); render() }
-            val delBtn = Tokens.action(this, "").apply { text = "حذف" }
-            delBtn.setOnClickListener {
-                val err = db.removeMember(me, m.id, isSelf = false)
-                if (err == null) render() else say(err)
+            // **الأزرار لصاحب الحساب بس**: غير المالك بيشوف القايمة للقراءة، والقواعد نفسها
+            // بتتحقق في `BackupStore` (مش في الشاشة بس).
+            if (capabilities(me).manageTeam) {
+                val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                val roleBtn = Tokens.action(this, "").apply { text = "تغيير الدور" }
+                roleBtn.setOnClickListener { pickRole(m) }
+                val lockBtn = Tokens.action(this, "").apply { text = if (m.locked) "فتح" else "قفل" }
+                lockBtn.setOnClickListener {
+                    val err = db.setMemberLocked(me, m.id, !m.locked)
+                    if (err == null) render() else say(err)
+                }
+                val delBtn = Tokens.action(this, "").apply { text = "حذف" }
+                delBtn.setOnClickListener {
+                    val err = db.removeMember(me, m.id, isSelf = false)
+                    if (err == null) render() else say(err)
+                }
+                actions.addView(roleBtn); actions.addView(lockBtn); actions.addView(delBtn)
+                row.addView(actions)
             }
-            actions.addView(roleBtn); actions.addView(lockBtn); actions.addView(delBtn)
-            row.addView(actions)
             col.addView(row)
         }
 
-        if (me == Role.OWNER) {
+        if (capabilities(me).manageTeam) {
             col.addView(title("إضافة عضو"))
             val name = Tokens.field(this).apply { hint = "الاسم"; textSize = 16f }
             val phone = Tokens.field(this).apply { hint = "الموبايل"; textSize = 16f }
@@ -183,8 +190,8 @@ class TeamActivity : ChildActivity() {
             val add = Tokens.action(this, "").apply { text = "أضف مندوب" }
             add.setOnClickListener {
                 if (name.text.isBlank()) { say("اكتب اسم العضو الأول."); return@setOnClickListener }
-                db.saveMember(name.text.toString(), phone.text.toString(), Role.REP)
-                render()
+                val (_, err) = db.addMember(me, name.text.toString(), phone.text.toString())
+                if (err != null) say(err) else render()
             }
             col.addView(add)
         }

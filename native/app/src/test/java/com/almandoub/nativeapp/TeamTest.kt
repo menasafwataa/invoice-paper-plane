@@ -26,7 +26,7 @@ class TeamTest {
     @Test
     fun the_owner_adds_and_promotes_and_a_manager_cannot() {
         val s = store()
-        val id = s.saveMember("أحمد", "01000000000", Role.REP)
+        val id = s.addMember(Role.OWNER, "أحمد", "01000000000").first!!
         assertEquals(1, s.members().size)
         assertEquals(Role.REP, s.members().first().role)
 
@@ -46,10 +46,10 @@ class TeamTest {
     @Test
     fun lock_and_unlock_and_removal() {
         val s = store()
-        val id = s.saveMember("منى", "01111111111", Role.REP)
-        s.setMemberLocked(id, true)
+        val id = s.addMember(Role.OWNER, "منى", "01111111111").first!!
+        assertNull(s.setMemberLocked(Role.OWNER, id, true))
         assertTrue(s.members().first().locked)
-        s.setMemberLocked(id, false)
+        assertNull(s.setMemberLocked(Role.OWNER, id, false))
         assertTrue(!s.members().first().locked)
 
         // المدير ما بيشيلش

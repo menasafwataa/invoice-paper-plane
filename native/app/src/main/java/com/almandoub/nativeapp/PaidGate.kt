@@ -11,6 +11,16 @@ object PaidGate {
 
     /** `true` = مكمّل. `false` = اتعرض السبب والتنفيذ بيقف هنا. */
     fun check(activity: Activity, feature: PaidFeature): Boolean {
+        // **النسخة الأصلية الأول**: نسخة معاد بناؤها ما بتفتحش ميزة مدفوعة حتى لو الترخيص سليم.
+        val integrity = AppIntegrity.state(activity)
+        if (!Integrity.allowsPaid(integrity)) {
+            Tokens.dialog(activity)
+                .setTitle("النسخة مش أصلية")
+                .setMessage(AppIntegrity.message(integrity) ?: "النسخة دي مش موقّعة بمفتاح المندوب.")
+                .setNegativeButton("تمام", null)
+                .show()
+            return false
+        }
         val paid = StoreInfo.isPaid(activity)
         val roleAllows = !feature.needsRole || StoreInfo.can(activity, feature.permission)
         val reason = PaidFeatures.blocked(feature, paid, roleAllows) ?: return true
