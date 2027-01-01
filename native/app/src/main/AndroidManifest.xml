@@ -76,6 +76,9 @@
             android:label="آلة حاسبة" />
 
         <activity
+            android:name=".AboutActivity"
+            android:exported="false" />
+        <activity
             android:name=".DiagnosticsActivity"
             android:exported="false"
             android:label="التشخيص" />

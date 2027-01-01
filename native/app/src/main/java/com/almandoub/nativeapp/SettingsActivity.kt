@@ -315,6 +315,17 @@ class SettingsActivity : ChildActivity() {
 
         col.addView(dataCard)
 
+        // **عن البرنامج والدعم** (١ يناير ٢٠٢٧): شاشة نص ثابت — النسخة ورقم الدعم وسياسة الخصوصية.
+        val aboutCard = card()
+        aboutCard.addView(title("عن البرنامج"))
+        aboutCard.addView(
+            Tokens.action(this, "عن البرنامج والدعم وسياسة الخصوصية").apply {
+                setOnClickListener { startActivity(Intent(this@SettingsActivity, AboutActivity::class.java)) }
+            }
+        )
+        aboutCard.addView(small("الإصدار اللي على الجهاز · رقم الدعم على واتساب · سياسة الخصوصية."))
+        col.addView(aboutCard)
+
         setContentView(scroll)
     }
 
