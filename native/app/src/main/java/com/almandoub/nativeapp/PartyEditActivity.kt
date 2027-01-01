@@ -218,21 +218,22 @@ class PartyEditActivity : ChildActivity() {
                 } else {
                     db.updateParty(id, d)
                 }
-                // **السجل بالفرق**: الرصيد الافتتاحي بيتغيّر من غير فاتورة ولا سند، فلازم يبان
-                // مين غيّره ومن كام لكام — `updateParty` نفسه ما بيسجّلش أي سطر.
-                val before = if (id == null) 0.0 else openingBefore
-                if (Math.abs(d.openingBalance - before) > 0.004) {
-                    PartyOpeningLog.record(
-                        db,
-                        id ?: newId,
-                        before = if (id == null) null else before,
-                        after = d.openingBalance,
-                        action = if (id == null) "إنشاء" else "تعديل",
-                    )
-                }
-                // **سطر واحد في سجل النشاط بعد نجاح الحفظ بس** — الإنشاء والتعديل. سطر الرصيد
-                // الافتتاحي فوق بيفضل زي ما هو لما الرصيد يتغيّر.
+                // **كل سطور السجل بعد نجاح الحفظ بس** — من غير استثناء واحد (قرار الوالد،
+                // ٢ يناير ٢٠٢٧): سطر رصيد افتتاحي على تعديل فشل = بيان غلط في سجل حد.
                 if (saved) {
+                    // **السجل بالفرق**: الرصيد الافتتاحي بيتغيّر من غير فاتورة ولا سند، فلازم يبان
+                    // مين غيّره ومن كام لكام — `updateParty` نفسه ما بيسجّلش أي سطر.
+                    val before = if (id == null) 0.0 else openingBefore
+                    if (Math.abs(d.openingBalance - before) > 0.004) {
+                        PartyOpeningLog.record(
+                            db,
+                            id ?: newId,
+                            before = if (id == null) null else before,
+                            after = d.openingBalance,
+                            action = if (id == null) "إنشاء" else "تعديل",
+                        )
+                    }
+                    // **سطر واحد في سجل النشاط بعد نجاح الحفظ بس** — الإنشاء والتعديل.
                     try {
                         ActivityLogWrite.record(
                             db,

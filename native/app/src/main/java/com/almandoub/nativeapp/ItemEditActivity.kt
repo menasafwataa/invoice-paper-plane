@@ -469,13 +469,15 @@ class ItemEditActivity : ChildActivity() {
                     db.updateItem(id, d)
                 }
                 // **سطر واحد في سجل النشاط بعد نجاح الحفظ بس** — جوه `try` لوحده.
-                if (ok) {
+                // **التعديل بس**: `saveItem` في المتجر بيكتب سطر «إنشاء · الصنف» بنفسه، فلو
+                // كتبناه هنا كمان السجل هيبقى فيه سطرين للحفظة الواحدة.
+                if (ok && id != null) {
                     try {
                         ActivityLogWrite.record(
                             db,
                             id ?: newId,
                             ActivityLogWrite.DOC_ITEM,
-                            if (id == null) "إنشاء" else "تعديل",
+                            "تعديل",
                             "صنف · " + d.name,
                             Tokens.money(d.salePrice) + (if (d.code.isNullOrBlank()) "" else " — كود " + d.code),
                         )

@@ -409,21 +409,24 @@ class VoucherActivity : ChildActivity() {
                             throw IllegalStateException("السند مش موجود — يمكن اتشال من شاشة تانية.")
                         }
                         // **سطر واحد في سجل النشاط بعد نجاح الحفظ بس** — جوه `try` لوحده.
-                        try {
-                            val savedId = id ?: newId
-                            val num = db.sql
-                                .query("SELECT COALESCE(number,'') FROM payments WHERE id = ? LIMIT 1", listOf(savedId))
-                                .firstOrNull()?.get(0) as? String ?: ""
-                            val label = if (direction == "in") "سند قبض" else "سند صرف"
-                            ActivityLogWrite.record(
-                                db,
-                                savedId,
-                                ActivityLogWrite.DOC_VOUCHER,
-                                if (id == null) "إنشاء" else "تعديل",
-                                label + (if (num.isBlank()) "" else " رقم " + num),
-                                Tokens.money(d.amount) + (if (partyLabel.isBlank()) "" else " — " + partyLabel),
-                            )
-                        } catch (ignored: Throwable) {}
+                        // **التعديل بس**: `saveVoucher` في المتجر بيكتب سطر «إنشاء · السند» بنفسه،
+                        // فلو كتبناه هنا كمان السجل هيبقى فيه سطرين للحفظة الواحدة.
+                        if (id != null) {
+                            try {
+                                val num = db.sql
+                                    .query("SELECT COALESCE(number,'') FROM payments WHERE id = ? LIMIT 1", listOf(id))
+                                    .firstOrNull()?.get(0) as? String ?: ""
+                                val label = if (direction == "in") "سند قبض" else "سند صرف"
+                                ActivityLogWrite.record(
+                                    db,
+                                    id,
+                                    ActivityLogWrite.DOC_VOUCHER,
+                                    "تعديل",
+                                    label + (if (num.isBlank()) "" else " رقم " + num),
+                                    Tokens.money(d.amount) + (if (partyLabel.isBlank()) "" else " — " + partyLabel),
+                                )
+                            } catch (ignored: Throwable) {}
+                        }
                         null
                     } catch (e: Throwable) {
                         e
