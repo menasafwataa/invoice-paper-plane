@@ -144,6 +144,17 @@ object Updater {
     // ——— التنفيذ (كله على الخيط الخلفي) ———
 
     private fun enqueue(ctx: Context, offer: UpdateOffer) {
+        // دوسة تانية على الزرار وهي بتنزّل: بنكمّل نفس التنزيل بدل ما نبدأ واحد تاني.
+        val store = UpdateStore(ctx)
+        if (store.downloadId > 0) {
+            val running = query(ctx, store.downloadId)
+            if (running != null && running.status != DownloadManager.STATUS_SUCCESSFUL &&
+                running.status != DownloadManager.STATUS_FAILED
+            ) {
+                poll(ctx)
+                return
+            }
+        }
         val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
         if (dm == null) {
             emit(State.Failed("مدير التنزيل مش متاح على الجهاز."))
