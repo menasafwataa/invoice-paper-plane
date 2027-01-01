@@ -97,7 +97,10 @@ class InvoiceActivity : ChildActivity() {
         if (detail.kept) {
             // **نسخ الفاتورة** (#38): نفس الطرف والبنود والخصم، برقم وتاريخ النهاردة — الفاتورة
             // المتكررة كل أسبوع بنفس العميل والبنود هي أكتر حاجة بتتكرر في شغل الجملة.
-            col.addView(
+            // **المرتجع مالوش نسخة** (قرار مينا): نسخة من مرتجع = مرتجع جديد بلا أصل، والحارس
+            // بيوقفه — طريق مسدود. الزرار ما يظهرش خالص على المرتجع.
+            val isReturnDoc = detail.type == "sale_return" || detail.type == "purchase_return"
+            if (!isReturnDoc) col.addView(
                 Tokens.action(this, "نسخ الفاتورة").apply {
                     setOnClickListener {
                         startActivity(
