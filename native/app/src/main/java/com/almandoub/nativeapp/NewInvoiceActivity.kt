@@ -131,6 +131,12 @@ class NewInvoiceActivity : ChildActivity() {
         var giftRow: Row? = null,
         /** كارت السطر نفسه — عشان نقدر نشيل سطر الهدية من الشاشة. */
         var card: LinearLayout? = null,
+        /** اسم الصنف. */
+        var nameView: TextView? = null,
+        /** **زرار «استعلام»**: التكلفة والمكسب ما يظهروش غير لما المستخدم يدوس. */
+        var costShown: Boolean = false,
+        /** نص مصدر سعر الشراء (مورد وتاريخ) — بيتعرض بدل التكلفة في المشتريات. */
+        var costNote: String? = null,
     )
 
     private val rows = ArrayList<Row>()
@@ -728,6 +734,7 @@ class NewInvoiceActivity : ChildActivity() {
     }
 
     private fun recalc() {
+        for (r in rows) if (r.costShown) showCost(r)
         val d = draft()
         // **الخانة بتوري النصيب اللي بيتحسب فعلًا**: المرتجع من أصل خصمه مش اللي مكتوب، هو نصيبه
         // من خصم الأصل — فلو الخانة فضلت صفر والرقم بيتحسب، الشاشة بتكدب على اللي بيقراها.
@@ -803,6 +810,45 @@ class NewInvoiceActivity : ChildActivity() {
         persistDraft()
     }
 
+
+    /**
+     * **استعلام السطر**: بيع ← «التكلفة: X · المكسب: Y» (المكسب = (السعر − الخصم − التكلفة) × الكمية)،
+     * شراء ← «آخر سعر من المورد ده». بيظهر بس بعد دوسة «استعلام»، وبيتحدّث لو السعر اتغيّر بعدها.
+     * التكلفة من السطر نفسه (جاية مع قايمة الأصناف)، مش استعلام جديد لكل سطر.
+     */
+    private fun showCost(r: Row) {
+        val view = r.hint ?: return
+        if (!r.costShown) {
+            view.visibility = View.GONE
+            return
+        }
+        view.visibility = View.VISIBLE
+        if (!saleSide()) {
+            val note = r.costNote
+            view.text = note ?: "مفيش سعر شراء سابق من المورد ده"
+            view.setTextColor(Tokens.textFaint)
+            return
+        }
+        val cost = r.unitCost
+        if (cost == null || cost <= 0.0) {
+            view.text = "مفيش تكلفة مسجّلة"
+            view.setTextColor(Tokens.textFaint)
+            return
+        }
+        val qty = num(r.qty)
+        val price = num(r.price)
+        val gross = qty * price
+        val disc = when (r.discountKind) {
+            "percent" -> gross * r.discountValue / 100.0
+            "amount" -> r.discountValue
+            else -> 0.0
+        }
+        val profit = Money.round2(gross - disc - qty * cost)
+        val under = price > 0.0 && price + 0.0001 < cost
+        view.text = "التكلفة: " + Paper.money(cost) + " · المكسب: " + Paper.money(profit) +
+            (if (under) " · أقل من التكلفة" else "")
+        view.setTextColor(if (under) Tokens.negative else Tokens.textFaint)
+    }
 
     /** **حقل جوّه الكارت**: بلاطة فاتحة بحواف مدوّرة بدل الخط الافتراضي اللي تحت. */
     private fun field(e: EditText): EditText = e.apply {
@@ -971,16 +1017,32 @@ class NewInvoiceActivity : ChildActivity() {
             visibility = View.GONE
         }
         card.addView(expiryRow)
+        // **استعلام السطر**: دوسة تظهر التكلفة والمكسب (بيع) أو آخر سعر من المورد (شراء)،
+        // ودوسة تانية تخفيها وترجّع السطر نضيف.
+        val costBtn = Tokens.chip(this, "استعلام", tappable = true).apply {
+            setOnClickListener {
+                val r = holder ?: return@setOnClickListener
+                r.costShown = !r.costShown
+                if (r.costShown) showCost(r) else r.hint?.visibility = View.GONE
+                text = if (r.costShown) "إخفاء" else "استعلام"
+            }
+        }
+        card.addView(costBtn)
         Tokens.cardify(card)
         // **التكلفة اللي هتتحفظ مع البند ظاهرة على السطر** — أو مصدر سعر الشراء (مورد وتاريخ).
         // من غيرها المستخدم ما يعرفش إن الربح هيطلع غلط، وما بيلاقيش من فين جت التكلفة.
-        val hint = costNote ?: unitCost?.takeIf { it > 0 }?.let { "التكلفة المسجّلة: ${Paper.money(it)}" }
+        // **التكلفة والمكسب على السطر** (بيع): التكلفة من كارت الصنف، والمكسب بيتحدّث مع الكمية
+        // والسعر والخصم. المشتريات بتفضل بتوري مصدر سعر الشراء (مورد وتاريخ).
+        val hint = costNote ?: unitCost?.takeIf { it > 0 }?.let { "التكلفة: ${Paper.money(it)}" }
+            ?: if (saleSide()) "مفيش تكلفة مسجّلة" else null
         val hintView: TextView? = if (hint != null) {
             TextView(this).apply {
                 text = hint
                 textSize = 11f
                 setTextColor(Tokens.textFaint)
                 setPadding(dp(4), 0, dp(4), dp(2))
+                // **مخفي لحد الدوس على «استعلام»** — مفيش تكلفة ولا ألوان على السطر من غير طلب.
+                visibility = View.GONE
             }.also { card.addView(it) }
         } else null
         linesBox.addView(card)
@@ -994,6 +1056,8 @@ class NewInvoiceActivity : ChildActivity() {
         )
         r.discBtn = discBtn
         r.card = card
+        r.nameView = nameView
+        r.costNote = costNote
         // **خصم الأصل بينزل على سطر المرتجع** — والمرتجع ما بيرجّعش أكتر من المدفوع.
         if (discountKind != null && discountValue > 0.0) {
             r.discountKind = discountKind
