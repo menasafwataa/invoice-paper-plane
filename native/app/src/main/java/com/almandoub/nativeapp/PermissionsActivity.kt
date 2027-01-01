@@ -93,17 +93,27 @@ class PermissionsActivity : ChildActivity() {
 
         if (scope == "role") {
             col.addView(small("الوظايف من جدول `roles`: الثمانية الأساسية + اللي المالك عمله. المالك فوقهم كلهم."))
+            // **ضيف وظيفة** (قرار مينا ١ يناير ٢٠٢٧): «المدير ممكن يضيف مسمى وظيفة تاني جديد».
+            // الوظيفة الجديدة بتبدأ كله مقفول، والشاشة بتفتح مفاتيحها على طول.
+            col.addView(Tokens.action(this, "+ ضيف وظيفة", primary = true).apply {
+                setOnClickListener { askNewRole() }
+            })
             // **من القاعدة مش من الـenum**: الوظيفة اللي المالك بيعملها لازم تظهر هنا.
             val all = try { db.roles() } catch (e: Throwable) { emptyList() }
             for (r in all.filter { it.key != Role.OWNER.key }) {
                 val person = Person("role-${r.key}", r.name, Role.of(r.key), r.key)
-                col.addView(
-                    rowCard(r.name, openSummary(person)) {
-                        ref = r.key
-                        refTitle = r.name
-                        render()
-                    }
-                )
+                val card = rowCard(r.name, openSummary(person)) {
+                    ref = r.key
+                    refTitle = r.name
+                    render()
+                }
+                // الأساسية ما بتتشالش — والحذف بيسأل الأول وبيقول السبب لو فيه أعضاء عليها.
+                if (!r.builtIn) {
+                    card.addView(Tokens.action(this, "احذف الوظيفة").apply {
+                        setOnClickListener { askRemoveRole(r) }
+                    })
+                }
+                col.addView(card)
             }
         } else {
             val members = try {
@@ -181,6 +191,47 @@ class PermissionsActivity : ChildActivity() {
             card.setOnClickListener { ask(k) }
             col.addView(card, cardParams())
         }
+    }
+
+    /** **وظيفة جديدة**: اسم، وبعدها الشاشة بتفتح مفاتيحها — وكلها مقفولة لحد ما المالك يفتح. */
+    private fun askNewRole() {
+        val field = Tokens.field(this).apply { hint = "اسم الوظيفة"; textSize = 16f }
+        Tokens.dialog(this)
+            .setTitle("وظيفة جديدة")
+            .setMessage("هتبدأ كله مقفول — بعد ما تضيفها تفتح لها اللي انت عايزه من المفاتيح.")
+            .setView(field)
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("ضيف") { _, _ ->
+                val name = field.text.toString().trim()
+                val (error, key) = try {
+                    db.addRole(StoreInfo.roleOf(this), name, emptyMap())
+                } catch (e: Throwable) {
+                    (e.message ?: "ماحفظتش") to null
+                }
+                if (error != null) say(error)
+                if (key != null) {
+                    ref = key
+                    refTitle = name
+                    render()
+                }
+            }
+            .show()
+    }
+
+    /** **حذف وظيفة عملها المالك**: بيسأل، ولو عليها أعضاء بيرفض ويقول العدد. */
+    private fun askRemoveRole(role: RoleInfo) {
+        Tokens.dialog(this)
+            .setMessage("هتتشال الوظيفة «${role.name}» وصلاحياتها. متأكد؟")
+            .setNegativeButton("رجوع", null)
+            .setPositiveButton("احذف") { _, _ ->
+                val error = try {
+                    db.removeRole(StoreInfo.roleOf(this), role.key)
+                } catch (e: Throwable) {
+                    e.message ?: "ماحذفتش"
+                }
+                if (error != null) say(error) else render()
+            }
+            .show()
     }
 
     /** **تغيير مفتاح واحد**: افتح · اقفل · رجّع للافتراضي (أو «زي وظيفته» للشخص). */
