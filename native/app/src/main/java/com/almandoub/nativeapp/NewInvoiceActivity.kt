@@ -1483,6 +1483,20 @@ class NewInvoiceActivity : ChildActivity() {
             Tokens.dialog(this).setMessage("الفاتورة مالهاش أصناف").setPositiveButton("تمام", null).show()
             return
         }
+        // **الخصم ما يعديش الإجمالي** (١ يناير ٢٠٢٧): فاتورة بخصم أكبر من إجماليها بتطلع سالبة،
+        // ودي حصلت فعلًا في بيانات مينا من البرنامج القديم. هنا بنمنعها قبل الحفظ.
+        val subtotal = Money.round2(d.lines.sumOf { it.qty * it.price })
+        if (InvoiceGuards.discountOverSubtotal(subtotal, d.discount)) {
+            Tokens.dialog(this)
+                .setTitle("الخصم أكبر من إجمالي الفاتورة")
+                .setMessage(
+                    "الإجمالي قبل الخصم " + Paper.money(subtotal) + " والخصم " + Paper.money(d.discount) +
+                        " — يعني الفاتورة هتطلع بإجمالي سالب. صحّح الخصم الأول."
+                )
+                .setPositiveButton("تمام", null)
+                .show()
+            return
+        }
         if (d.partyId == null && d.partyName.isEmpty() && type != "cash_sale") {
             Tokens.dialog(this).setMessage("اكتب اسم الطرف أو اختاره من القايمة").setPositiveButton("تمام", null).show()
             return
