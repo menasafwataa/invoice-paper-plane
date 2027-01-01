@@ -7060,6 +7060,14 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      */
     fun countInvoices(): Int = countInvoicesFiltered(InvoiceFilter())
 
+    /**
+     * **إجمالي الفواتير في القاعدة** — بلا أي فلتر (لا شركة ولا `kept` ولا نطاق مندوب).
+     * **للتشخيص بس**: شاشة التشخيص بتقول «القاعدة فيها كام»، والشاشات بتقول «المستخدم
+     * شايف كام» — وده رقمين مختلفين عن قصد.
+     */
+    fun countAllInvoicesRaw(): Int =
+        (sql.query("SELECT COUNT(*) FROM invoices").firstOrNull()?.firstOrNull() as? Number)?.toInt() ?: 0
+
     fun hasData(): Boolean = sql.query("SELECT 1 FROM invoices LIMIT 1").isNotEmpty()
 
     /** صفحة من القايمة: الأحدث فوق — نفس ترتيب `compareNewest` في البرنامج الحالي. */

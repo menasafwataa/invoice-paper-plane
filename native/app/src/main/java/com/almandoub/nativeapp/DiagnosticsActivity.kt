@@ -85,7 +85,8 @@ class DiagnosticsActivity : ChildActivity() {
         if (sysMem.availMem > 0) memoryRows.add("رام الجهاز المتاح" to mb(sysMem.availMem / 1024.0 / 1024.0)) else memoryRows.add("رام الجهاز المتاح" to "مش متاح على الجهاز ده")
         col.addView(card("الذاكرة", memoryRows))
         col.addView(card("البيانات", listOf(
-            "فواتير" to db.countInvoices().toString(),
+            // **إجمالي القاعدة** — التشخيص بيقول اللي في الملف، مش اللي المستخدم شايفه.
+            "فواتير" to db.countAllInvoicesRaw().toString(),
             "أصناف" to db.countItems().toString(),
             "عملاء" to db.countParties("customer").toString(),
             "موردين" to db.countParties("supplier").toString(),

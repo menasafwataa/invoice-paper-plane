@@ -151,6 +151,17 @@ class NewInvoiceActivity : ChildActivity() {
     /** الرصيد المعروض لكل صنف (بالوحدة الصغرى) — بيتقرا مع «المتاح» وبيستخدمه تحذير الكمية. */
     private val availableQty = HashMap<String, Double>()
 
+    /**
+     * **مستويات وحدة الأصناف** اللي شفناها — بتتملى مرة واحدة مع قايمة المنتقي، فأول قراءة
+     * للصنف بس بتلمس القاعدة. الخريطة على الـmain thread (مفيش خيوط لكل سطر).
+     */
+    private val unitLevels = HashMap<String, List<BackupStore.ProductUnit>>()
+
+    private fun levelsOf(pid: String): List<BackupStore.ProductUnit> =
+        unitLevels.getOrPut(pid) {
+            try { db.units(pid) } catch (e: Throwable) { emptyList() }
+        }
+
     /** سطر التحذيرات تحت الإجمالي: بيع بأقل من التكلفة · كمية أكبر من المتاح. */
     private var warnView: TextView? = null
 
@@ -196,27 +207,27 @@ class NewInvoiceActivity : ChildActivity() {
      * **«المتاح: ٤ كرتونة و٦»** — الرصيد المعروض (المخزّن + حركة المستندات) مش خانة مخزّنة.
      *
      * **الشكل واحد في كل الشاشات** (`Paper.qtyWithUnits`): الرقم بالوحدة الصغرى واللافتة بوحدة
-     * السطر كانوا بيعملوا «المتاح: ٥٤ كرتونة» على صنف معامله ١٢ — وهي ٥٤ حبة. مستويات الوحدة
-     * بتتقري في الخلفية (زي باقي الشاشة)، والنص بيقول «…» لحد ما توصل. الصفر بلون هادي مش أحمر.
+     * السطر كانوا بيعملوا «المتاح: ٥٤ كرتونة» على صنف معامله ١٢ — وهي ٥٤ حبة.
+     *
+     * **من غير خيوط ومن غير «…»**: مستويات الوحدة بتيجي جاهزة من اللي جاب الصف (`levels`)،
+     * فالمنتقي بيكمّلها مرة واحدة مع القايمة (`unitLevels`)، وسطور الفاتورة بتقرا من نفس الخريطة
+     * (أول قراءة للصنف بس)، و[refreshAvailable] بيحدّث الرصيد لسطور الفاتورة كلها في خيط واحد.
+     * الصفر بلون هادي مش أحمر.
      */
-    private fun availableLine(onHand: Double, unit: String?, productId: String? = null): android.widget.TextView {
-        val view = android.widget.TextView(this).apply {
-            text = "المتاح: …"
+    private fun availableLine(
+        onHand: Double,
+        unit: String?,
+        productId: String? = null,
+        levels: List<BackupStore.ProductUnit>? = null,
+    ): android.widget.TextView {
+        // مستويات الوحدة من الخريطة الجاهزة؛ أول مرة لصنف بتقرا مرة واحدة وتفضل محفوظة،
+        // فمفيش استعلام متكرر ومفيش خيط لكل سطر.
+        val lv = levels ?: productId?.let { levelsOf(it) } ?: emptyList()
+        return android.widget.TextView(this).apply {
+            text = "المتاح: " + Paper.qtyWithUnits(onHand, lv, unit?.takeIf { it.isNotBlank() } ?: "قطعة")
             textSize = Tokens.small
             setTextColor(if (onHand <= 0.0) Tokens.textMuted else Tokens.textSecondary)
         }
-        val pid = productId
-        if (pid == null) {
-            val u = unit?.takeIf { it.isNotBlank() } ?: "قطعة"
-            view.text = "المتاح: " + Paper.qtyWithUnits(onHand, emptyList(), u)
-            return view
-        }
-        Thread {
-            val levels = try { db.units(pid) } catch (e: Throwable) { emptyList() }
-            val text = "المتاح: " + Paper.qtyWithUnits(onHand, levels, unit)
-            runOnUiThread { if (!isFinishing) view.text = text }
-        }.start()
-        return view
     }
 
     private val types = listOf(
@@ -1557,7 +1568,15 @@ class NewInvoiceActivity : ChildActivity() {
         val scroll = ScrollView(this).apply { addView(list) }
         fun fill(q: String?) {
             list.removeAllViews()
-            for (p in db.itemsPage(0, 15, q)) {
+            val items = db.itemsPage(0, 15, q)
+            // **مستويات الوحدة مرة واحدة مع القايمة** — زي ما الكميات بتتقري مع الصفوف. قبل كده
+            // كان بيتفتح خيط لكل سطر عشان `db.units`، وقايمة طويلة = خيوط كتير ونص «…» معلّق.
+            for (p in items) {
+                if (!unitLevels.containsKey(p.id)) {
+                    unitLevels[p.id] = try { db.units(p.id) } catch (e: Throwable) { emptyList() }
+                }
+            }
+            for (p in items) {
                 // **«المتاح» تحت اسم الصنف**: الرقم مع الصف في نفس الاستعلام (مش استعلام لكل صنف)،
                 // وبالوحدة الصغرى. الصفر بلون هادي مش أحمر.
                 val card = LinearLayout(this).apply {
@@ -1603,7 +1622,7 @@ class NewInvoiceActivity : ChildActivity() {
                         (scroll.parent as? android.app.Dialog)?.dismiss()
                     }
                 })
-                card.addView(availableLine(p.onHand, p.unit, p.id))
+                card.addView(availableLine(p.onHand, p.unit, p.id, unitLevels[p.id]))
                 list.addView(card)
             }
         }
