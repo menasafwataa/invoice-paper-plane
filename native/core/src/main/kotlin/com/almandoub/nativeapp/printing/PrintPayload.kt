@@ -118,12 +118,11 @@ object PrintPayload {
         for (copy in 0 until config.copiesSafe) {
             chunks.addAll(bands)
             chunks.add(EscPos.feed(4))
-            // **درج الكاش**: النبضة قبل القص على آخر نسخة…
+            // **درج الكاش: نبضة واحدة بس** (عيب ٤٧): كانت بتتبعت قبل القص وبعده، فالدرج بيتحرك
+            // مرتين في دوسة واحدة — بعض الأدراج بتزنّ أو بتقفل وترجع تفتح. اللي قبل القص فضل.
             if (config.cashDrawer && copy == config.copiesSafe - 1) chunks.add(EscPos.drawerPulse())
             chunks.add(EscPos.cut())
         }
-        // …وواحدة كمان بعد القص، للطابعات اللي بتقبل أوامر بعد القطع.
-        if (config.cashDrawer) chunks.add(EscPos.drawerPulse())
         return Job(Mode.RASTER, chunks, note, PrinterLanguage.ESC_POS)
     }
 

@@ -42,14 +42,16 @@ class CashDrawerTest {
         assertEquals("مفيش أمر درج", 0, job.chunks.count { it.contentEquals(pulse) })
     }
 
-    /** مفعّل: النبضة قبل القص، وواحدة بعد القص للطابعات اللي بتقبل أوامر بعده. */
+    /**
+     * **نبضة واحدة بس** (عيب ٤٧): كانت بتتبعت قبل القص وبعده، فالدرج بيتحرك مرتين في دوسة واحدة.
+     */
     @Test
-    fun enabled_opens_before_the_cut_and_once_after_it() {
+    fun cashDrawerPulsesOnce() {
         val job = PrintPayload.build(doc(), PrinterConfig(cashDrawer = true), FakeRasterizer())
-        assertEquals(2, job.chunks.count { it.contentEquals(pulse) })
+        assertEquals("نبضة واحدة", 1, job.chunks.count { it.contentEquals(pulse) })
         val cutAt = job.chunks.indexOfFirst { it.contentEquals(EscPos.cut()) }
         assertTrue("النبضة قبل القص", job.chunks[cutAt - 1].contentEquals(pulse))
-        assertTrue("والنبضة التانية بعد القص", job.chunks.last().contentEquals(pulse))
+        assertTrue("وآخر شريحة هي القص", job.chunks.last().contentEquals(EscPos.cut()))
     }
 
     /** نسختين = قصّتين، والدرج بيتفتح مرة واحدة بس. */
@@ -57,7 +59,7 @@ class CashDrawerTest {
     fun two_copies_still_open_the_drawer_once() {
         val job = PrintPayload.build(doc(), PrinterConfig(copies = 2, cashDrawer = true), FakeRasterizer())
         assertEquals(2, job.chunks.count { it.contentEquals(EscPos.cut()) })
-        assertEquals(2, job.chunks.count { it.contentEquals(pulse) })
+        assertEquals("نبضة واحدة مهما كان عدد النسخ", 1, job.chunks.count { it.contentEquals(pulse) })
     }
 
     /** وضع النص (كود بيدج) بيشيل النبضة كمان — الورقة نفسها ما بتتغيّرش. */
