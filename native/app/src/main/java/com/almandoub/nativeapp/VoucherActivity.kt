@@ -124,6 +124,10 @@ class VoucherActivity : ChildActivity() {
         })
         root.addView(invRow)
 
+        // **طباعة السند**: نفس قالب الفاتورة (لوجو · اسم المحل · العنوان والتليفون · التوقيع).
+        if (voucherId != null) {
+            root.addView(Tokens.action(this, "طباعة السند").apply { setOnClickListener { printVoucher() } })
+        }
         root.addView(Tokens.action(this, "احفظ", primary = true).apply { setOnClickListener { save() } })
         if (voucherId != null) {
             root.addView(Tokens.action(this, "").apply {
@@ -269,6 +273,23 @@ class VoucherActivity : ChildActivity() {
                 }.start()
             }
             .show()
+    }
+
+    /** السند على الورق: رأس القالب + الطرف والمبلغ وطريقة الدفع والفاتورة المربوط بيها. */
+    private fun printVoucher() {
+        val id = voucherId ?: return
+        val v = db.voucher(id) ?: return
+        val linked = v.invoiceId?.let { db.invoiceNumber(it) }
+        val html = Paper.voucherHtml(v, PaperSettings.ctx(this, ""), linked)
+        val web = android.webkit.WebView(this)
+        web.settings.javaScriptEnabled = false
+        web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+        web.webViewClient = object : android.webkit.WebViewClient() {
+            override fun onPageFinished(view: android.webkit.WebView, url: String) {
+                val pm = getSystemService(android.content.Context.PRINT_SERVICE) as android.print.PrintManager
+                pm.print("سند ${v.number}", view.createPrintDocumentAdapter("voucher-${v.number}"), null)
+            }
+        }
     }
 
     private fun confirmDelete() {

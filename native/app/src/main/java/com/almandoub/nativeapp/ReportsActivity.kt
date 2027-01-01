@@ -108,6 +108,13 @@ class ReportsActivity : ChildActivity() {
         col.addView(row("مرتجع مشتريات", money(t.purchaseReturns)))
         col.addView(row("عدد المستندات", t.invoices.toString()))
         col.addView(small("المبيعات موجبة دايمًا والمرتجع سطر لوحده، والصافي = المبيعات − المرتجعات. المستند المكرر مش بيتحسب."))
+        // **عمولات المناديب**: شاشة لوحدها — النسبة والمبلغ الثابت بيتحددوا فيها، والعمولة
+        // بتتجمّد على كل مستند وقت حفظه.
+        col.addView(Tokens.action(this, "عمولات المناديب").apply {
+            setOnClickListener {
+                startActivity(android.content.Intent(this@ReportsActivity, RepCommissionsActivity::class.java))
+            }
+        })
 
         // **تقرير الأصناف**: على مستوى البنود — والفرق عن صافي الفواتير بيتقال تحت الجدول.
         val items = db.itemReport(from, to, 20)

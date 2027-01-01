@@ -40,6 +40,8 @@ class ItemActivity : ChildActivity() {
         }
 
         col.addView(title(detail.name))
+        if (!detail.code.isNullOrBlank()) col.addView(line("الكود: " + Tokens.ltr(detail.code!!)))
+        if (!detail.altCode.isNullOrBlank()) col.addView(line("الرقم البديل: " + Tokens.ltr(detail.altCode!!)))
         if (!detail.unit.isNullOrBlank()) col.addView(line("الوحدة: ${detail.unit}"))
         col.addView(Tokens.action(this, "").apply {
             text = "تعديل الصنف"

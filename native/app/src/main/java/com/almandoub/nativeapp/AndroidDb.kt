@@ -253,6 +253,9 @@ object AndroidDb {
                 s.createSchema()
                 s.markSchemaReady()
             }
+            // **إضافات الشكل على قاعدة موجودة**: أعمدة/جداول جديدة بـALTER — من غير مسح
+            // ولا فقدان بيانات (عمولة المندوب · الرقم البديل للصنف).
+            s.applyAdditions()
             store = s
             return s
         }

@@ -166,6 +166,17 @@ class InvoiceActivity : ChildActivity() {
             col.addView(row("الفاتورة الأصلية", Tokens.ltr(num ?: rid)))
         }
         if (detail.refundCash != 0.0) col.addView(row("كاش رجع", money(detail.refundCash)))
+        // **عمولة المندوب المتجمّدة على المستند**: رقم محفوظ وقت الحفظ، مش محسوب بنسبة النهاردة.
+        if (!detail.repName.isNullOrBlank() || detail.commission != 0.0) {
+            col.addView(
+                row(
+                    "المندوب",
+                    (detail.repName ?: "—") + " · عمولة " + money(detail.commission) +
+                        (if (detail.commissionRate > 0 || detail.commissionFixed > 0)
+                            " (" + commissionBasis(detail) + ")" else ""),
+                )
+            )
+        }
         if (detail.discount != 0.0) col.addView(row("الخصم", money(detail.discount)))
         if (detail.extraCharges != 0.0) col.addView(row("إضافات", money(detail.extraCharges)))
         col.addView(
@@ -218,7 +229,7 @@ class InvoiceActivity : ChildActivity() {
     }
 
     private fun shareInvoice(detail: BackupStore.InvoiceDetail) {
-        val text = Paper.shareText(detail, StoreInfo.name(this), StoreInfo.phone(this))
+        val text = Paper.shareText(detail, PaperSettings.ctx(this))
         val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(android.content.Intent.EXTRA_TEXT, text)
@@ -227,7 +238,7 @@ class InvoiceActivity : ChildActivity() {
     }
 
     private fun printInvoice(detail: BackupStore.InvoiceDetail) {
-        val html = Paper.printHtml(detail, StoreInfo.name(this), StoreInfo.phone(this))
+        val html = Paper.printHtml(detail, PaperSettings.ctx(this))
         val web = android.webkit.WebView(this)
         web.settings.javaScriptEnabled = false
         web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
@@ -242,7 +253,7 @@ class InvoiceActivity : ChildActivity() {
 
     /** إيصال ٨٠ مم على طابعة المندوب. */
     private fun printThermal(detail: BackupStore.InvoiceDetail) {
-        val html = Paper.thermalHtml(detail, StoreInfo.name(this), StoreInfo.phone(this))
+        val html = Paper.thermalHtml(detail, PaperSettings.ctx(this))
         val web = android.webkit.WebView(this)
         web.settings.javaScriptEnabled = false
         web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
@@ -253,6 +264,14 @@ class InvoiceActivity : ChildActivity() {
                 pm.print("إيصال ${detail.number}", adapter, null)
             }
         }
+    }
+
+    /** أساس العمولة كما اتسجّل على المستند: نسبة، مبلغ ثابت، أو الاتنين. */
+    private fun commissionBasis(d: BackupStore.InvoiceDetail): String {
+        val parts = ArrayList<String>()
+        if (d.commissionRate > 0) parts.add("نسبة " + num(d.commissionRate) + "٪")
+        if (d.commissionFixed > 0) parts.add("ثابت " + money(d.commissionFixed))
+        return parts.joinToString(" + ")
     }
 
     private fun typeLabel(t: String): String = when (t) {
