@@ -146,11 +146,28 @@ class ReportScreenActivity : ChildActivity() {
                 }
                 return@Thread
             }
-            runOnUiThread { paint(s) }
+            // **تحذير البنود**: الأرقام دي محسوبة من بنود المستندات، وفيه فواتير شراء بنودها
+            // أقل من إجماليها (بيانات قديمة) — فالأرقام ممكن تكون أقل من الحقيقة. بيتحسب في
+            // الخلفية مع التقرير نفسه، وبيختفي خالص لو مفيش حركة في الفترة.
+            val warn = try {
+                val db2 = AndroidDb.get(this)
+                val fewer = db2.purchasesWithFewerLinesThanTotal()
+                if (fewer <= 0) "" else if (kind == Reports.Kind.PROFIT) {
+                    val uncosted = db2.itemProfitReport(from, to, 0).uncostedLines
+                    "الأرقام محسوبة من بنود الفواتير. فيه $fewer فاتورة شراء بنودها أقل من إجماليها، " +
+                        "و$uncosted بند من غير تكلفة مسجّلة — يعني الربح الحقيقي ممكن يكون مختلف."
+                } else {
+                    "الأرقام محسوبة من بنود الفواتير. فيه $fewer فاتورة شراء بنودها أقل من إجماليها " +
+                        "— يعني الأرقام ممكن تكون أقل من الحقيقة."
+                }
+            } catch (e: Throwable) {
+                ""
+            }
+            runOnUiThread { paint(s, warn) }
         }.start()
     }
 
-    private fun paint(s: Reports.Sheet) {
+    private fun paint(s: Reports.Sheet, warn: String = "") {
         sheet = s
         col.removeAllViews()
 
@@ -160,6 +177,16 @@ class ReportScreenActivity : ChildActivity() {
             card.addView(row(line))
         }
         if (s.summary.isNotEmpty()) col.addView(card)
+        // **التحذير تحت الفترة وفوق الجدول** — وبس لو فيه بيانات في الفترة.
+        val hasData = s.summary.isNotEmpty() || s.blocks.any { it.rows.isNotEmpty() }
+        if (warn.isNotBlank() && hasData) {
+            col.addView(TextView(this).apply {
+                text = warn
+                textSize = 12f
+                setTextColor(Tokens.textMuted)
+                setPadding(0, dp(4), 0, dp(8))
+            })
+        }
 
         if (s.summary.isEmpty() && s.blocks.all { it.rows.isEmpty() }) {
             col.addView(TextView(this).apply {
