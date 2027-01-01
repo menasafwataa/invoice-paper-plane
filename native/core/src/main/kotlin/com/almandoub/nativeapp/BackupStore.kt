@@ -54,7 +54,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         /** إصدار شكل القاعدة. لو الموجود على الجهاز بنفس الرقم، مش بنعيد إنشاء الجداول كل فتحة. */
         const val SCHEMA_VERSION = 15
 
-        /** إصدار الإضافات اللي بتتحط على قاعدة موجودة من غير مسح (مستويات الوحدة ٣ و٤ + `settings` + الباركود). */
+        /** إصدار الإضافات اللي بتتحط على قاعدة موجودة من غير مسح (مستويات الوحدة ٣ و٤ + `settings` + الباركود + الضريبة). */
         const val ADDITIONS = "4"
 
         /** إصدار فهرس بحث الأطراف — لو اتغيّر، الفهرس بيتبني من جديد أول بحث. */
@@ -85,6 +85,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     fun markSchemaReady() {
         putMeta("schema_version", SCHEMA_VERSION.toString())
     }
+
 
     /**
      * **ترقية أمامية بتحافظ على كل صف**: بتكمّل الجداول والأعمدة الناقصة بـALTER/CREATE
@@ -304,7 +305,10 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 ref_invoice_id TEXT, paid_parts TEXT, extra_charges_raw TEXT,
                 -- مجموع البنود وعددها محسوبين مرة واحدة وقت الاستيراد: القايمة بتعرض إجمالي
                 -- الفاتورة دايمًا، والفرق مع البنود بيتقال صريح بدل ما يتخم.
-                lines_count INTEGER, lines_sum REAL
+                lines_count INTEGER, lines_sum REAL,
+                -- **ضريبة القيمة المضافة على المستند نفسه** (١ يناير ٢٠٢٧): النسبة والمبلغ
+                -- وقت الحفظ. تغيير نسبة الشركة بعد كده ما بيغيّرش فاتورة قديمة ولا قرش.
+                tax_rate REAL, tax_amount REAL
             )"""
         )
         sql.exec(
@@ -434,6 +438,10 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             "ALTER TABLE products ADD COLUMN unit4_factor REAL",
             "ALTER TABLE products ADD COLUMN unit4_price REAL",
             "ALTER TABLE products ADD COLUMN barcode TEXT",
+            // **عمودَي الضريبة** (١ يناير ٢٠٢٧): بتتضاف على قاعدة مينا الموجودة من غير مسح.
+            // المستند القديم اللي مالوش عمود = صفر، فورقه وأرقامه زي ما هو بالحرف.
+            "ALTER TABLE invoices ADD COLUMN tax_rate REAL",
+            "ALTER TABLE invoices ADD COLUMN tax_amount REAL",
         )) {
             // العمود موجود خلاص (قاعدة جديدة) — مش خطأ.
             try { sql.exec(alter) } catch (ignored: Throwable) {}
@@ -625,6 +633,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 j.endObject()
             }
             putMeta("table_order", JSONArray(order).toString())
+            restoreSettings()
             computeDerived()
             // الأطراف اتغيّرت كلها: الفهرس يتبني من جديد (بيتبني أول بحث).
             putMeta("party_index", "")
@@ -657,7 +666,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val createdAt = str(row, "created_at")
         val day = cairoDay(createdAt)
         sql.exec(
-            "INSERT OR REPLACE INTO invoices(id, number, number_tail, type, party_id, party_name, total, paid, created_at, cairo_day, cairo_month, subtotal, discount, extra_charges, notes, payment_recorded, refund_cash, stock_applied, updated_at, created_ms, balance_block, ref_invoice_id, paid_parts, extra_charges_raw) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO invoices(id, number, number_tail, type, party_id, party_name, total, paid, created_at, cairo_day, cairo_month, subtotal, discount, extra_charges, notes, payment_recorded, refund_cash, stock_applied, updated_at, created_ms, balance_block, ref_invoice_id, paid_parts, extra_charges_raw, tax_rate, tax_amount) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             listOf(
                 id, str(row, "number"), numberTail(str(row, "number")), str(row, "invoice_type"),
                 str(row, "party_id"), str(row, "party_name"), num(row, "total"), num(row, "paid_amount"),
@@ -675,6 +684,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 str(row, "ref_invoice_id"),
                 row.optJSONArray("paid_parts")?.toString(),
                 row.optJSONArray("extra_charges")?.toString(),
+                // **الضريبة بتقرا من المستند نفسه**: المستند القديم اللي مالوش عمود = صفر.
+                num(row, "tax_rate"),
+                num(row, "tax_amount"),
             ),
         )
     }
@@ -805,6 +817,10 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         }
         m.put("rows_per_table", per)
         m.put("exported_at", nowIso())
+        // **إعدادات الشركة بتروح مع الملف** (نسبة الضريبة النهاردة، مش المحفوظة على مستند).
+        val s = try { m.optJSONObject("settings") ?: JSONObject() } catch (e: Exception) { JSONObject() }
+        s.put("tax_rate", taxRate())
+        m.put("settings", s)
         return m.toString()
     }
 
@@ -1555,12 +1571,27 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val paidParts: List<PaidPart> = emptyList(),
         /** تفاصيل الإضافات الأصلية (من الملف) — بتترجع زي ما هي عشان أسماء السطور ما تضيعش. */
         val extraChargesRaw: String? = null,
+        /**
+         * **نسبة ضريبة القيمة المضافة (٪) وقت الحفظ**: من إعداد الشركة لفاتورة جديدة، ومن
+         * المستند الأصلي عند تعديله أو عند المرتجع — مش من النسبة الحالية للشركة.
+         */
+        val taxRate: Double = 0.0,
+        /**
+         * **ضريبة محفوظة على المستند بتفضل زي ما هي**: لما المستخدم يفتح فاتورة قديمة وما
+         * يلمسش بنودها، الإجمالي المخزّن بيتحفظ — وضريبته معاه بالحرف.
+         */
+        val overrideTax: Double? = null,
     ) {
         val subtotal: Double get() = Money.round2(lines.sumOf { Money.round2(it.qty * it.price) })
         val linesTotal: Double get() = Money.round2(subtotal - discount + extraCharges)
+        /** **الضريبة = إجمالي الفاتورة بعد الخصم × النسبة** — بتتحسب على الفاتورة مش على كل بند. */
+        val tax: Double get() = overrideTax?.let { Money.round2(it) }
+            ?: Money.round2(linesTotal * taxRate / 100.0)
+        /** الإجمالي قبل أي إجمالي محفوظ: البنود + الضريبة (الضريبة فوق الإجمالي، مش جواه). */
+        val computedTotal: Double get() = Money.round2(linesTotal + tax)
         /** المدفوع = مجموع الدفعات لو موجودة، وإلا الرقم المكتوب. */
         val paidTotal: Double get() = if (paidParts.isEmpty()) Money.round2(paid) else Money.round2(paidParts.sumOf { it.amount })
-        val total: Double get() = overrideTotal ?: linesTotal
+        val total: Double get() = overrideTotal ?: computedTotal
     }
 
     /**
@@ -1629,6 +1660,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             try { if (draft.extraChargesRaw.isNullOrBlank()) JSONArray() else JSONArray(draft.extraChargesRaw) } catch (e: Exception) { JSONArray() },
         )
         o.put("extra_total", Money.round2(draft.extraCharges))
+        // **الضريبة محفوظة على المستند**: المبلغ والنسبة، مش محسوبين من إعداد الشركة وقت العرض.
+        o.put("tax_rate", Money.round2(draft.taxRate))
+        o.put("tax_amount", draft.tax)
         o.put("stock_applied", stockApplied)
         o.put("created_at", draft.createdAt)
         o.put("updated_at", updatedAt)
@@ -2594,7 +2628,14 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         /** تفاصيل الإضافات كما جاءت من الملف (أسماء ومبالغ) — بتتحفظ زي ما هي في التعديل. */
         val extraChargesRaw: String?,
         val overpaid: Double,
-    )
+        /** **نسبة الضريبة المحفوظة على المستند** (٪) — صفر يعني مفيش ضريبة ولا سطر. */
+        val taxRate: Double = 0.0,
+        /** **مبلغ الضريبة المحفوظ على المستند** — مش محسوب من نسبة الشركة الحالية. */
+        val taxAmount: Double = 0.0,
+    ) {
+        /** إجمالي الفاتورة قبل الضريبة — اللي سطر «اجمالي الفاتورة» بيعرضه. */
+        val goodsTotal: Double get() = Money.round2(total - taxAmount)
+    }
 
     fun invoiceDetail(id: String): InvoiceDetail? {
         val head = sql.query(
@@ -2602,7 +2643,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                       extra_charges, total, paid, payment_recorded, refund_cash, party_effect,
                       effect_side, notes, kept, lines_count, lines_sum,
                       COALESCE(remaining,0), COALESCE(paid_shown,0), COALESCE(created_ms,0), COALESCE(overpaid,0),
-                      COALESCE(previous,0), COALESCE(balance_after,0), balance_block, ref_invoice_id, paid_parts, extra_charges_raw
+                      COALESCE(previous,0), COALESCE(balance_after,0), balance_block, ref_invoice_id, paid_parts, extra_charges_raw,
+                      COALESCE(tax_rate,0), COALESCE(tax_amount,0)
                FROM invoices WHERE id = ? LIMIT 1""",
             listOf(id),
         ).firstOrNull() ?: return null
@@ -2692,6 +2734,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             refundCash = Money.round2((head[12] as? Number)?.toDouble() ?: 0.0),
             extraChargesRaw = head[28] as? String,
             overpaid = (head[22] as? Number)?.toDouble() ?: 0.0,
+            taxRate = Money.round2((head[29] as? Number)?.toDouble() ?: 0.0),
+            taxAmount = Money.round2((head[30] as? Number)?.toDouble() ?: 0.0),
         )
     }
 
@@ -2899,6 +2943,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         /** مجموع المدين (الحركات الموجبة) والدائن (السالب) **للفترة المعروضة بس**. */
         val debit: Double = 0.0,
         val credit: Double = 0.0,
+        /** **ضريبة القيمة المضافة على مستندات الكشف** — سطر لوحده في الكشف المطبوع والشاشة. */
+        val taxTotal: Double = 0.0,
     ) {
         val net: Double get() = Money.round2(debit - credit)
     }
@@ -2916,10 +2962,11 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val raw = ArrayList<Triple<String, String, StatementRow>>() // (date, tiebreak, row)
         val invoices = sql.query(
             """SELECT created_at, type, number, total, COALESCE(party_effect,0), id,
-                      COALESCE(refund_cash,0)
+                      COALESCE(refund_cash,0), COALESCE(tax_amount,0)
                FROM invoices WHERE party_key = ? AND COALESCE(kept,1) = 1""",
             listOf(id),
         )
+        var taxTotal = 0.0
         for (r in invoices) {
             // **الترتيب على يوم القاهرة بصيغة ISO** (`yyyy-MM-dd`)، والعرض بصيغة الورق.
             // الترتيب على `dd-MM-yyyy` كان بيرتّب باليوم في الشهر — كشوف ١٩٧ طرف طلعت مقلوبة.
@@ -2929,6 +2976,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             val total = (r[3] as? Number)?.toDouble() ?: 0.0
             val effect = (r[4] as? Number)?.toDouble() ?: 0.0
             val cash = (r[6] as? Number)?.toDouble() ?: 0.0
+            // **الضريبة على مستندات الكشف**: مجموع اللي محفوظ على كل مستند، مش محسوب بنسبة النهاردة.
+            taxTotal += (r[7] as? Number)?.toDouble() ?: 0.0
             val isReturn = type == "sale_return" || type == "purchase_return"
             // **مرتجع بكاش: سطرين زي الويب بالحرف** — المستند بقيمته، و«ردّ كاش مرتجع» بالكاش.
             // مجموعهما نفس أثر المستند، فمافيش رقم بيتغيّر؛ بس صاحب المحل بيشوف بعينه إنه رجّع كاش.
@@ -3018,6 +3067,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             voucherCount = inPeriod.count { it.third.isVoucher },
             debit = debit,
             credit = credit,
+            taxTotal = Money.round2(taxTotal),
         )
     }
 
@@ -3091,6 +3141,12 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val purchases: Double,
         val purchaseReturns: Double,
         val invoices: Int,
+        /**
+         * **صافي ضريبة القيمة المضافة في الفترة** = ضريبة المبيعات − ضريبة مرتجع البيع.
+         * الضريبة **جوه** المبيعات والمرتجعات (زي ما هي في إجمالي المستند)، فالسطر ده
+         * بيقول نصيبها بس — مش بيتضاف على الصافي تاني.
+         */
+        val tax: Double = 0.0,
     )
 
     /**
@@ -3104,7 +3160,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                  COALESCE(SUM(CASE WHEN type = 'sale_return' THEN total ELSE 0 END), 0),
                  COALESCE(SUM(CASE WHEN type = 'purchase' THEN total ELSE 0 END), 0),
                  COALESCE(SUM(CASE WHEN type = 'purchase_return' THEN total ELSE 0 END), 0),
-                 COUNT(*)
+                 COUNT(*),
+                 COALESCE(SUM(CASE WHEN type IN ('cash_sale','credit_sale') THEN COALESCE(tax_amount,0) ELSE 0 END), 0),
+                 COALESCE(SUM(CASE WHEN type = 'sale_return' THEN COALESCE(tax_amount,0) ELSE 0 END), 0)
                FROM invoices
                WHERE COALESCE(kept,1) = 1 AND cairo_day >= ? AND cairo_day <= ?""",
             listOf(fromDay, toDay),
@@ -3119,6 +3177,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             purchases = Money.round2((r?.get(2) as? Number)?.toDouble() ?: 0.0),
             purchaseReturns = Money.round2((r?.get(3) as? Number)?.toDouble() ?: 0.0),
             invoices = (r?.get(4) as? Number)?.toInt() ?: 0,
+            tax = Money.round2(
+                ((r?.get(5) as? Number)?.toDouble() ?: 0.0) - ((r?.get(6) as? Number)?.toDouble() ?: 0.0),
+            ),
         )
     }
 
@@ -4681,6 +4742,48 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         setAppSetting(Currency.KEY, symbol.trim().ifEmpty { Currency.DEFAULT })
     }
 
+    /**
+     * **نسبة ضريبة القيمة المضافة للشركة** (٪) — رقم بيكتبه صاحب الحساب في الإعدادات،
+     * مفيش رقم محفور في الكود. الافتراضي **صفر** لأي شركة موجودة أو جديدة (يعني مطفية،
+     * ومفيش سطر ضريبة في أي مستند).
+     */
+    fun taxRate(): Double = parseTaxRate(appSetting("tax_rate"))
+
+    /** حفظ النسبة. الفواتير المحفوظة قبل كده ما بتتغيّرش: ضريبة كل مستند محفوظة عليه بنسبته. */
+    fun setTaxRate(rate: Double) {
+        setAppSetting("tax_rate", taxRateText(rate))
+        mirrorSettings()
+    }
+
+    /** **نسبة الضريبة المحفوظة على مستند** — المرتجع بيرجّع ضريبته بيها مش بنسبة الشركة النهاردة. */
+    fun invoiceTaxRate(id: String): Double =
+        Money.round2(
+            (sql.query("SELECT COALESCE(tax_rate,0) FROM invoices WHERE id = ? LIMIT 1", listOf(id))
+                .firstOrNull()?.get(0) as? Number)?.toDouble() ?: 0.0,
+        )
+
+    /**
+     * **الإعدادات بتلف مع النسخة الاحتياطية**: بتتكتب في `_meta.settings` (اللي بيتصدّر ويتقرأ
+     * زي ما هو)، وجدول `settings` نفسه بيتقرأ على الجهاز.
+     */
+    private fun mirrorSettings() {
+        val raw = meta("_meta")
+        val m = try { if (raw.isNullOrBlank()) JSONObject() else JSONObject(raw) } catch (e: Exception) { JSONObject() }
+        val s = try { m.optJSONObject("settings") ?: JSONObject() } catch (e: Exception) { JSONObject() }
+        s.put("tax_rate", taxRate())
+        m.put("settings", s)
+        putMeta("_meta", m.toString())
+    }
+
+    /** بعد الاستيراد: النسبة اللي في الملف هي اللي تشتغل (الشركة اللي عملت النسخة). */
+    private fun restoreSettings() {
+        val raw = meta("_meta") ?: return
+        val m = try { JSONObject(raw) } catch (e: Exception) { return }
+        val s = m.optJSONObject("settings") ?: return
+        if (!s.has("tax_rate") || s.isNull("tax_rate")) return
+        setAppSetting("tax_rate", taxRateText(s.optDouble("tax_rate", 0.0)))
+    }
+
     /** قراءة خام للتفريغ والفحص الخارجي (مش للشاشات). */
     fun dumpQuery(query: String, args: List<Any?> = emptyList()): List<List<Any?>> = sql.query(query, args)
 
@@ -4807,6 +4910,9 @@ fun fmt(v: Double): String {
 /**
  * **الضريبة مش إيراد** (نفس `taxOnInvoice` في الويب): بتتشال من الربح، وبتفضل جوه «المبيعات».
  * بتتقرا من أسطر الإضافات المسماة «ضريبة» أو «tax».
+ *
+ * دي فواتير **قديمة** كانت الضريبة فيها سطر إضافة. الفواتير الجديدة (من ١ يناير ٢٠٢٧) بتحفظ
+ * ضريبتها في عمودها (`tax_amount`) والربح ما بيدخلهاش — فالدالة دي بترجع صفر عليها ومفيش ازدواج.
  */
 fun taxOnInvoice(extrasRaw: String): Double {
     if (extrasRaw.isBlank()) return 0.0
@@ -4824,3 +4930,45 @@ fun taxOnInvoice(extrasRaw: String): Double {
     }
     return Money.round2(sum)
 }
+
+/**
+ * **نص نسبة الضريبة بعد التوحيد**: أرقام عربية أو هندية أو غربية، والفاصلة العشرية «٫» أو «،»
+ * أو «,» كلها بتتحول نقطة. بيرجع `null` لو فيه حاجة غير أرقام — عشان الشاشة تقول «اكتب نسبة»
+ * بدل ما تفهمها صفر وتطفي الضريبة بالغلط.
+ */
+fun normalizeTaxRateText(text: String?): String? {
+    if (text.isNullOrBlank()) return null
+    val sb = StringBuilder()
+    var dot = false
+    for (raw in text.trim()) {
+        val ch = when {
+            raw in '٠'..'٩' -> '0' + (raw - '٠')
+            raw in '۰'..'۹' -> '0' + (raw - '۰')
+            raw == '٫' || raw == '،' || raw == ',' || raw == '\u066C' -> '.'
+            else -> raw
+        }
+        when {
+            ch.isDigit() -> sb.append(ch)
+            ch == ' ' || ch == '\u00A0' -> {}
+            ch == '.' -> {
+                if (dot) return null
+                dot = true
+                sb.append('.')
+            }
+            else -> return null
+        }
+    }
+    val s = sb.toString()
+    if (s.isEmpty() || s == ".") return null
+    return s
+}
+
+/** نسبة الضريبة كرقم — أي نص مش رقم أو أقل من أو يساوي صفر = مطفية (صفر). */
+fun parseTaxRate(text: String?): Double {
+    val v = normalizeTaxRateText(text)?.toDoubleOrNull() ?: return 0.0
+    if (v.isNaN() || v.isInfinite() || v <= 0.0) return 0.0
+    return Money.round2(v)
+}
+
+/** النسبة زي ما بتتكتب: ١٤ مش ١٤٫٠. */
+fun taxRateText(rate: Double): String = fmt(Money.round2(rate))

@@ -240,6 +240,7 @@ object Paper {
             </table>
             <div class="sum">
               <div><span>رصيد سابق</span><span>${money(st.opening)}</span></div>
+              ${if (st.taxTotal != 0.0) "<div><span>ضريبة القيمة المضافة</span><span>" + money(st.taxTotal) + "</span></div>" else ""}
               <div><span>إجمالي مدين (الفترة)</span><span>${money(st.debit)}</span></div>
               <div><span>إجمالي دائن (الفترة)</span><span>${money(st.credit)}</span></div>
               <div><span>الصافي (الفترة)</span><span>${money(st.net)}</span></div>
@@ -336,6 +337,10 @@ object Paper {
         // **إشارة الإجمالي زي ما هي**: فيه فواتير إجماليها سالب (تسوية/خصم) — طرحها بالقيمة
         // المطلقة كان بيخلي «المدفوع» يطلع سالب على مستند بيع.
         val invoiceTotal = d.total
+        // **الضريبة سطر لوحدها فوق الإجمالي**: «اجمالي الفاتورة» = البنود بعد الخصم والإضافات،
+        // وبعدها سطر الضريبة (لو فيه)، واللي بعدهما هو «الاجمالي» اللي الحساب ماشي عليه.
+        val tax = Money.round2(d.taxAmount)
+        val goods = Money.round2(invoiceTotal - tax)
         val grand = Money.round2(d.previousBalance + if (isReturn) -invoiceTotal else invoiceTotal)
         val prevSide = sideWord(d.previousBalance, purchase)
         val curSide = sideWord(d.balanceAfter, purchase)
@@ -345,19 +350,23 @@ object Paper {
         val paidLine = Money.round2(d.previousBalance + (if (isReturn) -Math.abs(invoiceTotal) else invoiceTotal) - d.balanceAfter)
         // **فاتورة بلا طرف مالهاش حساب**: ما ينفعش نطبع «الحساب السابق 0.00» و«الحالي 0.00».
         if (d.partyId == null) {
-            return listOf(
-                AccountLine("اجمالي الفاتورة", money(Math.abs(invoiceTotal))),
-                AccountLine(if (paidLine < -0.004) "ردّ كاش" else "المدفوع", money(Math.abs(paidLine))),
-                AccountLine("الباقي", money(Math.max(d.remaining ?: 0.0, 0.0))),
-            )
+            val out = ArrayList<AccountLine>()
+            out.add(AccountLine("اجمالي الفاتورة", money(Math.abs(goods))))
+            if (tax != 0.0) out.add(AccountLine("ضريبة القيمة المضافة", money(Math.abs(tax))))
+            out.add(AccountLine(if (paidLine < -0.004) "ردّ كاش" else "المدفوع", money(Math.abs(paidLine))))
+            out.add(AccountLine("الباقي", money(Math.max(d.remaining ?: 0.0, 0.0))))
+            return out
         }
-        return listOf(
-            AccountLine("الحساب السابق" + if (prevSide.isEmpty()) "" else " $prevSide", fig(d.previousBalance, prevSide)),
-            AccountLine("اجمالي الفاتورة", money(Math.abs(invoiceTotal))),
-            AccountLine("الاجمالي", fig(grand, prevSide)),
-            AccountLine(if (paidLine < -0.004) "ردّ كاش" else "المدفوع", money(Math.abs(paidLine))),
-            AccountLine("الحساب الحالي" + if (curSide.isEmpty()) "" else " $curSide", fig(d.balanceAfter, curSide)),
-        )
+        val out = ArrayList<AccountLine>()
+        out.add(AccountLine("الحساب السابق" + if (prevSide.isEmpty()) "" else " $prevSide", fig(d.previousBalance, prevSide)))
+        out.add(AccountLine("اجمالي الفاتورة", money(Math.abs(goods))))
+        // **السطر ما يظهرش خالص لو النسبة صفر** (قرار مينا): الشركة اللي مش بتتعامل بالضريبة
+        // ورقها زي ما هو بالحرف، مفيش سطر زيادة ولا صفر.
+        if (tax != 0.0) out.add(AccountLine("ضريبة القيمة المضافة", money(Math.abs(tax))))
+        out.add(AccountLine("الاجمالي", fig(grand, prevSide)))
+        out.add(AccountLine(if (paidLine < -0.004) "ردّ كاش" else "المدفوع", money(Math.abs(paidLine))))
+        out.add(AccountLine("الحساب الحالي" + if (curSide.isEmpty()) "" else " $curSide", fig(d.balanceAfter, curSide)))
+        return out
     }
 
     fun overpaidNote(d: BackupStore.InvoiceDetail): String {

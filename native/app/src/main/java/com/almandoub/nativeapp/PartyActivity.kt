@@ -160,6 +160,9 @@ class PartyActivity : ChildActivity() {
         col.addView(period)
         col.addView(line((if (st.kind == "supplier") "مورد" else "عميل") + (st.phone?.let { " · " + Tokens.ltr(it) } ?: "")))
         col.addView(row("رصيد سابق (قبل الفترة)", money(st.opening)))
+        // **ضريبة القيمة المضافة على مستندات الكشف**: سطر لوحده في الشاشة وفي الكشف المطبوع،
+        // وما يظهرش خالص لو مفيش ضريبة.
+        if (st.taxTotal != 0.0) col.addView(row("ضريبة القيمة المضافة", money(st.taxTotal)))
         col.addView(row("مدين في الفترة", money(st.debit)))
         col.addView(row("دائن في الفترة", money(st.credit)))
         col.addView(row("الصافي في الفترة", money(st.net)))

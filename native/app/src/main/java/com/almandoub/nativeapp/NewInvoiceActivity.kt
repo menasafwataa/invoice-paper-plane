@@ -50,6 +50,10 @@ class NewInvoiceActivity : ChildActivity() {
     private var extraRaw: String? = null
     /** مبلغ الإضافات وقت الفتح — لو المستخدم غيّره، أسماء السطور القديمة ما تفضلش معلّقة برقم قديم. */
     private var loadedExtra: Double? = null
+    /** **نسبة الضريبة اللي الفاتورة دي بتتحسب بيها**: إعداد الشركة لجديدة، والمحفوظة على المستند لغيره. */
+    private var taxRate = 0.0
+    /** ضريبة المستند المحفوظة — بتفضل زي ما هي لو البنود ما اتلمستش. */
+    private var storedTax: Double? = null
     private val partFields = LinkedHashMap<String, EditText>()
 
     private class Row(
@@ -123,6 +127,8 @@ class NewInvoiceActivity : ChildActivity() {
         super.onCreate(savedInstanceState)
         db = AndroidDb.get(this)
         invoiceId = intent.getStringExtra("id")
+        // **النسبة من إعداد الشركة** — مفيش ١٤ محفورة في الكود، والافتراضي صفر (مطفية).
+        taxRate = db.taxRate()
         try {
             buildUi()
             invoiceId?.let { load(it) }
@@ -372,6 +378,9 @@ class NewInvoiceActivity : ChildActivity() {
             // أسماء سطور الإضافات بتتحفظ ما دام المبلغ زي ما هو؛ لو اتغيّر، بنسيب الأسماء (المبلغ
             // بقى مش بتاعها) بدل ما الورق يقول سطر برقم غلط.
             extraChargesRaw = if (loadedExtra != null && num(extra) != loadedExtra) null else extraRaw,
+            // **الضريبة من المستند مش من الإعداد**: التعديل والمرتجع بيكملوا بنسبة المستند الأصلي.
+            taxRate = taxRate,
+            overrideTax = storedTax?.takeIf { !linesDirty },
             paidParts = partFields.entries
                 .filter { num(it.value) != 0.0 }
                 .map { BackupStore.PaidPart(it.key, Money.round2(num(it.value))) },
@@ -380,16 +389,19 @@ class NewInvoiceActivity : ChildActivity() {
 
     private fun recalc() {
         val d = draft()
-        totalView.text = "الإجمالي: ${Paper.money(d.total)}  ·  البنود: ${d.lines.size}"
+        totalView.text = "الإجمالي: ${Paper.money(d.total)}" +
+            // **سطر الضريبة في شاشة الإدخال**: بيتقال قبل الحفظ، وما يظهرش خالص لو النسبة صفر.
+            (if (d.tax != 0.0) "  ·  ضريبة القيمة المضافة ${Paper.money(d.tax)} (" + taxRateText(d.taxRate) + "٪)" else "") +
+            "  ·  البنود: ${d.lines.size}"
         val stored = storedTotal
-        val diff = if (stored != null) Money.round2(stored - d.linesTotal) else 0.0
+        val diff = if (stored != null) Money.round2(stored - d.computedTotal) else 0.0
         if (stored != null && Math.abs(diff) > 0.004) {
             diffView.visibility = View.VISIBLE
             diffView.text = if (!linesDirty) {
-                "إجمالي الفاتورة المحفوظ ${Paper.money(stored)} · مجموع البنود ${Paper.money(d.linesTotal)} · الفرق ${Paper.money(diff)}" +
+                "إجمالي الفاتورة المحفوظ ${Paper.money(stored)} · مجموع البنود + الضريبة ${Paper.money(d.computedTotal)} · الفرق ${Paper.money(diff)}" +
                     "\nهيتحفظ الإجمالي المحفوظ زي ما هو طالما البنود ما اتغيّرتش."
             } else {
-                "مجموع البنود بقى ${Paper.money(d.linesTotal)} · الفرق اللي كان ${Paper.money(diff)} هيتشال — الإجمالي هيتحفظ ${Paper.money(d.linesTotal)}"
+                "مجموع البنود + الضريبة بقى ${Paper.money(d.computedTotal)} · الفرق اللي كان ${Paper.money(diff)} هيتشال — الإجمالي هيتحفظ ${Paper.money(d.computedTotal)}"
             }
         } else {
             diffView.visibility = View.GONE
@@ -739,7 +751,10 @@ class NewInvoiceActivity : ChildActivity() {
                     textSize = 13f
                     setOnClickListener {
                         refInvoiceId = inv.id
-                        refView.text = "الفاتورة الأصلية: ${Tokens.ltr(inv.number)} · ${inv.partyName}"
+                        // **ضريبة المرتجع بنسبة الفاتورة الأصلية** — مش بنسبة الشركة النهاردة.
+                        taxRate = db.invoiceTaxRate(inv.id)
+                        refView.text = "الفاتورة الأصلية: ${Tokens.ltr(inv.number)} · ${inv.partyName}" +
+                            (if (taxRate != 0.0) " · ضريبة " + taxRateText(taxRate) + "٪" else "")
                         // **المرتجع بياخد أسعار الفاتورة الأصلية وتكلفتها وقت البيع** — مش سعر النهاردة.
                         val src = db.returnSource(inv.id)
                         if (src != null && src.lines.isNotEmpty()) {
@@ -761,6 +776,7 @@ class NewInvoiceActivity : ChildActivity() {
                                 partyName.setText(src.partyName)
                             }
                         }
+                        recalc()
                         (scroll.parent as? android.app.Dialog)?.dismiss()
                     }
                 })
@@ -795,6 +811,8 @@ class NewInvoiceActivity : ChildActivity() {
         if (refId != null) refView.text = "الفاتورة الأصلية: " + (db.invoiceNumber(refId) ?: refId)
         for (p in d.paidParts) partFields[p.method]?.setText(p.amount.toString())
         storedTotal = d.total
+        storedTax = d.taxAmount
+        taxRate = d.taxRate
         extraRaw = d.extraChargesRaw
         loadedExtra = d.extraCharges
         // **السطر بيتحمّل بمعرّف صنفه ومعامل وحدته وتكلفته وتاريخ صلاحيته**: من غيرهم التعديل
@@ -852,10 +870,10 @@ class NewInvoiceActivity : ChildActivity() {
         val totalText = Paper.money(d.total)
         val msg = if (id == null) {
             "هتتحفظ فاتورة جديدة بإجمالي $totalText"
-        } else if (!linesDirty && storedTotal != null && Math.abs(storedTotal!! - d.linesTotal) > 0.004) {
+        } else if (!linesDirty && storedTotal != null && Math.abs(storedTotal!! - d.computedTotal) > 0.004) {
             "هيتحفظ بنفس الإجمالي المحفوظ $totalText (البنود ما اتغيّرتش)"
         } else {
-            "هيتحفظ بإجمالي $totalText (من البنود)"
+            "هيتحفظ بإجمالي $totalText (من البنود" + (if (d.tax != 0.0) " + ضريبة القيمة المضافة ${Paper.money(d.tax)}" else "") + ")"
         }
         Tokens.dialog(this)
             .setMessage(msg)

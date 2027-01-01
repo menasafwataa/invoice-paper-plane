@@ -217,13 +217,13 @@ class InvoiceActivity : ChildActivity() {
         // **إجمالي الكمية**: مجموع كميات البنود، مش مستنتج من الفلوس.
         val tq = Paper.totalQty(detail)
         if (tq > 0) col.addView(row("إجمالي الكمية", Paper.qtyText(tq)))
-        // المقارنة مع **إجمالي الفاتورة** نفسه (مش مع المجموع قبل الخصم)، لأن الخصم والإضافات
-        // بيخلوا الإجمالي رقم تالت.
-        if (detail.lines.isNotEmpty() && Math.abs(detail.linesTotal - detail.total) > 0.01) {
+        // المقارنة مع **إجمالي الفاتورة قبل الضريبة** نفسه (مش مع المجموع قبل الخصم)، لأن الخصم
+        // والإضافات بيخلوا الإجمالي رقم تالت. والضريبة سطر لوحدها فوق الإجمالي، فما تدخلش المقارنة.
+        if (detail.lines.isNotEmpty() && Math.abs(detail.linesTotal - detail.goodsTotal) > 0.01) {
             col.addView(
                 warn(
-                    "مجموع البنود ${money(detail.linesTotal)} · إجمالي الفاتورة ${money(detail.total)}" +
-                        " — فرق ${money(detail.total - detail.linesTotal)} موجود في الملف، والإجمالي هو المعتمد"
+                    "مجموع البنود ${money(detail.linesTotal)} · إجمالي الفاتورة قبل الضريبة ${money(detail.goodsTotal)}" +
+                        " — فرق ${money(detail.goodsTotal - detail.linesTotal)} موجود في الملف، والإجمالي هو المعتمد"
                 )
             )
         }

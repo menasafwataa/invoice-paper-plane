@@ -110,10 +110,16 @@ class ReportsActivity : ChildActivity() {
         col.addView(row("المبيعات", money(t.sales)))
         col.addView(row("المرتجعات", money(t.returns)))
         col.addView(row("الصافي بعد المرجعات", money(t.net)))
+        // **سطر الضريبة**: جوه المبيعات والمرتجعات، والسطر ده بيقول نصيبها الصافي —
+        // ما يظهرش خالص لو مفيش ضريبة في الفترة (نسبة صفر = مفيش سطر).
+        if (t.tax != 0.0) col.addView(row("ضريبة القيمة المضافة", money(t.tax)))
         col.addView(row("المشتريات", money(t.purchases)))
         col.addView(row("مرتجع مشتريات", money(t.purchaseReturns)))
         col.addView(row("عدد المستندات", t.invoices.toString()))
         col.addView(small("المبيعات موجبة دايمًا والمرتجع سطر لوحده، والصافي = المبيعات − المرتجعات. المستند المكرر مش بيتحسب."))
+        if (t.tax != 0.0) {
+            col.addView(small("ضريبة القيمة المضافة محسوبة جوه المبيعات والمرتجعات (على إجمالي كل مستند) — السطر اللي فوق نصيبها الصافي، مش مضافة على الصافي تاني."))
+        }
 
         // **تقرير الأصناف**: على مستوى البنود — والفرق عن صافي الفواتير بيتقال تحت الجدول.
         val items = db.itemReport(from, to, 20)
