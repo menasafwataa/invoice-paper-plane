@@ -1100,10 +1100,12 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         if (id == null) return
         val at = str(row, "created_at")
         sql.exec(
-            "INSERT OR REPLACE INTO expenses(id, description, category, amount, created_at, cairo_day, created_ms) VALUES(?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO expenses(id, description, category, amount, created_at, cairo_day, created_ms, company_id) VALUES(?,?,?,?,?,?,?,?)",
             listOf(
                 id, str(row, "description"), str(row, "category"), num(row, "amount"),
                 at, cairoDay(at), epochMs(at),
+                // **ختم الشركة على المصروف** — من غيره كان بيروح لـ`main` ويختفي من شركته.
+                str(row, "company_id") ?: companyId(),
             ),
         )
     }
@@ -1196,8 +1198,12 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     private fun projectPriceList(row: JSONObject, id: String?) {
         if (id == null) return
         sql.exec(
-            "INSERT OR REPLACE INTO price_lists(id, name, is_default, created_ms) VALUES(?,?,?,?)",
-            listOf(id, str(row, "name"), if (row.optBoolean("is_default", false)) 1 else 0, num(row, "created_ms").toLong()),
+            "INSERT OR REPLACE INTO price_lists(id, name, is_default, created_ms, company_id) VALUES(?,?,?,?,?)",
+            listOf(
+                id, str(row, "name"), if (row.optBoolean("is_default", false)) 1 else 0,
+                num(row, "created_ms").toLong(),
+                str(row, "company_id") ?: companyId(),
+            ),
         )
     }
 
@@ -1215,13 +1221,15 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         if (id == null) return
         val at = str(row, "created_at")
         sql.exec(
-            "INSERT OR REPLACE INTO payments(id, party_type, party_id, amount, method, created_at, invoice_id, cairo_day, direction, number, created_ms, created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO payments(id, party_type, party_id, amount, method, created_at, invoice_id, cairo_day, direction, number, created_ms, created_by, company_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
             listOf(
                 id, str(row, "party_type"), str(row, "party_id"), num(row, "amount"),
                 str(row, "method"), at, str(row, "invoice_id"), cairoDay(at), str(row, "direction"),
                 str(row, "number"),
                 epochMs(at),
                 str(row, "created_by"),
+                // **ختم الشركة على السند** — من غيره كان بيروح لـ`main`.
+                str(row, "company_id") ?: companyId(),
             ),
         )
     }
@@ -1443,7 +1451,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     private fun projectMovement(row: JSONObject, id: String?) {
         if (id == null) return
         sql.exec(
-            "INSERT OR REPLACE INTO stock_movements(id, product_id, warehouse_id, qty, kind, created_at, created_ms) VALUES(?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO stock_movements(id, product_id, warehouse_id, qty, kind, created_at, created_ms, company_id) VALUES(?,?,?,?,?,?,?,?)",
             // **الملفات القديمة بتسمّي الحقلين `delta` و`type`** (شوف تعليق `BackupNumbers`):
             // من غير الاحتياطي ده كانت الحركة بتدخل بكمية صفر ونوع فاضي.
             listOf(
@@ -1451,6 +1459,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 if (row.has("qty") && !row.isNull("qty")) num(row, "qty") else num(row, "delta"),
                 str(row, "kind") ?: str(row, "type") ?: "",
                 str(row, "created_at"), epochMs(str(row, "created_at")),
+                // **ختم الشركة على الحركة** — المخزن والشركة نفس الحكاية.
+                str(row, "company_id") ?: companyId(),
             ),
         )
     }
@@ -5910,7 +5920,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                LEFT JOIN invoices o ON o.id = i.ref_invoice_id AND COALESCE(o.kept,1) = 1
                     AND o.cairo_day >= ? AND o.cairo_day <= ?
                     AND o.type IN ('cash_sale','credit_sale','sale_return')
+                    AND """ + companyClause("o") + """
                WHERE COALESCE(i.kept,1) = 1 AND i.cairo_day >= ? AND i.cairo_day <= ?
+                 AND """ + companyClause("i") + """
                  AND i.type IN ('cash_sale','credit_sale','sale_return')""",
             listOf(fromDay, toDay, fromDay, toDay),
         )
@@ -6297,7 +6309,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                FROM invoice_items t JOIN invoices i ON i.id = t.invoice_id
                WHERE t.product_id = ? AND i.type = 'purchase' AND COALESCE(i.kept,1) = 1
                  AND COALESCE(t.price,0) > 0$bySupplier
-               ORDER BY COALESCE(i.created_ms,0) DESC, COALESCE(i.created_at,'') DESC, i.id DESC LIMIT 1""",
+               -- **الأحدث بتاريخ الفاتورة** مش بوقت الحفظ (قرار مينا ١ يناير): سطر قديم بيتسجل
+               -- النهاردة ما بيبقاش هو «آخر سعر شراء».
+               ORDER BY COALESCE(NULLIF(i.created_at,''),'') DESC, COALESCE(i.created_ms,0) DESC, i.id DESC LIMIT 1""",
             args,
         ).firstOrNull() ?: return null
         val price = (row[0] as? Number)?.toDouble() ?: 0.0
@@ -6383,16 +6397,16 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         }
     }
 
+    /**
+     * **تكلفة الصنف من أحدث فاتورة شراء بالتاريخ** (قرار مينا ١ يناير، ٧:٥١ و٧:٥٣).
+     *
+     * قبل كده كانت بتتكتب من السطر اللي في الإيد: فلو سجّلت شراء ٥ يناير **بعد** شراء ٢٠ يناير،
+     * كارت الصنف ياخد سعر ٥ يناير — وده غلط. القاعدة: **أقصى تاريخ فاتورة**، والسطر اللي
+     * بيتحفظ ما بياخدش أولوية على تاريخه. (لو التواريخ متساوية: الأعلى `created_ms`.)
+     */
     private fun applyPurchaseCost(type: String, lines: List<DraftLine>) {
         if (type != "purchase") return
-        for (l in lines) {
-            val pid = l.productId ?: continue
-            val f = if (l.unitFactor > 1.0) l.unitFactor else 1.0
-            val perPiece = Money.round2(l.price / f)
-            if (perPiece <= 0) continue
-            sql.exec("UPDATE products SET cost_price = ? WHERE id = ?", listOf(perPiece, pid))
-            updateRowInChunks("products", pid) { it.put("cost_price", perPiece) }
-        }
+        refreshPurchaseCost(lines.mapNotNull { it.productId })
     }
 
     /**
