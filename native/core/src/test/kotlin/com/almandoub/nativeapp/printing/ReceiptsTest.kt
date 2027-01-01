@@ -70,8 +70,9 @@ class ReceiptsTest {
             assertEquals(expected[i].value, kvs[i].value)
         }
         assertTrue(kvs[0].label.startsWith("الحساب السابق"))
-        assertEquals("1,000.00", kvs[0].value)
-        assertEquals("1,250.00", kvs[4].value)
+        // الأرقام بقت بتيجي من Paper.money ومعاها رمز العملة (Currency)، فبنقارن الرقم نفسه
+        assertTrue(kvs[0].value.startsWith("1,000.00"))
+        assertTrue(kvs[4].value.startsWith("1,250.00"))
         assertFalse("الورق مش بيطبع «الباقي»", doc.blocks.any { it is ReceiptDoc.Block.Kv && it.label == "الباقي" })
     }
 
@@ -93,8 +94,8 @@ class ReceiptsTest {
         assertEquals(2, items.size)
         assertEquals("سكر", items[0].name)
         assertEquals("2", items[0].qty)
-        assertEquals("100.00", items[0].price)
-        assertEquals("200.00", items[0].total)
+        assertTrue(items[0].price.startsWith("100.00"))
+        assertTrue(items[0].total.startsWith("200.00"))
         assertTrue(doc.blocks.last() is ReceiptDoc.Block.Cut)
         assertTrue("الورقة فيها عربي", doc.hasArabic())
 
@@ -117,7 +118,7 @@ class ReceiptsTest {
             createdAt = "2027-01-01T09:00:00+02:00",
         )
         val vDoc = Receipts.voucher(v, "محل")
-        assertTrue(vDoc.blocks.any { it is ReceiptDoc.Block.Kv && it.label == "المبلغ" && it.value == "300.00" })
+        assertTrue(vDoc.blocks.any { it is ReceiptDoc.Block.Kv && it.label == "المبلغ" && it.value.startsWith("300.00") })
         assertTrue(vDoc.blocks.any { it is ReceiptDoc.Block.Meta && it.text.contains("L-CR-0007") })
 
         val st = BackupStore.Statement(
@@ -138,10 +139,10 @@ class ReceiptsTest {
         val moves = sDoc.blocks.filterIsInstance<ReceiptDoc.Block.Movement>()
         assertEquals(2, moves.size)
         assertEquals("L-CS-0001", moves[0].number)
-        assertEquals("750.00", moves[0].balance)
+        assertTrue(moves[0].balance.startsWith("750.00"))
         assertEquals("سند", moves[1].label)
-        assertEquals("-300.00", moves[1].amount)
-        assertTrue(sDoc.blocks.any { it is ReceiptDoc.Block.Kv && it.label == "الرصيد الحالي" && it.value == "450.00" })
+        assertTrue(moves[1].amount.startsWith("-300.00"))
+        assertTrue(sDoc.blocks.any { it is ReceiptDoc.Block.Kv && it.label == "الرصيد الحالي" && it.value.startsWith("450.00") })
     }
 
     @Test
