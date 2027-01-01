@@ -36,6 +36,9 @@ class ItemEditActivity : ChildActivity() {
     private lateinit var qty: EditText
     private var saving = false
     private val newId = java.util.UUID.randomUUID().toString()
+    /** **عروض الكميات**: صفوف «من كمية + السعر» اللي على الشاشة دلوقتي. */
+    private lateinit var tiersBox: LinearLayout
+    private val tierRows = ArrayList<Pair<EditText, EditText>>()
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
@@ -115,6 +118,24 @@ class ItemEditActivity : ChildActivity() {
             setTextColor(Tokens.textMuted)
             setPadding(0, dp(8), 0, 0)
         })
+        // **عروض الكميات (شرائح سعرية)**: من كمية → سعر، والشرائح بالوحدة الصغرى.
+        // الشرائح مرتبة بالكمية عند الحفظ، والصنف اللي بلا شرائح سعره العادي زي ما هو.
+        root.addView(TextView(this).apply {
+            text = "عروض الكميات (شرائح سعرية)"
+            textSize = 16f
+            setTextColor(Tokens.textPrimary)
+            setPadding(0, dp(14), 0, 0)
+        })
+        root.addView(TextView(this).apply {
+            text = "من كمية → سعر الوحدة الصغرى. الكمية ١٢ و«من ١٠ ⇒ ٩» تبقى بسعر ٩، والكمية أقل من أول شريحة بسعرها العادي."
+            textSize = 12f
+            setTextColor(Tokens.textMuted)
+            setPadding(0, dp(4), 0, dp(4))
+        })
+        tiersBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(tiersBox)
+        root.addView(Tokens.action(this, "أضف شريحة").apply { setOnClickListener { tierRow() } })
+
         salePrice = field(root, "سعر البيع")
         costPrice = field(root, "سعر التكلفة")
         minQty = field(root, "حد الطلب")
@@ -158,6 +179,45 @@ class ItemEditActivity : ChildActivity() {
         costPrice.setText(Tokens.editNumber(d.costPrice))
         minQty.setText(Tokens.editNumber(d.minQty))
         qty.setText(Tokens.editNumber(d.stored))
+        for (t in d.tiers) tierRow(Tokens.editNumber(t.minQty), Tokens.editNumber(t.price))
+    }
+
+    /** صف شريحة: «من كمية» + «السعر» + شيل. */
+    private fun tierRow(minText: String = "", priceText: String = "") {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        val min = Tokens.field(this).apply {
+            hint = "من كمية"
+            textSize = 15f
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setText(minText)
+        }
+        val price = Tokens.field(this).apply {
+            hint = "السعر"
+            textSize = 15f
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setText(priceText)
+        }
+        row.addView(min, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(price, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(Tokens.action(this, "✕").apply {
+            setOnClickListener {
+                tiersBox.removeView(row)
+                tierRows.removeAll { it.first === min }
+            }
+        })
+        tiersBox.addView(row)
+        tierRows.add(min to price)
+    }
+
+    /** الشرائح من الشاشة: الشريحة اللي «من كمية» بتاعتها فاضية أو صفر بتتشال. */
+    private fun tiers(): List<BackupStore.QtyTier> = tierRows.mapNotNull { (m, p) ->
+        val min = Tokens.parseNumber(m.text) ?: 0.0
+        if (min <= 0.0) return@mapNotNull null
+        BackupStore.QtyTier(minQty = min, price = Tokens.parseNumber(p.text) ?: 0.0)
     }
 
     private fun num(e: EditText): Double = Tokens.parseNumber(e.text) ?: 0.0
@@ -180,6 +240,7 @@ class ItemEditActivity : ChildActivity() {
         costPrice = num(costPrice),
         minQty = num(minQty),
         qty = num(qty),
+        tiers = tiers(),
     )
 
     /** **المسح**: الكاميرا بترجّع الباركود والخانة بتتملى بيه — تقدر تعدّله قبل الحفظ. */

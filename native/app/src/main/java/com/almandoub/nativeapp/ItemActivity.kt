@@ -105,6 +105,13 @@ class ItemActivity : ChildActivity() {
             )
         )
         if (detail.minQty > 0) col.addView(row("حد الطلب", Paper.qtyText(detail.minQty)))
+        // **عروض الكميات**: الشرائح كما هي من كارت الصنف، مرتبة بالكمية.
+        if (detail.tiers.isNotEmpty()) {
+            col.addView(title("عروض الكميات"))
+            for (t in detail.tiers) {
+                col.addView(row("من " + Paper.qtyText(t.minQty), Paper.money(t.price)))
+            }
+        }
         when {
             detail.onHand <= 0.0 -> col.addView(warn("خلص من المخزون"))
             detail.minQty > 0 && detail.onHand <= detail.minQty -> col.addView(warn("وصل حد الطلب"))

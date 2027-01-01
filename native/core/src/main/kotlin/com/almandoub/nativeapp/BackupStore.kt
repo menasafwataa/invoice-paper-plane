@@ -54,7 +54,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         /** إصدار شكل القاعدة. لو الموجود على الجهاز بنفس الرقم، مش بنعيد إنشاء الجداول كل فتحة. */
         const val SCHEMA_VERSION = 15
 
-        /** إصدار الإضافات اللي بتتحط على قاعدة موجودة من غير مسح (مستويات الوحدة ٣ و٤ + `settings` + الباركود + الضريبة). */
+        /** إصدار الإضافات اللي بتتحط على قاعدة موجودة من غير مسح (مستويات الوحدة ٣ و٤ + `settings` + الباركود + الضريبة + عروض الكميات). */
         const val ADDITIONS = "4"
 
         /** إصدار فهرس بحث الأطراف — لو اتغيّر، الفهرس بيتبني من جديد أول بحث. */
@@ -156,6 +156,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         for (t in listOf("invoices", "invoice_items", "parties", "payments", "products", "stock_movements", "price_lists", "price_list_prices")) {
             if (t in chunkTables || (t == "parties" && hasParties)) sql.exec("DELETE FROM $t")
         }
+        // شرائح الكميات مشتقة من صفوف الأصناف: بتتبني تاني معاهم.
+        if ("products" in chunkTables) sql.exec("DELETE FROM product_qty_tiers")
         if ("invoices" in chunkTables) sql.exec("DELETE FROM invoice_raw")
         if ("invoice_items" in chunkTables) sql.exec("DELETE FROM item_chunk")
         for (r in sql.query("SELECT tbl, seq, data FROM chunks ORDER BY tbl, seq")) {
@@ -381,6 +383,15 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 list_id TEXT, product_id TEXT, price REAL, PRIMARY KEY(list_id, product_id)
             )"""
         )
+        // **عروض الكميات (شرايح سعرية)**: كل صنف له شرائح «من كمية» + «السعر» بالوحدة الصغرى.
+        // الجدول ده مشتق من صف الصنف في `chunks` (`qty_tiers`) — النسخة الأصلية تفضل في الملف،
+        // فالتصدير والاستيراد بياخدوها معاهم من غير جدول زيادة في النسخة الاحتياطية.
+        sql.exec(
+            """CREATE TABLE IF NOT EXISTS product_qty_tiers (
+                product_id TEXT NOT NULL, min_qty REAL NOT NULL, price REAL NOT NULL,
+                PRIMARY KEY(product_id, min_qty)
+            )"""
+        )
         // **رسائل واتساب مجدولة**: نص جاهز لطرف في وقت محدد. البرنامج بيفضل ينبّه في وقته،
         // والمستخدم بيدوس على الرسالة فتفتح واتساب بالنص — أندرويد ما بيسمحش لتطبيق يبعت
         // واتساب لوحده من غير واتساب بزنس.
@@ -400,6 +411,13 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         // **إعدادات البرنامج** (مفتاح/قيمة): رمز العملة وغيره. جدول لوحده، مش `meta`،
         // عشان يبقى إعداد بيقراه المستخدم مش حاجة داخلية للقاعدة.
         sql.exec("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
+        // **عروض الكميات**: جدول جديد على قاعدة موجودة — إنشاء بس، مفيش مسح ولا تغيير في أي صنف.
+        sql.exec(
+            """CREATE TABLE IF NOT EXISTS product_qty_tiers (
+                product_id TEXT NOT NULL, min_qty REAL NOT NULL, price REAL NOT NULL,
+                PRIMARY KEY(product_id, min_qty)
+            )"""
+        )
         // **الأعمدة الأولى**: الجداول القديمة بتاخد الأعمدة الناقصة قبل بناء الفهارس.
         ensureColumns()
         ensureAdditions()
@@ -746,6 +764,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
 
     private fun projectProduct(row: JSONObject, id: String?) {
         if (id == null) return
+        projectTiers(row, id)
         sql.exec(
             "INSERT OR REPLACE INTO products(id, name, code, barcode, qty, sale_price, cost_price, unit, min_qty, unit2_name, unit2_factor, unit2_price, " +
                 "unit3_name, unit3_factor, unit3_price, unit4_name, unit4_factor, unit4_price) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -757,6 +776,24 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 str(row, "unit4_name"), num(row, "unit4_factor"), num(row, "unit4_price"),
             ),
         )
+    }
+
+    /**
+     * **شرائح الكمية من صف الصنف**: الصف هو الأصل، والجدول ده نسخة مقروءة بسرعة.
+     * صف مفيهوش `qty_tiers` ⇒ الصنف بلا شرائح، وسعره العادي زي ما هو بالحرف.
+     */
+    private fun projectTiers(row: JSONObject, id: String) {
+        sql.exec("DELETE FROM product_qty_tiers WHERE product_id = ?", listOf(id))
+        val arr = row.optJSONArray("qty_tiers") ?: return
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val min = Money.round2(o.optDouble("min_qty", 0.0))
+            if (min <= 0.0) continue
+            sql.exec(
+                "INSERT OR REPLACE INTO product_qty_tiers(product_id, min_qty, price) VALUES(?,?,?)",
+                listOf(id, min, Money.round2(o.optDouble("price", 0.0))),
+            )
+        }
     }
 
     /**
@@ -1051,6 +1088,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val minQty: Double = 0.0,
         /** الكمية المخزّنة وقت الإنشاء (الافتتاحي) — بتتغيّر بالجرد وبحركات المستندات. */
         val qty: Double = 0.0,
+        /** **عروض الكميات**: شرائح «من كمية → سعر» بالوحدة الصغرى. فاضية = الصنف سعره العادي. */
+        val tiers: List<QtyTier> = emptyList(),
     )
 
     private fun itemJson(id: String, draft: ItemDraft): JSONObject {
@@ -1071,6 +1110,16 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         o.put("cost_price", Money.round2(draft.costPrice))
         o.put("min_qty", Money.round2(draft.minQty))
         o.put("qty", Money.round2(draft.qty))
+        // **عروض الكميات**: بتتكتب بس لو فيه شرائح — الصنف اللي بلا شرائح صفه يفضل بنفس
+        // الحقول القديمة بالحرف، فمفيش تغيير في أي صنف موجود ولا في ملف مينا.
+        val tiers = QtyTiers.normalize(draft.tiers.map { QtyTiers.Tier(it.minQty, it.price) })
+        if (tiers.isNotEmpty()) {
+            val arr = JSONArray()
+            for (t in tiers) {
+                arr.put(JSONObject().put("min_qty", Money.round2(t.minQty)).put("price", Money.round2(t.price)))
+            }
+            o.put("qty_tiers", arr)
+        }
         o.put("source", "native")
         return o
     }
@@ -3426,6 +3475,34 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         return Money.round2(base * f)
     }
 
+    // ---------------------------------------------------------------- عروض الكميات (شرائح سعرية)
+
+    /** شريحة سعرية واحدة: «من كمية» (بالوحدة الصغرى) + السعر. */
+    data class QtyTier(val minQty: Double, val price: Double)
+
+    /** شرائح الصنف مرتبة بالكمية — من الجدول المشتق من صف الصنف. */
+    fun qtyTiers(productId: String): List<QtyTier> = sql.query(
+        "SELECT min_qty, price FROM product_qty_tiers WHERE product_id = ? ORDER BY min_qty",
+        listOf(productId),
+    ).map { QtyTier((it[0] as? Number)?.toDouble() ?: 0.0, (it[1] as? Number)?.toDouble() ?: 0.0) }
+
+    /** سعر الشريحة المطبقة على كمية **بالوحدة الصغرى**. مفيش شريحة مطبقة ⇒ `null` (السعر العادي). */
+    fun tierPrice(productId: String, baseQty: Double): Double? =
+        QtyTiers.priceFor(qtyTiers(productId).map { QtyTiers.Tier(it.minQty, it.price) }, baseQty)
+
+    /**
+     * **سعر سطر البيع من الشرائح**: الكمية بالوحدة المختارة × معاملها = الكمية الأساسية،
+     * والشريحة بتحدد سعر الوحدة الصغرى، والسطر بياخد السعر × المعامل (المعامل جوّه السعر).
+     */
+    fun tierLinePrice(productId: String, qty: Double, factor: Double): Double? {
+        val f = if (factor > 1.0) factor else 1.0
+        return QtyTiers.linePrice(
+            qtyTiers(productId).map { QtyTiers.Tier(it.minQty, it.price) },
+            qty * f,
+            f,
+        )
+    }
+
     /** **إضافة قايمة**: صف في الملف + الجدول. */
     fun savePriceList(name: String, isDefault: Boolean = false, id: String = java.util.UUID.randomUUID().toString()): String {
         val exists = sql.query("SELECT 1 FROM price_lists WHERE id = ? LIMIT 1", listOf(id)).isNotEmpty()
@@ -4621,6 +4698,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val costPrice: Double = 0.0,
         /** الباركود المسجّل على الصنف — خانة التعديل بتقراها. */
         val barcode: String? = null,
+        /** **عروض الكميات** على كارت الصنف. */
+        val tiers: List<QtyTier> = emptyList(),
     )
 
     fun itemDetail(id: String): ItemDetail? {
@@ -4705,6 +4784,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             unit4Factor = (head[19] as? Number)?.toDouble() ?: 0.0,
             unit4Price = (head[20] as? Number)?.toDouble() ?: 0.0,
             barcode = head[21] as? String,
+            tiers = qtyTiers(id),
         )
     }
 
