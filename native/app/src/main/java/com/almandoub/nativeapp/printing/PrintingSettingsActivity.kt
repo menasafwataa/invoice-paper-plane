@@ -103,6 +103,7 @@ class PrintingSettingsActivity : ChildActivity() {
         )
 
         col.addView(printerCard(config))
+        col.addView(sheetCard(config))
         col.addView(profileCard(config))
         col.addView(testCard(config))
         setContentView(ScrollView(this).apply { addView(col) })
@@ -255,6 +256,7 @@ class PrintingSettingsActivity : ChildActivity() {
             language = f.language,
             width = width,
             dots = custom,
+            device = f.device,
         )
         PrinterStore.save(this, profile)
         Toast.makeText(this, "الطابعة اتظبطت: " + f.name, Toast.LENGTH_SHORT).show()
@@ -583,6 +585,96 @@ class PrintingSettingsActivity : ChildActivity() {
                 )
             )
         }
+        return card
+    }
+
+    // ---------------------------------------------------------------- ورق A4
+
+    /**
+     * **ورق A4/A5**: نوع تاني جانب الطابعة الحرارية. بيطبع من نفس ورقة `Paper` (فاتورة · سند ·
+     * كشف) بس على ورق مكتب: على الشبكة بـIPP مباشرة، أو على USB بشاشة الطباعة.
+     */
+    private fun sheetCard(config: PrinterConfig): LinearLayout {
+        val card = Tokens.card(this)
+        card.addView(Tokens.labelView(this, "نوع الطابعة"))
+        for (device in DeviceClass.values()) {
+            val selected = config.device == device
+            card.addView(
+                Tokens.action(this, (if (selected) "✓ " else "") + device.label, primary = selected).apply {
+                    setOnClickListener {
+                        PrinterStore.update(this@PrintingSettingsActivity) { it.copy(device = device) }
+                        build()
+                    }
+                }
+            )
+        }
+        if (config.device == DeviceClass.THERMAL) {
+            card.addView(Tokens.captionView(this, "الإيصالات الحراري هي الافتراضي — الإعدادات تحت بتاعتها."))
+            return card
+        }
+        card.addView(Tokens.captionView(this, "الورقة بتتطبع من نفس «ورقة A4» بتاعة البرنامج: نفس السطور والأرقام واللوجو."))
+
+        card.addView(Tokens.labelView(this, "مقاس الورق").apply { setPadding(0, 8, 0, 0) })
+        for (size in SheetSize.values()) {
+            val selected = config.sheetSize == size
+            card.addView(
+                Tokens.action(this, (if (selected) "✓ " else "") + size.label, primary = selected).apply {
+                    setOnClickListener {
+                        PrinterStore.update(this@PrintingSettingsActivity) { it.copy(sheetSize = size) }
+                        build()
+                    }
+                }
+            )
+        }
+
+        card.addView(Tokens.labelView(this, "الاتجاه").apply { setPadding(0, 8, 0, 0) })
+        for (orientation in SheetOrientation.values()) {
+            val selected = config.sheetOrientation == orientation
+            card.addView(
+                Tokens.action(this, (if (selected) "✓ " else "") + orientation.label, primary = selected).apply {
+                    setOnClickListener {
+                        PrinterStore.update(this@PrintingSettingsActivity) { it.copy(sheetOrientation = orientation) }
+                        build()
+                    }
+                }
+            )
+        }
+
+        card.addView(Tokens.labelView(this, "الهامش (مم)").apply { setPadding(0, 8, 0, 0) })
+        val margin = Tokens.field(this, "12", InputType.TYPE_CLASS_NUMBER).apply {
+            setText(config.marginMm.toString())
+            textSize = 15f
+        }
+        card.addView(margin)
+        card.addView(Tokens.action(this, "احفظ الهامش").apply {
+            setOnClickListener {
+                val value = margin.text.toString().trim().toIntOrNull() ?: 12
+                PrinterStore.update(this@PrintingSettingsActivity) { it.copy(marginMm = value.coerceIn(0, 40)) }
+                build()
+            }
+        })
+        card.addView(Tokens.captionView(this, "الصفحة: " + Sheet.page(config).widthPt + "×" + Sheet.page(config).heightPt + " نقطة."))
+
+        card.addView(Tokens.action(this, "طباعة A4 تجريبية", primary = true).apply {
+            setOnClickListener {
+                val html = """
+                    <html dir="rtl"><head><meta charset="utf-8">
+                    <style>
+                      body { font-family: sans-serif; font-size: 13px; }
+                      h2 { margin: 0 0 6px 0; }
+                      .box { border: 2px solid #000; height: 120px; margin: 10px 0; }
+                    </style></head><body>
+                    <h2>${StoreInfo.name(this@PrintingSettingsActivity)}</h2>
+                    <div>طباعة تجريبية — ورقة ${config.sheetSize.label}</div>
+                    <div>العربية: فاتورة تجريبية · English: printer test · 1234567890</div>
+                    <div class="box"></div>
+                    <div>لو المربع طالع كامل مش مقطوع، المقاس والهوامش مظبوطين.</div>
+                    </body></html>
+                """.trimIndent()
+                SheetAction.print(this@PrintingSettingsActivity, html, "a4-test")
+            }
+        })
+        card.addView(Tokens.captionView(this, "لو الطابعة على الشبكة بيتبعت لها PDF على طول (IPP ٦٣١، ولو مش متاح ٩١٠٠). على USB بتظهر شاشة الطباعة."))
         return card
     }
 

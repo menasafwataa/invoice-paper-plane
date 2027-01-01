@@ -13,6 +13,7 @@ import android.widget.TextView
 import com.almandoub.nativeapp.printing.PrintAction
 import com.almandoub.nativeapp.printing.PrinterStore
 import com.almandoub.nativeapp.printing.Receipts
+import com.almandoub.nativeapp.printing.SheetAction
 
 /**
  * شاشة الفاتورة: الرأس والبنود والأرقام — كل رقم منها جاي من طبقة الرقم الواحد (`BackupStore`)،
@@ -229,18 +230,13 @@ class InvoiceActivity : ChildActivity() {
         startActivity(android.content.Intent.createChooser(intent, "مشاركة الفاتورة"))
     }
 
+    /**
+     * **ورقة A4**: شاشة طباعة الموبايل (زي دلوقتي) أو طابعة A4 متسجلة في بروفايل الطباعة —
+     * الورقة نفسها، والأرقام من `Paper` واحدة.
+     */
     private fun printInvoice(detail: BackupStore.InvoiceDetail) {
         val html = Paper.printHtml(detail, StoreInfo.name(this), StoreInfo.phone(this))
-        val web = android.webkit.WebView(this)
-        web.settings.javaScriptEnabled = false
-        web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
-        web.webViewClient = object : android.webkit.WebViewClient() {
-            override fun onPageFinished(view: android.webkit.WebView, url: String) {
-                val pm = getSystemService(android.content.Context.PRINT_SERVICE) as android.print.PrintManager
-                val adapter = view.createPrintDocumentAdapter("invoice-${detail.number}")
-                pm.print("فاتورة ${detail.number}", adapter, null)
-            }
-        }
+        SheetAction.print(this, html, "invoice-" + detail.number)
     }
 
     /**

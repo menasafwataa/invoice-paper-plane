@@ -92,6 +92,25 @@ object PrinterGuess {
         }
     }
 
+    /**
+     * **حرارية ولا ورق؟** المنفذ ٦٣١ (IPP) مفتوح = طابعة ورق أكيد. وغير كده من الاسم: أسماء
+     * طابعات المكتب (ليزر/إنك جيت) بتدل على ورق، وأسماء الليبل (QL) بتفضل حرارية.
+     */
+    fun deviceOf(name: String, ippOpen: Boolean = false): DeviceClass {
+        if (ippOpen) return DeviceClass.SHEET
+        val n = name.lowercase()
+        if (n.contains("ql-") || n.contains("zq") || n.contains("thermal") || n.contains("receipt")) {
+            return DeviceClass.THERMAL
+        }
+        val sheetNames = listOf(
+            "laserjet", "officejet", "ecotank", "pixma", "deskjet", "imageclass", "workforce",
+            "pagewide", "laser", "mfc-", "dcp-", "hl-", "a4", "a5",
+            // إبسون إيكو تانك: ET-2710 · ET-4750 ...
+            "et-2", "et-4", "et-5", "et-8",
+        )
+        return if (sheetNames.any { n.contains(it) }) DeviceClass.SHEET else DeviceClass.THERMAL
+    }
+
     /** عرض الورق من الاسم لو مكتوب فيه ٥٨ أو ٨٠. */
     fun dotsOf(name: String, kind: PrinterKind = kindOf(name)): Int {
         val n = name.lowercase()

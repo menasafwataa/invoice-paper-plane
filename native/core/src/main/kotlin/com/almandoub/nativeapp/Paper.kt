@@ -105,6 +105,44 @@ object Paper {
     }
 
     /**
+     * **سند على ورقة A4** — نفس سطور السند الحراري (`Receipts.voucher`) بالحرف: الطرف والمبلغ
+     * والطريقة وربطه بالفاتورة، وكل الأرقام من `money` واحدة.
+     */
+    fun voucherHtml(
+        v: BackupStore.Voucher,
+        storeName: String,
+        storePhone: String = "",
+        invoiceNumber: String? = null,
+    ): String {
+        val kind = if (v.direction == "out") "سند صرف" else "سند قبض"
+        val number = if (v.number.isBlank()) "بدون رقم" else v.number
+        val rows = StringBuilder()
+        rows.append("<tr><td>الطرف</td><td>${esc(v.partyName)}</td></tr>")
+        rows.append("<tr><td>المبلغ</td><td><b>${money(v.amount)}</b></td></tr>")
+        rows.append("<tr><td>الطريقة</td><td>${esc(v.method ?: "نقدي")}</td></tr>")
+        if (!invoiceNumber.isNullOrBlank()) {
+            rows.append("<tr><td>مربوط بفاتورة</td><td><span dir=\"ltr\">${esc(invoiceNumber)}</span></td></tr>")
+        }
+        return """
+            <html dir="rtl"><head><meta charset="utf-8">
+            <style>
+              @page { size: A4; margin: 12mm; }
+              body { font-family: sans-serif; font-size: 13px; color: #000; }
+              h2 { margin: 0 0 6px 0; }
+              table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+              td { border-bottom: 1px solid #ccc; padding: 5px; text-align: right; }
+            </style></head><body>
+            <h2>${esc(storeName.ifBlank { "سند" })}</h2>
+            ${if (storePhone.isNotBlank()) "<div>ت: <span dir=\"ltr\">" + esc(storePhone) + "</span></div>" else ""}
+            <div>$kind <span dir=\"ltr\">${esc(number)}</span></div>
+            <div>التاريخ: ${esc(dateText(v.createdAt))}</div>
+            <table>$rows</table>
+            <div style="margin-top:10px">شكرًا لتعاملكم معنا</div>
+            </body></html>
+        """.trimIndent()
+    }
+
+    /**
      * **إيصال حراري ٨٠ مم**: عرض الورق اللي المندوب شايله، نفس أرقام الورقة A4 بالحرف —
      * الاتنين بيقروا من `accountLines`، فمستحيل يختلفوا.
      */

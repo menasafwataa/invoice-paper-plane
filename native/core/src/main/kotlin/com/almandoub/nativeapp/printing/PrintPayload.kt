@@ -39,6 +39,10 @@ object PrintPayload {
     }
 
     fun build(doc: ReceiptDoc, config: PrinterConfig, rasterizer: Rasterizer?): Job {
+        // **حارس المسار**: طابعة الورق بتطبع PDF من ورقة `Paper` نفسها، مش أوامر حرارية.
+        if (config.device == DeviceClass.SHEET) {
+            throw IllegalStateException("الطابعة دي طابعة ورق (A4/A5) — بتطبع من ورقة البرنامج مباشرة، مش أوامر إيصال حراري.")
+        }
         val dots = config.dotsSafe
         return when (config.language) {
             PrinterLanguage.ESC_POS -> escpos(doc, config, rasterizer, dots)

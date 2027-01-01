@@ -1,0 +1,117 @@
+package com.almandoub.nativeapp.printing
+
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.URL
+
+/**
+ * **طباعة ورقة A4 على الشبكة** — من غير إنترنت ومن غير أي خدمة سحابية: التليفون بيكلم الطابعة
+ * على نفس الواي فاي.
+ *
+ * - **IPP** (منفذ ٦٣١): بروتوكول الطباعة القياسي (RFC 8010/8011). بنبعت عملية `Print-Job` ومعاها
+ *   الورقة PDF. ده اللي طابعات المكتب (HP · إبسون · كانون · براذر) بتفهمه.
+ * - **Raw 9100**: لو الطابعة بتقبل PDF/PCL على منفذ الطباعة الخام، بنبعت الـPDF زي ما هو.
+ */
+object IppClient {
+
+    private const val IPP_PRINT_JOB = 0x0002
+    private const val TAG_OPERATION_ATTRIBUTES = 0x01
+    private const val TAG_END_OF_ATTRIBUTES = 0x03
+    private const val TAG_CHARSET = 0x47
+    private const val TAG_NATURAL_LANGUAGE = 0x48
+    private const val TAG_URI = 0x45
+    private const val TAG_NAME = 0x42
+    private const val TAG_MIME = 0x49
+
+    /** نتيجة الإرسال: المسار اللي نجح ورسالة عربي للمندوب. */
+    data class Sent(val ok: Boolean, val message: String, val via: String = "")
+
+    /**
+     * بيبعت الـPDF للطابعة: IPP الأول، ولو فشل بيدوس على Raw 9100 (لو الطابعة بتقبل PDF).
+     */
+    fun send(host: String, port: Int, pdf: ByteArray, jobName: String): Sent {
+        val ipp = try {
+            val status = printJob(host, port, pdf, jobName)
+            if (status == 0) return Sent(true, "اتطبعت على الطابعة", "IPP")
+            Sent(false, "الطابعة رفضت الشغل (IPP $status)", "IPP")
+        } catch (e: IOException) {
+            Sent(false, "مش قادر أوصل للطابعة على $host:$port — اتأكد إنها على نفس الواي فاي.", "IPP")
+        }
+        // مسار تاني: الطباعة الخام
+        return try {
+            Socket().use { socket ->
+                socket.tcpNoDelay = true
+                socket.connect(InetSocketAddress(host, 9100), 5000)
+                socket.soTimeout = 10000
+                socket.getOutputStream().use { out ->
+                    out.write(pdf)
+                    out.flush()
+                }
+            }
+            Sent(true, "اتبعتت للطابعة على المنفذ ٩١٠٠", "RAW")
+        } catch (e: IOException) {
+            Sent(false, ipp.message + " وجربت المنفذ ٩١٠٠ كمان: مش متاح.", "RAW")
+        }
+    }
+
+    /** IPP Print-Job. بيرجّع كود الحالة: ٠ = نجح. */
+    fun printJob(host: String, port: Int, pdf: ByteArray, jobName: String): Int {
+        val printerUri = "ipp://$host:$port/ipp/print"
+        val body = request(printerUri, jobName, pdf)
+        val connection = (URL("http://$host:$port/ipp/print").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 5000
+            readTimeout = 15000
+            setRequestProperty("Content-Type", "application/ipp")
+            setFixedLengthStreamingMode(body.size)
+        }
+        try {
+            connection.outputStream.use { it.write(body) }
+            val code = connection.responseCode
+            if (code !in 200..299) throw IOException("HTTP $code")
+            val response = connection.inputStream.use { it.readBytes() }
+            return statusCode(response)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /** كود الحالة في أول ٤ بايت من رد IPP (رقمين، كل واحد بايت). */
+    fun statusCode(response: ByteArray): Int {
+        if (response.size < 4) return -1
+        return ((response[2].toInt() and 0xFF) shl 8) or (response[3].toInt() and 0xFF)
+    }
+
+    /** جسم طلب Print-Job: رأس IPP + الـPDF. */
+    fun request(printerUri: String, jobName: String, pdf: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream(pdf.size + 256)
+        // النسخة ٢٫٠ · العملية Print-Job · رقم الطلب
+        out.write(byteArrayOf(0x02, 0x00, 0x00, IPP_PRINT_JOB.toByte(), 0x00, 0x00, 0x00, 0x01))
+        out.write(TAG_OPERATION_ATTRIBUTES)
+        attribute(out, TAG_CHARSET, "attributes-charset", "utf-8")
+        attribute(out, TAG_NATURAL_LANGUAGE, "attributes-natural-language", "ar")
+        attribute(out, TAG_URI, "printer-uri", printerUri)
+        attribute(out, TAG_NAME, "requesting-user-name", "almandoub")
+        attribute(out, TAG_NAME, "job-name", jobName.ifBlank { "almandoub" })
+        attribute(out, TAG_MIME, "document-format", "application/pdf")
+        out.write(TAG_END_OF_ATTRIBUTES)
+        out.write(pdf)
+        return out.toByteArray()
+    }
+
+    private fun attribute(out: ByteArrayOutputStream, tag: Int, name: String, value: String) {
+        val nameBytes = name.toByteArray(Charsets.US_ASCII)
+        val valueBytes = value.toByteArray(Charsets.UTF_8)
+        out.write(tag)
+        out.write((nameBytes.size ushr 8) and 0xFF)
+        out.write(nameBytes.size and 0xFF)
+        out.write(nameBytes)
+        out.write((valueBytes.size ushr 8) and 0xFF)
+        out.write(valueBytes.size and 0xFF)
+        out.write(valueBytes)
+    }
+}

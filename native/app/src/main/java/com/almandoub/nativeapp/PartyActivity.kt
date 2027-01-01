@@ -14,6 +14,7 @@ import android.widget.TextView
 import com.almandoub.nativeapp.printing.PrintAction
 import com.almandoub.nativeapp.printing.PrinterStore
 import com.almandoub.nativeapp.printing.Receipts
+import com.almandoub.nativeapp.printing.SheetAction
 
 /** كشف حساب طرف واحد: افتتاحي، حركات بالترتيب، ورصيد بعد كل حركة. */
 class PartyActivity : ChildActivity() {
@@ -118,6 +119,21 @@ class PartyActivity : ChildActivity() {
                         pm.print("كشف ${st.name}", view.createPrintDocumentAdapter("statement-thermal"), null)
                     }
                 }
+            }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        actions.addView(Tokens.action(this, "").apply {
+            text = "كشف A4"
+            setOnClickListener {
+                // **نفس الكشف** اللي بيطلع على الحرارية، بس على ورقة A4 (شاشة الموبايل أو طابعة مسجلة).
+                SheetAction.print(
+                    this@PartyActivity,
+                    com.almandoub.nativeapp.Paper.statementHtml(
+                        st,
+                        StoreInfo.name(this@PartyActivity),
+                        StoreInfo.phone(this@PartyActivity),
+                    ),
+                    "statement-" + st.name,
+                )
             }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         actions.addView(Tokens.action(this, "").apply {

@@ -39,6 +39,8 @@ class PrinterFinder(private val context: Context) {
         val kind: PrinterKind,
         val language: PrinterLanguage,
         val dots: Int,
+        /** حرارية للإيصالات، أو طابعة ورق A4/A5 (منفذ IPP ٦٣١ مفتوح أو اسم طابعة مكتب). */
+        val device: DeviceClass = DeviceClass.THERMAL,
     ) {
         val typeLabel: String
             get() = when (transport) {
@@ -46,7 +48,7 @@ class PrinterFinder(private val context: Context) {
                 Transport.BLE -> "BLE"
                 Transport.NETWORK -> "شبكة"
                 Transport.USB -> "USB"
-            } + " · " + kind.label
+            } + " · " + if (device == DeviceClass.SHEET) "ورق A4/A5" else kind.label
     }
 
     private val seen = Collections.synchronizedSet(HashSet<String>())
@@ -246,13 +248,12 @@ class PrinterFinder(private val context: Context) {
             val host = "$prefix.$i"
             pool.execute {
                 if (!running.get()) return@execute
-                try {
-                    Socket().use { socket ->
-                        socket.tcpNoDelay = true
-                        socket.connect(InetSocketAddress(host, 9100), 300)
-                    }
-                    reportOf("طابعة شبكة $host", host, Transport.NETWORK, report)
-                } catch (ignored: Throwable) {
+                // **٦٣١ = طابعة ورق** (IPP) و٩١٠٠ = طباعة خام. أي واحد فيهم مفتوح = طابعة على الشبكة.
+                val ippOpen = reachable(host, 631)
+                val rawOpen = reachable(host, 9100)
+                if (ippOpen || rawOpen) {
+                    val name = if (ippOpen) "طابعة ورق $host" else "طابعة شبكة $host"
+                    reportOf(name, host, Transport.NETWORK, report, ippOpen)
                 }
             }
         }
@@ -261,6 +262,16 @@ class PrinterFinder(private val context: Context) {
             pool.awaitTermination(12, java.util.concurrent.TimeUnit.SECONDS)
         } catch (ignored: InterruptedException) {
         }
+    }
+
+    private fun reachable(host: String, port: Int): Boolean = try {
+        Socket().use { socket ->
+            socket.tcpNoDelay = true
+            socket.connect(InetSocketAddress(host, port), 300)
+        }
+        true
+    } catch (e: Throwable) {
+        false
     }
 
     private fun localIpv4(): String? {
@@ -281,8 +292,15 @@ class PrinterFinder(private val context: Context) {
 
     // ---------------------------------------------------------------- مشترك
 
-    private fun reportOf(name: String, address: String, transport: Transport, report: (Found) -> Unit) {
+    private fun reportOf(
+        name: String,
+        address: String,
+        transport: Transport,
+        report: (Found) -> Unit,
+        ippOpen: Boolean = false,
+    ) {
         val kind = PrinterGuess.kindOf(name)
+        val device = PrinterGuess.deviceOf(name, ippOpen)
         report(
             Found(
                 name = name,
@@ -291,6 +309,7 @@ class PrinterFinder(private val context: Context) {
                 kind = kind,
                 language = kind.language,
                 dots = PrinterGuess.dotsOf(name, kind),
+                device = device,
             )
         )
     }

@@ -15,6 +15,7 @@ import android.widget.TextView
 import com.almandoub.nativeapp.printing.PrintAction
 import com.almandoub.nativeapp.printing.PrinterStore
 import com.almandoub.nativeapp.printing.Receipts
+import com.almandoub.nativeapp.printing.SheetAction
 
 /**
  * **سند قبض أو صرف**: الطرف والمبلغ والطريقة والتاريخ، وممكن يتربط بفاتورة.
@@ -129,6 +130,19 @@ class VoucherActivity : ChildActivity() {
 
         root.addView(Tokens.action(this, "احفظ", primary = true).apply { setOnClickListener { save() } })
         if (voucherId != null) {
+            root.addView(Tokens.action(this, "ورقة A4").apply {
+                setOnClickListener {
+                    val id = voucherId ?: return@setOnClickListener
+                    val v = runCatching { db.voucher(id) }.getOrNull() ?: return@setOnClickListener
+                    val linked = v.invoiceId?.let { runCatching { db.invoiceNumber(it) }.getOrNull() }
+                    // نفس سطور السند الحراري — الورقة الكبيرة من `Paper.voucherHtml`.
+                    SheetAction.print(
+                        this@VoucherActivity,
+                        com.almandoub.nativeapp.Paper.voucherHtml(v, StoreInfo.name(this@VoucherActivity), StoreInfo.phone(this@VoucherActivity), linked),
+                        "voucher-" + v.number,
+                    )
+                }
+            })
             root.addView(Tokens.action(this, "طباعة السند").apply {
                 setOnClickListener { printVoucher() }
             })

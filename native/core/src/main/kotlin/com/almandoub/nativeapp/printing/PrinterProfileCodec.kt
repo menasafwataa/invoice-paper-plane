@@ -25,6 +25,10 @@ object PrinterProfileCodec {
             "speed" to config.speed.name,
             "density" to config.density.name,
             "upsideDown" to config.upsideDown.toString(),
+            "device" to config.device.name,
+            "sheetSize" to config.sheetSize.name,
+            "sheetOrientation" to config.sheetOrientation.name,
+            "marginMm" to config.marginMm.toString(),
         )
         return lines.joinToString("\n") { it.first + "=" + it.second }
     }
@@ -52,6 +56,10 @@ object PrinterProfileCodec {
             speed = enumOr(map["speed"], PrintSpeed.DEFAULT),
             density = enumOr(map["density"], PrintDensity.DEFAULT),
             upsideDown = map["upsideDown"]?.toBooleanStrictOrNull() ?: false,
+            device = enumOr(map["device"], DeviceClass.THERMAL),
+            sheetSize = enumOr(map["sheetSize"], SheetSize.A4),
+            sheetOrientation = enumOr(map["sheetOrientation"], SheetOrientation.PORTRAIT),
+            marginMm = map["marginMm"]?.toIntOrNull() ?: 12,
         )
     }
 

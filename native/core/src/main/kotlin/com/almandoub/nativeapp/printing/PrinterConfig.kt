@@ -62,6 +62,12 @@ data class PrinterConfig(
     val density: PrintDensity = PrintDensity.DEFAULT,
     /** اقلب الصورة ١٨٠° — للطابعات اللي بتطلع الورقة مقلوبة. */
     val upsideDown: Boolean = false,
+    /** نوع الطابعة: حرارية للإيصالات، أو ورق A4/A5. */
+    val device: DeviceClass = DeviceClass.THERMAL,
+    val sheetSize: SheetSize = SheetSize.A4,
+    val sheetOrientation: SheetOrientation = SheetOrientation.PORTRAIT,
+    /** هامش الورقة بالمليمتر (طابعة الورق بس). */
+    val marginMm: Int = 12,
 ) {
     val copiesSafe: Int get() = copies.coerceIn(1, 5)
 
