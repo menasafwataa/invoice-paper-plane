@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume
 import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -72,6 +73,13 @@ class EncryptedDbGuardTest {
                 "الرسالة تقول السبب: ${e.message}",
                 e.message?.contains("مفتاح تشفير القاعدة") == true,
             )
+        } catch (e: UnsatisfiedLinkError) {
+            // **مكتبة SQLCipher مش بتتحمّل على الـJVM**: الفحص نفسه مقيس في
+            // `the_lost_key_rule_blocks_before_any_key_is_generated` من غير المكتبة، والتست ده
+            // بيكمّل على جهاز حقيقي. تست بيفشل في CI بيتعمله تجاوز، وده أخطر من إنه يتخطى.
+            Assume.assumeNoException("SQLCipher مش متاحة في بيئة الاختبار", e)
+        } catch (e: NoClassDefFoundError) {
+            Assume.assumeNoException("SQLCipher مش متاحة في بيئة الاختبار", e)
         } finally {
             try { file.delete() } catch (ignored: Throwable) {}
         }
@@ -87,6 +95,36 @@ class EncryptedDbGuardTest {
      * من الشاشات — تعليق في أول فتحة. دلوقتي الشغل بيروح خيط واحد مخصص، والـmain thread بيستنى
      * النتيجة بمهلة.
      */
+    /**
+     * **القاعدة المشفّرة من غير مفتاح ما تتفتحش وما يتولّدش مفتاح جديد** — من غير مكتبة تشفير.
+     *
+     * الدالة اللي بتقرر ده نقيّة (`EncryptedDb.lostKeyMessage`)، فبتتفحص هنا على الـJVM، والتست
+     * اللي فوق بيكمّل نفس القرار على المسار الحقيقي لما المكتبة تكون موجودة.
+     */
+    @Test
+    fun the_lost_key_rule_blocks_before_any_key_is_generated() {
+        assertTrue(
+            "قاعدة مشفّرة + مفيش مفتاح = منع",
+            EncryptedDb.lostKeyMessage(fileExists = true, encrypted = true, storedKey = null) != null,
+        )
+        assertTrue(
+            "مفتاح فاضي زي مفيش مفتاح",
+            EncryptedDb.lostKeyMessage(fileExists = true, encrypted = true, storedKey = "  ") != null,
+        )
+        assertNull(
+            "المفتاح موجود = الفتح يكمّل",
+            EncryptedDb.lostKeyMessage(fileExists = true, encrypted = true, storedKey = "k".repeat(64)),
+        )
+        assertNull(
+            "أول تشغيل (مفيش قاعدة) = يكمّل",
+            EncryptedDb.lostKeyMessage(fileExists = false, encrypted = false, storedKey = null),
+        )
+        assertNull(
+            "قاعدة عادية قديمة = تترقّى مش تتقفل",
+            EncryptedDb.lostKeyMessage(fileExists = true, encrypted = false, storedKey = null),
+        )
+    }
+
     @Test
     fun the_database_key_is_read_off_the_main_thread() {
         EncryptedDb.forcePlainForTests = false

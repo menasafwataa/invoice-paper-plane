@@ -35,6 +35,37 @@ object EncryptedDb {
     private val PLAIN_HEADER = "SQLite format 3".toByteArray(Charsets.US_ASCII)
 
     /**
+     * **قاعدة تالفة ما تتمسحش** (١ يناير ٢٠٢٧).
+     *
+     * لما الفتح بقى مباشر على `SQLiteDatabase`، وقع المعالج اللي كان بيقفل الملف بس: المعالج
+     * **الافتراضي في أندرويد بيمسح ملف القاعدة** لما يلاقيه تالف (`DefaultDatabaseErrorHandler`
+     * بينادي `deleteDatabase`). يعني قاعدة فيها بيانات مينا تتشال، والبرنامج يفتح فاضي كأن
+     * المستخدم جديد. التستات (`LaunchTest` · `MigrationTest`) اللي بتقيس ده كانت بتفشل، وكانت
+     * بتقول الحقيقة.
+     *
+     * المعالجين دول بيقفلو الملف بس، والخطأ بيطلع للمستخدم عشان يسترجع نسخة احتياطية.
+     */
+    private val keepFileOnCorruption = android.database.DatabaseErrorHandler { db ->
+        try { db?.close() } catch (ignored: Throwable) {}
+    }
+
+    private val keepFileOnCipherCorruption = net.sqlcipher.DatabaseErrorHandler { db ->
+        try { db?.close() } catch (ignored: Throwable) {}
+    }
+
+    /** رسالة منع الفتح لما القاعدة مشفّرة ومفتاحها مش موجود. */
+    const val LOST_KEY_MESSAGE =
+        "مفتاح تشفير القاعدة مش موجود على التليفون. القاعدة اللي عليه مشفّرة ومش بتتفتح " +
+            "غير بالمفتاح ده — استرجع نسخة احتياطية من شاشة «نسخة احتياطية». متمسحش البيانات."
+
+    /**
+     * **قرار «المفتاح ضاع»** كدالة نقيّة: بيتفحص من غير مكتبة التشفير ومن غير Keystore،
+     * وبيتنادى في [open] **قبل** أي توليد مفتاح. بترجّع رسالة المنع أو `null`.
+     */
+    internal fun lostKeyMessage(fileExists: Boolean, encrypted: Boolean, storedKey: String?): String? =
+        if (fileExists && encrypted && storedKey.isNullOrBlank()) LOST_KEY_MESSAGE else null
+
+    /**
      * **مفتاح التستات بس — ممنوع تتغيّر من كود التطبيق.**
      *
      * مكتبة SQLCipher الأصلية (`libsqlcipher.so`) مش بتتحمّل في تستات الوحدة على الـJVM
@@ -201,7 +232,11 @@ object EncryptedDb {
         // **مسار التستات** (١ يناير ٢٠٢٧): SQLite عادي، قبل أي لمسة لمكتبة التشفير.
         // مقفول في نسخة الإصدار: [plainAllowedForTests] بترجّع false لو `BuildConfig.DEBUG` false.
         if (plainAllowedForTests()) {
-            val plainDb = android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(file, null)
+            val plainDb = android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(
+                file.path,
+                null,
+                keepFileOnCorruption,
+            )
             if (plainDb.version < version) {
                 try { plainDb.version = version } catch (ignored: Throwable) {}
             }
@@ -215,11 +250,8 @@ object EncryptedDb {
         // على الأرض: قاعدة مشفّرة قديمة + مفتاح ضايع ⇒ «file is not a database» وزرار «مسح» بس.
         if (file.exists() && isEncrypted(file)) {
             val stored = try { SecureStore.get(app, PASS_KEY) } catch (e: Throwable) { null }
-            if (stored.isNullOrBlank()) {
-                throw IllegalStateException(
-                    "مفتاح تشفير القاعدة مش موجود على التليفون. القاعدة اللي عليه مشفّرة ومش بتتفتح " +
-                        "غير بالمفتاح ده — استرجع نسخة احتياطية من شاشة «نسخة احتياطية». متمسحش البيانات.",
-                )
+            lostKeyMessage(fileExists = true, encrypted = true, storedKey = stored)?.let {
+                throw IllegalStateException(it)
             }
         }
 
@@ -227,7 +259,7 @@ object EncryptedDb {
         if (file.exists() && !isEncrypted(file)) {
             upgradePlain(file, pass)
         }
-        val db = CipherDb.openOrCreateDatabase(file, pass, null)
+        val db = CipherDb.openOrCreateDatabase(file, pass, null, null, keepFileOnCipherCorruption)
         try { db.rawExecSQL("PRAGMA foreign_keys = ON") } catch (ignored: Throwable) {}
         if (db.version < version) {
             try { db.version = version } catch (ignored: Throwable) {}
@@ -260,7 +292,14 @@ object EncryptedDb {
     /** فتح قاعدة معيّنة للقراءة فقط (نفس مفتاح الجهاز) — للفحص بعد الاستعادة. */
     fun openReadOnly(context: Context, file: File): CipherDb {
         loadLibraries(context)
-        return CipherDb.openDatabase(file.path, passphraseAwayFromMain(context), null, CipherDb.OPEN_READONLY)
+        return CipherDb.openDatabase(
+            file.path,
+            passphraseAwayFromMain(context),
+            null,
+            CipherDb.OPEN_READONLY,
+            null,
+            keepFileOnCipherCorruption,
+        )
     }
 
     /** فتح قاعدة معيّنة للقراءة والكتابة (نفس مفتاح الجهاز) — نسخة القياس في [SpeedHarness]. */
@@ -273,7 +312,13 @@ object EncryptedDb {
     fun openOrCreate(context: Context, file: File): CipherDb {
         loadLibraries(context)
         file.parentFile?.mkdirs()
-        return CipherDb.openOrCreateDatabase(file, passphraseAwayFromMain(context), null)
+        return CipherDb.openOrCreateDatabase(
+            file,
+            passphraseAwayFromMain(context),
+            null,
+            null,
+            keepFileOnCipherCorruption,
+        )
     }
 
     /**
