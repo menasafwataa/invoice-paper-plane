@@ -30,6 +30,10 @@ class InventoryActivity : ChildActivity() {
     private var loading = false
     private var exhausted = false
     private var query: String? = null
+    /** **فلتر المخزون محفوظ**: الحالة (خلص/حد الطلب/فيه رصيد) والترتيب. */
+    private var itemFilter = BackupStore.ItemFilter()
+    private var filterChip: TextView? = null
+    private var filterRestored = false
     private var total = 0
     private val pageSize = 50
     private val t0 = SystemClock.uptimeMillis()
@@ -58,6 +62,23 @@ class InventoryActivity : ChildActivity() {
         }
         val search = searchBox.field.apply { textSize = 14f }
         root.addView(searchBox.view)
+
+        // **زرار الفلتر**: الحالة والترتيب في SQL على كل الأصناف، مش على الصفحة.
+        val chip = TextView(this).apply {
+            textSize = 13f
+            setPadding(px(14), px(8), px(14), px(8))
+            setTextColor(Tokens.text)
+            background = Tokens.plate(this@InventoryActivity, Tokens.surface, Tokens.border)
+            setOnClickListener { openFilterDialog() }
+        }
+        filterChip = chip
+        val filterRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(px(8), px(6), px(8), px(2))
+            addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        root.addView(filterRow)
+
         root.addView(Tokens.action(this, "+ صنف جديد", primary = true).apply {
             text = "+ صنف جديد"
             setOnClickListener { startActivity(Intent(this@InventoryActivity, ItemEditActivity::class.java)) }
@@ -187,12 +208,81 @@ class InventoryActivity : ChildActivity() {
         }
     }
 
+    private fun px(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun loadFilter() {
+        try {
+            val raw = db.setting("filter:items") ?: return
+            val parts = raw.split("|")
+            itemFilter = itemFilter.copy(
+                status = parts.getOrNull(0)?.ifBlank { null },
+                sort = parts.getOrNull(1)?.ifBlank { "name_asc" } ?: "name_asc",
+            )
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    private fun saveFilter() {
+        try {
+            db.setSetting("filter:items", (itemFilter.status ?: "") + "|" + itemFilter.sort)
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    private fun updateFilterChip() {
+        val parts = ArrayList<String>()
+        when (itemFilter.status) {
+            "out" -> parts.add("خلص")
+            "low" -> parts.add("حد الطلب")
+            "in" -> parts.add("فيه رصيد")
+        }
+        when (itemFilter.sort) {
+            "qty_desc" -> parts.add("الكمية الأكبر")
+            "qty_asc" -> parts.add("الكمية الأصغر")
+            "name_desc" -> parts.add("الاسم ي←أ")
+        }
+        filterChip?.text = if (parts.isEmpty()) "فلتر" else "فلتر: " + parts.joinToString(" · ")
+    }
+
+    private fun openFilterDialog() {
+        val options = arrayOf(
+            "كل الأصناف", "خلص", "وصل حد الطلب", "فيه رصيد",
+            "الاسم أ←ي", "الاسم ي←أ", "الكمية الأكبر", "الكمية الأصغر", "مسح الفلتر",
+        )
+        Tokens.dialog(this).setItems(options) { _, which ->
+            itemFilter = when (which) {
+                0 -> itemFilter.copy(status = null)
+                1 -> itemFilter.copy(status = "out")
+                2 -> itemFilter.copy(status = "low")
+                3 -> itemFilter.copy(status = "in")
+                4 -> itemFilter.copy(sort = "name_asc")
+                5 -> itemFilter.copy(sort = "name_desc")
+                6 -> itemFilter.copy(sort = "qty_desc")
+                7 -> itemFilter.copy(sort = "qty_asc")
+                else -> BackupStore.ItemFilter()
+            }
+            updateFilterChip()
+            saveFilter()
+            lines.clear(); ids.clear(); adapter.notifyDataSetChanged()
+            offset = 0; exhausted = false
+            loadPage()
+        }.show()
+    }
+
     private fun loadPage() {
         if (!::db.isInitialized || loading || exhausted) return
         loading = true
         val q = query
         Thread {
-            val page = try { db.itemsPage(offset, pageSize, q) } catch (e: Throwable) { emptyList<BackupStore.ItemRow>() }
+            if (!filterRestored) {
+                filterRestored = true
+                loadFilter()
+            }
+            val page = try {
+                db.pageItemsFiltered(offset, pageSize, itemFilter.copy(query = q))
+            } catch (e: Throwable) {
+                emptyList<BackupStore.ItemRow>()
+            }
             runOnUiThread {
                 for (r in page) {
                     val status = r.status
@@ -212,6 +302,7 @@ class InventoryActivity : ChildActivity() {
                     ids.add(r.id)
                 }
                 adapter.notifyDataSetChanged()
+                updateFilterChip()
                 offset += page.size
                 if (page.size < pageSize) exhausted = true
                 loading = false

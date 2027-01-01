@@ -26,6 +26,10 @@ class VouchersActivity : ChildActivity() {
     private val lines = ArrayList<String>()
     private val ids = ArrayList<String>()
     private var query: String? = null
+    /** **فلتر السندات محفوظ**: قبض/صرف والترتيب. */
+    private var voucherFilter = BackupStore.VoucherFilter()
+    private var filterChip: TextView? = null
+    private var filterRestored = false
     private val pageSize = 50
     private var loading = false
 
@@ -61,6 +65,22 @@ class VouchersActivity : ChildActivity() {
             })
         }
         root.addView(search)
+
+        // **زرار الفلتر**: قبض/صرف والترتيب في SQL على كل السندات.
+        val chip = TextView(this).apply {
+            textSize = 13f
+            setPadding(px(14), px(8), px(14), px(8))
+            setTextColor(Tokens.text)
+            background = Tokens.plate(this@VouchersActivity, Tokens.surface, Tokens.border)
+            setOnClickListener { openFilterDialog() }
+        }
+        filterChip = chip
+        val filterRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(px(8), px(6), px(8), px(2))
+            addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        root.addView(filterRow)
 
         val add = Tokens.action(this, "").apply {
             text = "+ سند جديد"
@@ -122,6 +142,65 @@ class VouchersActivity : ChildActivity() {
         load()
     }
 
+    private fun px(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun loadFilter() {
+        try {
+            val raw = db.setting("filter:vouchers") ?: return
+            val parts = raw.split("|")
+            voucherFilter = voucherFilter.copy(
+                direction = parts.getOrNull(0)?.ifBlank { null },
+                sort = parts.getOrNull(1)?.ifBlank { "date_desc" } ?: "date_desc",
+            )
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    private fun saveFilter() {
+        try {
+            db.setSetting("filter:vouchers", (voucherFilter.direction ?: "") + "|" + voucherFilter.sort)
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    private fun updateFilterChip() {
+        val parts = ArrayList<String>()
+        when (voucherFilter.direction) {
+            "in" -> parts.add("قبض")
+            "out" -> parts.add("صرف")
+        }
+        when (voucherFilter.sort) {
+            "date_asc" -> parts.add("الأقدم أولًا")
+            "amount_desc" -> parts.add("المبلغ الأكبر")
+            "amount_asc" -> parts.add("المبلغ الأصغر")
+            "name_asc" -> parts.add("الاسم أ←ي")
+        }
+        filterChip?.text = if (parts.isEmpty()) "فلتر" else "فلتر: " + parts.joinToString(" · ")
+    }
+
+    private fun openFilterDialog() {
+        val options = arrayOf(
+            "كل السندات", "قبض", "صرف",
+            "الأحدث أولًا", "الأقدم أولًا", "المبلغ الأكبر", "المبلغ الأصغر", "الاسم أ←ي", "مسح الفلتر",
+        )
+        Tokens.dialog(this).setItems(options) { _, which ->
+            voucherFilter = when (which) {
+                0 -> voucherFilter.copy(direction = null)
+                1 -> voucherFilter.copy(direction = "in")
+                2 -> voucherFilter.copy(direction = "out")
+                3 -> voucherFilter.copy(sort = "date_desc")
+                4 -> voucherFilter.copy(sort = "date_asc")
+                5 -> voucherFilter.copy(sort = "amount_desc")
+                6 -> voucherFilter.copy(sort = "amount_asc")
+                7 -> voucherFilter.copy(sort = "name_asc")
+                else -> BackupStore.VoucherFilter()
+            }
+            updateFilterChip()
+            saveFilter()
+            reset()
+        }.show()
+    }
+
     private fun reset() {
         lines.clear(); ids.clear(); adapter.notifyDataSetChanged()
         load()
@@ -132,7 +211,11 @@ class VouchersActivity : ChildActivity() {
         loading = true
         val offset = ids.size
         Thread {
-            val rows = db.vouchersPage(offset, pageSize, query)
+            if (!filterRestored) {
+                filterRestored = true
+                loadFilter()
+            }
+            val rows = db.pageVouchersFiltered(offset, pageSize, voucherFilter.copy(query = query))
             runOnUiThread {
                 for (r in rows) {
                     ids.add(r.id)
@@ -142,6 +225,7 @@ class VouchersActivity : ChildActivity() {
                     lines.add("$label · $party\u0001$amount\u0001${r.amount}\u0001${r.direction}\u0001${r.day}\u0001${r.delta}")
                 }
                 adapter.notifyDataSetChanged()
+                updateFilterChip()
                 loading = false
             }
         }.start()
