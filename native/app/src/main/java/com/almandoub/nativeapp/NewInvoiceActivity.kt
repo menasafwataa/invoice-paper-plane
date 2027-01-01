@@ -1495,6 +1495,11 @@ class NewInvoiceActivity : ChildActivity() {
                 .show()
             return
         }
+        // **مرتجع بدون أصل**: المالك والمدير بس (قاعدة الويب `new-invoice.tsx:3566`) — منع مش تحذير.
+        InvoiceGuards.returnNeedsOriginal(type, refInvoiceId != null, StoreInfo.roleOf(this))?.let { why ->
+            Tokens.dialog(this).setMessage(why).setPositiveButton("تمام", null).show()
+            return
+        }
         val id = invoiceId
         val totalText = Paper.money(d.total)
         val msg = if (id == null) {

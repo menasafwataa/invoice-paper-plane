@@ -107,6 +107,19 @@ object InvoiceGuards {
         return Credit(r2(limit), after, if (warn) over else 0.0, warn, warn && isRep)
     }
 
+    /**
+     * **مرتجع بدون الفاتورة الأصلية**: المالك أو المدير بس (قاعدة الويب `new-invoice.tsx:3566`).
+     * المنع هنا مش تحذير: مرتجع بلا أصل مش بيتحقق من كمية مباعة، فبيفتح باب إرجاع بضاعة ما اتباعتش.
+     *
+     * بيرجّع رسالة الرفض بالعربي، أو `null` لو مسموح.
+     */
+    fun returnNeedsOriginal(type: String, hasOriginal: Boolean, role: Role?): String? {
+        val isReturn = type == "sale_return" || type == "purchase_return"
+        if (!isReturn || hasOriginal) return null
+        return if (role == Role.OWNER || role == Role.MANAGER) null
+        else "مرتجع بدون الفاتورة الأصلية يحتاج المالك أو المدير — ابدأ المرتجع من شاشة الفاتورة الأصلية."
+    }
+
     /** جملة تحذير حد الائتمان، أو فاضية لو مفيش تجاوز. */
     fun creditText(name: String, c: Credit): String {
         if (!c.warn) return ""

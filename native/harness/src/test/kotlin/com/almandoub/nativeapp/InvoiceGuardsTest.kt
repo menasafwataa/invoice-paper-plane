@@ -136,4 +136,27 @@ class InvoiceGuardsTest {
         assertTrue(t.contains("حد الائتمان"))
         assertEquals("", InvoiceGuards.creditText("أحمد", InvoiceGuards.creditCheck(0.0, null, 100.0, false)))
     }
+
+    @Test
+    fun `مرتجع بدون أصل للمندوب مرفوض`() {
+        assertTrue(InvoiceGuards.returnNeedsOriginal("sale_return", false, Role.REP) != null)
+        assertTrue(InvoiceGuards.returnNeedsOriginal("purchase_return", false, Role.SUPERVISOR) != null)
+    }
+
+    @Test
+    fun `مرتجع بدون أصل للمالك والمدير مسموح`() {
+        assertTrue(InvoiceGuards.returnNeedsOriginal("sale_return", false, Role.OWNER) == null)
+        assertTrue(InvoiceGuards.returnNeedsOriginal("sale_return", false, Role.MANAGER) == null)
+    }
+
+    @Test
+    fun `مرتجع من الأصل مسموح لأي دور`() {
+        assertTrue(InvoiceGuards.returnNeedsOriginal("sale_return", true, Role.REP) == null)
+    }
+
+    @Test
+    fun `الفاتورة العادية مش متأثرة بالقاعدة`() {
+        assertTrue(InvoiceGuards.returnNeedsOriginal("cash_sale", false, Role.REP) == null)
+        assertTrue(InvoiceGuards.returnNeedsOriginal("purchase", false, Role.REP) == null)
+    }
 }
