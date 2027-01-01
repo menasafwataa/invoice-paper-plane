@@ -102,10 +102,7 @@ object Reports {
         Kind.PROFIT -> error("تقرير الأرباح بيتفتح بالتصريح المدفوع بس — استخدم Reports.profit(db, from, to, now, grant).")
         Kind.BY_CUSTOMER -> byCustomer(db, from, to, now)
         Kind.BY_REP -> byRep(db, from, to, now)
-        Kind.BY_EMPLOYEE -> stub(
-            Kind.BY_EMPLOYEE, from, to, now,
-            "الفواتير مش مربوطة بموظف لحد دلوقتي — التقرير بيتفعّل لما الفاتورة تاخد الموظف اللي عملها.",
-        )
+        Kind.BY_EMPLOYEE -> byEmployee(db, from, to, now)
         Kind.PRODUCTS_DAY -> products(db, from, to, Granularity.DAY, now)
         Kind.PRODUCTS_WEEK -> products(db, from, to, Granularity.WEEK, now)
         Kind.PRODUCTS_MONTH -> products(db, from, to, Granularity.MONTH, now)
@@ -291,6 +288,77 @@ object Reports {
                 ),
             ),
             if (rows.size >= 300) "أول ٣٠٠ عميل بالبيع — الأقل مش معروض." else "",
+        )
+    }
+
+    // ------------------------------------------------------------------ حسب الموظف
+
+    /**
+     * **المبيعات حسب الموظف** (#115-موظف): «الموظف» هو **اللي عمل المستند** (`invoices.created_by`)،
+     * و«المندوب» حاجة تانية (`rep_id`/`rep_name`) — فالتقريرين مختلفين فعلًا.
+     *
+     * الفواتير القديمة اللي قبل العمود ده مالهاش موظف، وبتتجمّع تحت **«من غير موظف»** — والملخص
+     * بيقول كام فاتورة كده، عشان رقم ناقص ما يتقراش على إنه كل الشغل.
+     */
+    private fun byEmployee(db: BackupStore, from: String, to: String, now: Instant): Sheet {
+        val rows = db.reportRows(
+            """SELECT COALESCE(NULLIF(TRIM(i.created_by),''), 'من غير موظف') AS emp,
+                      COUNT(*),
+                      COALESCE(SUM(CASE WHEN i.type IN ('cash_sale','credit_sale') THEN i.total ELSE 0 END),0),
+                      COALESCE(SUM(CASE WHEN i.type = 'sale_return' THEN i.total ELSE 0 END),0),
+                      COALESCE(SUM(CASE WHEN i.type = 'cash_sale' THEN i.total ELSE 0 END),0),
+                      COALESCE(SUM(CASE WHEN i.type = 'credit_sale' THEN i.total ELSE 0 END),0)
+               FROM invoices i
+               WHERE COALESCE(i.kept,1) = 1 AND i.cairo_day >= ? AND i.cairo_day <= ?
+                 AND i.type IN ('cash_sale','credit_sale','sale_return')
+               GROUP BY emp ORDER BY 3 DESC""",
+            listOf(from, to),
+        )
+        if (rows.isEmpty()) {
+            return stub(Kind.BY_EMPLOYEE, from, to, now, "مفيش فواتير في الفترة — مفيش موظفين يتحسبوا.")
+        }
+        var sales = 0.0
+        var rets = 0.0
+        var unassigned = 0
+        val out = rows.map { r ->
+            val sv = Money.round2(d(r.getOrNull(2)))
+            val rv = Money.round2(d(r.getOrNull(3)))
+            sales += sv
+            rets += rv
+            val name = s(r.getOrNull(0))
+            if (name == "من غير موظف") unassigned += i(r.getOrNull(1))
+            listOf(
+                name,
+                i(r.getOrNull(1)).toString(),
+                Paper.money(sv),
+                Paper.money(rv),
+                Paper.money(Money.round2(sv - rv)),
+                Paper.money(d(r.getOrNull(4))),
+                Paper.money(d(r.getOrNull(5))),
+            )
+        }
+        val note = if (unassigned > 0) {
+            "فيه $unassigned فاتورة من غير موظف مسجّل (فواتير قديمة قبل ما الفاتورة تاخد اللي عملها) — " +
+                "بتتجمّع تحت «من غير موظف»."
+        } else {
+            ""
+        }
+        return Sheet(
+            Kind.BY_EMPLOYEE, Kind.BY_EMPLOYEE.title, from, to, stamp(now),
+            listOf(
+                Line("إجمالي المبيعات", Paper.money(Money.round2(sales))),
+                Line("المرتجعات", Paper.money(Money.round2(rets))),
+                Line("الصافي", Paper.money(Money.round2(sales - rets)), strong = true),
+            ),
+            listOf(
+                Block(
+                    "الموظفين",
+                    listOf("الموظف", "فواتير", "مبيعات", "مرتجع", "صافي", "نقدي", "آجل"),
+                    out,
+                    note.ifBlank { null },
+                ),
+            ),
+            note,
         )
     }
 
