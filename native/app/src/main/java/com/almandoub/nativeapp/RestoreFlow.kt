@@ -49,13 +49,47 @@ object RestoreFlow {
      * الاحتياطية كانت بتسأل، والشاشة الرئيسية ما كانتش بتسأل خالص — فنسخة من تليفون تاني كانت
      * طريق مسدود من زر «استورد نسخة».
      */
+    /** عدد محاولات كلمة السر في المحاولة الواحدة — بيتصفّر مع كل استعادة جديدة. */
+    @Volatile
+    private var passwordAttempts = 0
+
+    /** **استعادة جديدة** ⇒ عدّاد المحاولات يبدأ من الأول. */
+    fun resetPasswordAttempts() {
+        passwordAttempts = 0
+    }
+
+    /**
+     * **سؤال كلمة السر** (ob-111j · ob-111L): النص بيتغيّر مع المحاولة —
+     * الأولى بتقول إن الملف مشفّر فعلًا، واللي بعدها «الكلمة مش مظبوطة»، وبعد ٣ محاولات
+     * رسالة نهائية بتقول إن الملف مش هيتفتح من غير الكلمة الصح — **من غير ما تقفل الشاشة**.
+     * قبل كده الديالوج كان بيعيد نفس النص بالحرف، فالمستخدم ما كانش يعرف إن الكلمة غلط.
+     */
     fun askPassword(activity: Activity, onRetry: () -> Unit) {
         com.almandoub.nativeapp.backup.BackupPassword.clear()
+        passwordAttempts++
+        if (passwordAttempts > 3) {
+            activity.runOnUiThread {
+                Tokens.dialog(activity)
+                    .setTitle("مش قادر أفتح النسخة")
+                    .setMessage(
+                        "الملف ده مشفّر، ومش هيتفتح من غير كلمة السر اللي اتعمل بيها.\n" +
+                            "جرّبه على التليفون اللي اتعملت عليه النسخة، أو اطلب من اللي عملها كلمة السر.",
+                    )
+                    .setPositiveButton("تمام", null)
+                    .show()
+            }
+            return
+        }
+        val first = passwordAttempts == 1
         activity.runOnUiThread {
             BackupPasswordPrompt.askPassword(
                 activity,
-                "كلمة السر مش مظبوطة",
-                "النسخة دي اتعملت بكلمة سر تانية. اكتب الكلمة اللي اتعملت بيها — من غيرها مفيش حد يفتحها.",
+                if (first) "الملف ده مشفّر — لازم كلمة السر" else "الكلمة مش مظبوطة",
+                if (first) {
+                    "النسخة دي مشفّرة، وكل ما فيها مقفول بكلمة السر اللي اتعملت بيها. اكتبها عشان نفتحها."
+                } else {
+                    "الكلمة اللي كتبتها ما فتحتش النسخة. جرّب تاني (محاولة " + passwordAttempts + " من ٣)."
+                },
             ) { retry ->
                 if (retry == null) return@askPassword
                 com.almandoub.nativeapp.backup.BackupPassword.set(retry)
@@ -75,6 +109,7 @@ object RestoreFlow {
         try {
             // ١) البوابة: الملف مقابل بيانه، ومقابل اللي على الجهاز. مفيش كتابة قبل كده.
             val before = withReadOnlySql(context) { sql -> if (sql == null) null else BackupNumbers.fromSql(sql) }
+            passwordAttempts = 0
             // **مفيش مطابقة من غير أرقام الجهاز** (ob-111j · قرار ب٣-٢٥): قبل كده لو المقبض رجع
             // `null` كنا بنكمل ونقارن الملف ببيانه هو بس — يعني ممكن نستبدل ١٣ ألف مستند بـ٤٠٠٠
             // ونقول «كل الأرقام مطابقة». القاعدة اللي فيها بيانات ما بتتستبدلش من غير مطابقة.

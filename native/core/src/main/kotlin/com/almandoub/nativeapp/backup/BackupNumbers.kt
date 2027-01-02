@@ -396,6 +396,30 @@ object BackupNumbers {
      * (النسخة القديمة مش لازم تساوي النهارده)، بس الجدول اللي على الجهاز وفيه صفوف وبقى في الملف
      * صفر صف، أو عمود فلوس كان ليه قيمة وبقى صفر: ده «نسخة نست حاجة»، مش نسخة قديمة.
      */
+    /**
+     * **جداول الشغل** (ob-111L): اللي بيتصدّر ويستورد فعلًا، وضياعه معناه ضياع شغل حقيقي.
+     * الجداول اللي البرنامج بيولّدها بنفسه (`settings` · `roles` · `members` · `permissions` ·
+     * `activity_log` · `scheduled_messages` · `meta`) **مش شغل المستخدم** — تثبيت جديد بيبدأ
+     * فيها بصفوف، وكانت بتخلي نسخة البرنامج القديم تترفض على أي جهاز جديد.
+     */
+    val BUSINESS_TABLES: Set<String> = setOf(
+        "invoices", "invoice_items", "payments", "customers", "suppliers", "products",
+        "stock_movements", "price_lists", "price_list_prices",
+    )
+
+    /**
+     * **نسخة فوق تثبيت جديد**: المقارنة على جداول الشغل بس. قاعدة الجهاز مفيهاش ولا فاتورة،
+     * فما فيش شغل بيتضيع — والصفوف اللي فيها (إعدادات وأدوار وأعضاء) البرنامج بيولّدها تاني.
+     */
+    fun lostFromBusiness(file: Numbers, device: Numbers): List<String> {
+        val out = ArrayList<String>()
+        for (t in device.rows.keys.sorted()) {
+            if (t !in BUSINESS_TABLES) continue
+            if (device.count(t) > 0 && file.count(t) == 0) out.add("$t: الجهاز ${device.count(t)} · الملف 0")
+        }
+        return out
+    }
+
     fun lostFrom(file: Numbers, device: Numbers): List<String> {
         val out = ArrayList<String>()
         for (t in device.rows.keys.sorted()) {
