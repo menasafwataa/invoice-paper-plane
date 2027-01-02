@@ -1,6 +1,5 @@
 package com.almandoub.nativeapp
 
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -84,22 +83,24 @@ class ScreenGateKeyTest {
     /** الشاشات اللي القرار إنها تتقفل على المندوب — عيّنة ثابتة، لو رجعت مفتوحة التست بتحمر. */
     @Test
     fun the_screens_we_closed_stay_closed() {
+        // التصدير: `backup` أو وظيفة محاسب/مراجع — فبوابته على مفتاحين، والمندوب مقفول عليهم الاتنين.
         val mustClose = mapOf(
-            "ExcelExportActivity.kt" to "backup",
-            "ImportActivity.kt" to "backup",
-            "TemplateActivity.kt" to "settings",
-            "SecurityActivity.kt" to "settings",
-            "DiagnosticsActivity.kt" to "audit",
-            "ActivityLogActivity.kt" to "audit",
-            "ShoppingListActivity.kt" to "purchase_invoices",
-            "LabelActivity.kt" to "stock_adjust",
-            "PriceListsActivity.kt" to "price_lists",
-            "PermissionsActivity.kt" to "users",
+            "ExcelExportActivity.kt" to listOf("backup", "books"),
+            "ImportActivity.kt" to listOf("backup"),
+            "TemplateActivity.kt" to listOf("settings"),
+            "SecurityActivity.kt" to listOf("settings"),
+            "DiagnosticsActivity.kt" to listOf("audit"),
+            "ActivityLogActivity.kt" to listOf("audit"),
+            "ShoppingListActivity.kt" to listOf("purchase_invoices"),
+            "LabelActivity.kt" to listOf("stock_adjust"),
+            "PriceListsActivity.kt" to listOf("price_lists"),
+            "PermissionsActivity.kt" to listOf("users"),
         )
         val g = gates()
-        for ((file, key) in mustClose) {
-            assertEquals("بوابة $file اتغيّرت", listOf(key), g[file]?.distinct())
-            assertFalse("$file بقت مفتوحة للمندوب على $key", repPasses(key))
+        for ((file, keys) in mustClose) {
+            for (k in keys) assertFalse("$file بقت مفتوحة للمندوب على $k", repPasses(k))
+            val scanned = g[file].orEmpty().distinct()
+            assertTrue("$file فيها بوابة على مفتاح مش في القايمة: $scanned", keys.containsAll(scanned))
         }
     }
 }

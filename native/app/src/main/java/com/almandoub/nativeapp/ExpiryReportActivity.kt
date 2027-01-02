@@ -173,8 +173,10 @@ class ExpiryReportActivity : ChildActivity() {
 
     private fun line(r: Expiry.ReportRow): TextView = TextView(this).apply {
         val unit = r.unit?.takeIf { it.isNotBlank() } ?: ""
+        // **علامة الجرد** (ob-113): الرقم اللي مبني على جرد مينا هو ما يتفاجئش بيه — يقول له مصدره.
+        val countMark = r.adjustedByCount?.let { " · معدّل بجرد " + dateText(it) } ?: ""
         text = "${r.productName} · كمية ${num(r.left)} $unit · " + dateText(r.expiry) +
-            " · " + Expiry.label(r.daysLeft) + (r.supplier?.let { " · " + it } ?: "")
+            " · " + Expiry.label(r.daysLeft) + (r.supplier?.let { " · " + it } ?: "") + countMark
         textSize = 15f
         setTextColor(if (r.daysLeft < 0) Tokens.accent else Tokens.textBody)
         setPadding(0, dp(6), 0, dp(6))

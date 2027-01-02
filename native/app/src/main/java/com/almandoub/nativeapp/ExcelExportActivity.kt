@@ -31,8 +31,14 @@ class ExcelExportActivity : ChildActivity() {
         super.onCreate(savedInstanceState)
         // **بوابة الدور على الشاشة نفسها** (٢ يناير ٢٠٢٧): مش على الزرار — فأي Intent من أي
         // مكان بيتقفل، مش بس اللي من القايمة.
-        // التصدير الكامل = بيانات خارجة، فبيتبع مفتاح النسخة الاحتياطية مش التقارير.
-        if (StoreInfo.blocked(this, "backup", "تصدير Excel")) return
+        // التصدير الكامل = بيانات خارجة، فبيتبع مفتاح النسخة الاحتياطية مش التقارير —
+        // **أو وظيفة محاسب/مراجع**: شغلهم التقارير، وما ينفعش يتقفل عليهم التصدير (مراجعة ٨٦).
+        // المشرف والمندوب: التقارير على الشاشة متاحة لهم، والملف لأ.
+        if (!StoreInfo.canExportExcel(this)) {
+            android.widget.Toast.makeText(this, "التصدير للمالك والمدير والمحاسب", android.widget.Toast.LENGTH_SHORT).show()
+            finish()
+            return
+        }
         from = intent.getStringExtra("from") ?: "2000-01-01"
         to = intent.getStringExtra("to") ?: "2100-01-01"
         try {

@@ -98,6 +98,21 @@ object StoreInfo {
         return rows to person
     }
 
+    /**
+     * **المحاسب والمراجع** (شغل الدفاتر): التصدير الكامل مسموح لهم — شغلهم التقارير
+     * (قرار ٢ يناير ٢٠٢٧ · مراجعة ٨٦).
+     */
+    fun isBooks(ctx: Context): Boolean {
+        val (_, person) = identity(ctx)
+        return isBooksRole(person.role)
+    }
+
+    /**
+     * **تصدير Excel**: النسخة الاحتياطية (مالك · مدير) **أو** وظيفة محاسب/مراجع.
+     * المشرف والمندوب: يعرضوا التقارير على الشاشة، بس ما يطلّعوش دفتر الشركة في ملف.
+     */
+    fun canExportExcel(ctx: Context): Boolean = can(ctx, "backup") || isBooks(ctx)
+
     fun can(ctx: Context, key: String): Boolean {
         val (rows, person) = identity(ctx)
         return allowedFor(rows, person, key)

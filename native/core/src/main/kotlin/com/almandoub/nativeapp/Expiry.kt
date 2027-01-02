@@ -44,6 +44,11 @@ object Expiry {
         val isReturn: Boolean,
         val refInvoiceId: String?,
         val createdAt: String,
+        /**
+         * **مرتجع شراء**: بينقص من تشغيلات الفاتورة اللي بيرجّع منها الأول (لو مربوطة)،
+         * وبعدين الأقرب انتهاءً الأول (قرار ٢ يناير ٢٠٢٧ · ob-113).
+         */
+        val preferInvoiceId: String? = null,
     )
 
     /** **سطر الصرف**: البند ده صرف كام من التشغيلة دي. المرتجع بيتكتب بالسالب (بيرجّع). */
@@ -55,9 +60,17 @@ object Expiry {
         val qty: Double,
     )
 
-    data class BatchState(val batch: Batch, val used: Double, val uses: List<Use>) {
+    data class BatchState(
+        val batch: Batch,
+        val used: Double,
+        val uses: List<Use>,
+        /** تعديل الجرد على التشغيلة دي (سالب = اقتطاع، موجب = زيادة). */
+        val countAdjust: Double = 0.0,
+        /** تاريخ الجرد اللي عدّل التشغيلة — بيتعرض جنب الصف في التقرير. */
+        val countAt: String? = null,
+    ) {
         /** اللي لسه في التشغيلة. */
-        val left: Double get() = Money.round2(batch.qty - used)
+        val left: Double get() = Money.round2(batch.qty - used + countAdjust)
     }
 
     data class Ledger(
@@ -65,6 +78,8 @@ object Expiry {
         val uses: List<Use>,
         /** كمية اتباعت من أصناف ليها تشغيلات بس الكمية دي ملهاش تشغيلة (بيع من غير شرا). */
         val withoutBatch: Double,
+        /** صفوف جرد ناقصة البيانات (من غير كمية أو من غير تاريخ) — بتتعدّ وما بتتخمّنش. */
+        val countsMissingData: Int = 0,
     ) {
         /** اللي الفاتورة دي صرفته من الصلاحيات — ده سجل «البيع صرف من أنهي تاريخ». */
         fun usesFor(invoiceId: String): List<Use> = uses.filter { it.invoiceId == invoiceId }
@@ -107,6 +122,19 @@ object Expiry {
 
             if (!s.isReturn) {
                 var need = Money.round2(s.qty)
+                // **مرتجع الشراء**: نفس تشغيلات الفاتورة اللي بيرجّع منها الأول، وبعدين FEFO.
+                val prefer = s.preferInvoiceId
+                if (!prefer.isNullOrBlank()) {
+                    for (b in list.filter { it.invoiceId == prefer }) {
+                        if (need <= 0.0001) break
+                        val avail = leftOf(b)
+                        if (avail <= 0.0001) continue
+                        val take = Money.round2(minOf(avail, need))
+                        used[b.lineId] = Money.round2((used[b.lineId] ?: 0.0) + take)
+                        uses.add(Use(s.lineId, s.invoiceId, b.lineId, b.expiry, take))
+                        need = Money.round2(need - take)
+                    }
+                }
                 for (b in list) {
                     if (need <= 0.0001) break
                     val avail = leftOf(b)
@@ -159,6 +187,57 @@ object Expiry {
         return Ledger(states, uses, withoutBatch)
     }
 
+    // ------------------------------------------------------------------ الجرد
+
+    /** أساس جرد: الكمية المعدودة للصنف (مطلقة مش فرق) والتاريخ اللي اتعدّت فيه. */
+    data class CountBaseline(val productKey: String, val counted: Double, val at: String)
+
+    /**
+     * **تسوية الجرد** (٢ يناير ٢٠٢٧ · ob-113): الجرد أساس جديد، مش حركة فرق.
+     *
+     * - المعدود **أقل** من مجموع التشغيلات ⇒ الاقتطاع من **الأقدم انتهاءً الأول** (اللي بيضيع
+     *   أو بيتباع الأول هو الأقدم).
+     * - المعدود **أكبر** ⇒ الزيادة على **الأحدث انتهاءً** (بضاعة اتدخلت ومحدش سجّل تشغيلتها،
+     *   وما نولّعش إنذار انتهاء على بضاعة جديدة).
+     * - التشغيلة اللي اتظبطت بتاخد `countAt` عشان التقرير يقول مصدر الرقم.
+     */
+    fun reconcile(ledger: Ledger, counts: List<CountBaseline>, missing: Int = 0): Ledger {
+        if (counts.isEmpty()) return if (missing == 0) ledger else ledger.copy(countsMissingData = missing)
+        // آخر جرد لكل صنف هو الأساس.
+        val latest = LinkedHashMap<String, CountBaseline>()
+        for (c in counts.sortedBy { it.at }) latest[c.productKey] = c
+        val adjust = HashMap<String, Double>()
+        val stamp = HashMap<String, String>()
+        for ((key, c) in latest) {
+            val mine = ledger.batches.filter { it.batch.productKey == key }
+            if (mine.isEmpty()) continue
+            val left = Money.round2(mine.sumOf { it.left })
+            val diff = Money.round2(c.counted - left)
+            if (Math.abs(diff) < 0.0001) continue
+            if (diff < 0) {
+                var need = -diff
+                for (b in mine.sortedWith(compareBy({ it.batch.expiry }, { it.batch.lineId }))) {
+                    if (need <= 0.0001) break
+                    val avail = b.left
+                    if (avail <= 0.0001) continue
+                    val take = Money.round2(minOf(avail, need))
+                    adjust[b.batch.lineId] = Money.round2((adjust[b.batch.lineId] ?: 0.0) - take)
+                    stamp[b.batch.lineId] = c.at
+                    need = Money.round2(need - take)
+                }
+            } else {
+                val newest = mine.maxWithOrNull(compareBy({ it.batch.expiry }, { it.batch.lineId })) ?: continue
+                adjust[newest.batch.lineId] = Money.round2((adjust[newest.batch.lineId] ?: 0.0) + diff)
+                stamp[newest.batch.lineId] = c.at
+            }
+        }
+        val states = ledger.batches.map { b ->
+            val a = adjust[b.batch.lineId] ?: 0.0
+            if (a == 0.0) b else b.copy(countAdjust = Money.round2(b.countAdjust + a), countAt = stamp[b.batch.lineId] ?: b.countAt)
+        }
+        return Ledger(states, ledger.uses, ledger.withoutBatch, missing)
+    }
+
     // ------------------------------------------------------------------ التقرير
 
     data class ReportRow(
@@ -172,6 +251,8 @@ object Expiry {
         val supplier: String?,
         val purchaseInvoiceId: String,
         val purchaseLineId: String,
+        /** الجرد اللي عدّل التشغيلة دي (ISO يوم) — التقرير بيعرضه صغير جنب الصف. */
+        val adjustedByCount: String? = null,
     )
 
     data class Bucket(val key: String, val label: String, val rows: List<ReportRow>) {
@@ -206,6 +287,7 @@ object Expiry {
                     supplier = it.batch.supplier,
                     purchaseInvoiceId = it.batch.invoiceId,
                     purchaseLineId = it.batch.lineId,
+                    adjustedByCount = it.countAt,
                 )
             }
             .filter { it.daysLeft <= max }
@@ -294,15 +376,48 @@ object Expiry {
         for (chunk in names.chunked(400)) {
             sales += readSales(sql, "t.product_id IS NULL AND t.product_name IN (" + chunk.joinToString(",") { "?" } + ")", chunk)
         }
-        return allocate(batches, sales)
+        // **مرتجع الشراء بينقص التشغيلة** (عيب ٣٤ · ob-113): كان بيتقرا كبيع بس، فالبضاعة اللي
+        // رجعت للمورد كانت بتفضل محسوبة كأنها في المخزن.
+        for (chunk in ids.chunked(400)) {
+            sales += readSales(sql, "t.product_id IN (" + chunk.joinToString(",") { "?" } + ")", chunk, types = "'purchase_return'")
+        }
+        for (chunk in names.chunked(400)) {
+            sales += readSales(
+                sql,
+                "t.product_id IS NULL AND t.product_name IN (" + chunk.joinToString(",") { "?" } + ")",
+                chunk,
+                types = "'purchase_return'",
+            )
+        }
+        val ledger = allocate(batches, sales)
+        // **الجرد**: آخر جرد لكل صنف أساس جديد — والصفوف الناقصة بتتعدّ ما بتتخمّنش.
+        val counts = ArrayList<CountBaseline>()
+        var missing = 0
+        for (chunk in ids.chunked(400)) {
+            for (r in sql.query(
+                "SELECT product_id, qty, COALESCE(created_at,''), COALESCE(created_ms,0) FROM stock_movements" +
+                    " WHERE kind = 'count' AND product_id IN (" + chunk.joinToString(",") { "?" } + ")",
+                chunk,
+            )) {
+                val pid = (r[0] as? String)?.ifBlank { null }
+                val qty = r[1] as? Number
+                val at = (r[2] as? String) ?: ""
+                if (pid == null || qty == null || at.isBlank()) {
+                    missing++
+                    continue
+                }
+                counts.add(CountBaseline("id:$pid", qty.toDouble(), at.take(10)))
+            }
+        }
+        return reconcile(ledger, counts, missing)
     }
 
-    private fun readSales(sql: Sql, where: String, args: List<Any?>): List<Sale> = sql.query(
+    private fun readSales(sql: Sql, where: String, args: List<Any?>, types: String = "'cash_sale','credit_sale','sale_return'"): List<Sale> = sql.query(
         """SELECT COALESCE(t.id,''), COALESCE(t.invoice_id,''), COALESCE(t.product_id,''),
                   COALESCE(t.product_name,''), COALESCE(t.qty,0) * COALESCE(t.unit_factor,1),
                   COALESCE(i.type,''), COALESCE(i.ref_invoice_id,''), COALESCE(i.created_at,'')
            FROM invoice_items t JOIN invoices i ON i.id = t.invoice_id
-           WHERE i.type IN ('cash_sale','credit_sale','sale_return') AND COALESCE(i.kept,1) = 1
+           WHERE i.type IN ($types) AND COALESCE(i.kept,1) = 1
              AND $where
            ORDER BY i.created_at, i.id""",
         args,
@@ -319,6 +434,7 @@ object Expiry {
             isReturn = type == "sale_return",
             refInvoiceId = (it[6] as? String)?.ifBlank { null },
             createdAt = it[7] as? String ?: "",
+            preferInvoiceId = if (type == "purchase_return") (it[6] as? String)?.ifBlank { null } else null,
         )
     }
 
