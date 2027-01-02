@@ -90,13 +90,25 @@ object MessageScheduler {
 /** بيتنادى في ميعاد الرسالة: بيطلّع الإشعار ويسجّل اللي بعده. */
 class MessageAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        val due = try {
-            AndroidDb.get(context).dueMessages()
-        } catch (e: Throwable) {
-            emptyList()
+        runOffMainThread(context) { app -> deliver(app) }
+    }
+
+    companion object {
+        /**
+         * **الشغل نفسه**: فتح القاعدة تقيل (٢٠٤ مللي على بيانات مينا الحقيقية وأكتر على تليفون
+         * ضعيف)، والريسيفر بيشتغل على الـmain — يعني كل منبّه كان بيفتح القاعدة على خيط الواجهة.
+         * الدالة دي بتتنادى من خيط ورا (شوف `runOffMainThread`)، والاختبار بيناديها على طول.
+         */
+        fun deliver(context: Context) {
+            val app = context.applicationContext
+            val due = try {
+                AndroidDb.get(app).dueMessages()
+            } catch (e: Throwable) {
+                emptyList()
+            }
+            MessageScheduler.notifyDue(app, due.size)
+            MessageScheduler.reschedule(app)
         }
-        MessageScheduler.notifyDue(context, due.size)
-        MessageScheduler.reschedule(context)
     }
 }
 
@@ -108,7 +120,42 @@ class MessageBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
         if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-            MessageScheduler.reschedule(context)
+            runOffMainThread(context) { app -> rescheduleNow(app) }
         }
     }
+
+    companion object {
+        /** نفس شغل الريسيفر من غير بث، عشان الاختبار ينادي نفس المسار على طول. */
+        fun rescheduleNow(context: Context) {
+            MessageScheduler.reschedule(context.applicationContext)
+        }
+    }
+}
+
+/**
+ * **مفيش شغل تقيل على الخيط الرئيسي في ريسيفر**: بناخد `goAsync` عشان النظام يفضل مستني للبث،
+ * والشغل يمشي على خيط ورا، و`finish` بيتنادى في `finally` مهما حصل (النظام بيقتل الريسيفر بعد
+ * ١٠ ثواني لو ما رجعش، والتنظيف في `finally` هو اللي بيمنع ده).
+ *
+ * في الاختبار بننادي `onReceive` مباشرة من غير بث حقيقي، و`goAsync` بترجّع null ساعتها،
+ * فالنداء محمي من غير ما يغيّر أي حاجة في الشغل نفسه.
+ */
+private fun BroadcastReceiver.runOffMainThread(context: Context, work: (Context) -> Unit) {
+    val app = context.applicationContext
+    val pending = try {
+        goAsync()
+    } catch (e: Throwable) {
+        null
+    }
+    Thread({
+        try {
+            work(app)
+        } catch (ignored: Throwable) {
+        } finally {
+            try {
+                pending?.finish()
+            } catch (ignored: Throwable) {
+            }
+        }
+    }, "scheduled-messages").apply { isDaemon = true }.start()
 }
