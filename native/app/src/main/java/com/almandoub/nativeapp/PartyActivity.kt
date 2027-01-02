@@ -220,8 +220,11 @@ class PartyActivity : ChildActivity() {
         if (st.rows.isEmpty()) col.addView(small("مفيش حركات على الحساب"))
         for (r in st.rows) {
             val label = if (r.isVoucher) "سند ${r.number}" else "${r.label} ${r.number}"
+            // **مستند بتاريخ مستقبلي** (ob-97): التاريخ الغلط (سنة زيادة) بيقفز فوق كل الحركات
+            // ويدخل الرصيد الحالي — فالسطر بيقول ده بنفسه بدل ما الرقم يبان غريب من غير سبب.
+            val futureTag = if (isFutureDay(r.date)) " · بتاريخ مستقبلي" else ""
             val tv = TextView(this).apply {
-                text = "${r.date} · $label · ${balanceText(money(r.effect))} · ${balanceText(money(r.running))}"
+                text = "${r.date} · $label · ${balanceText(money(r.effect))} · ${balanceText(money(r.running))}" + futureTag
                 textSize = 15f
                 setTextColor(Tokens.barBg)
                 setPadding(0, 6, 0, 6)
@@ -264,6 +267,14 @@ class PartyActivity : ChildActivity() {
 
     private fun line(t: String): TextView = TextView(this).apply {
         text = t; textSize = 15f; setTextColor(Tokens.textSecondary); setPadding(0, 4, 0, 4)
+    }
+
+    /** تاريخ الحركة بعد النهاردة بأكتر من يوم؟ (نفس قاعدة تحذير شاشة الفاتورة). */
+    private fun isFutureDay(date: String): Boolean = try {
+        java.time.LocalDate.parse(date.take(10))
+            .isAfter(java.time.LocalDate.now(java.time.ZoneId.of("Africa/Cairo")).plusDays(1))
+    } catch (e: Throwable) {
+        false
     }
 
     /** **`party_balances`**: أي رقم في الكشف ده رصيد — بيتقفل مع المفتاح، الشاشة تفضل تفتح. */
