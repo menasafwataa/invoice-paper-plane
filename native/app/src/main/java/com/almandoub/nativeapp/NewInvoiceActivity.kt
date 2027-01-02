@@ -2685,6 +2685,11 @@ class NewInvoiceActivity : ChildActivity() {
                         } else {
                             // **الفشل الصامت ممنوع**: `updateInvoice` بترجّع false لما المستند يكون
                             // اتشال (استعادة أو شاشة تانية). قبل كده كنا بنقفل الشاشة والبيانات تضيع.
+                            // **مستند حد تاني؟** (٢ يناير ٢٠٢٧): المندوب يعدّل شغله هو بس.
+                            val owner = try { db.invoiceDetail(id)?.repId } catch (e: Throwable) { null }
+                            if (!StoreInfo.canSee(this, owner)) {
+                                throw IllegalStateException("المستند ده مش بتاعك — كل مندوب بيعدّل شغله هو.")
+                            }
                             if (!db.updateInvoice(id, d)) {
                                 throw IllegalStateException("المستند مش موجود — يمكن اتشال من شاشة تانية. مفيش حاجة اتحفظت.")
                             }

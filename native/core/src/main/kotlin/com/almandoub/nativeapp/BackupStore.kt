@@ -2417,6 +2417,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val direction: String?,
         val invoiceId: String?,
         val createdAt: String,
+        /** **مين كتب السند** — من `payments.created_by`، وهو اللي بيحكم هل المندوب يشوفه ويعدّله. */
+        val createdBy: String? = null,
     )
 
     data class VoucherRow(
@@ -2452,6 +2454,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         where.add("1=1")
         // **السندات بتاعة الشركة النشطة بس** (١ يناير ٢٠٢٧).
         where.add(companyClause("y"))
+        // **ونطاق المندوب**: المندوب بيشوف سنداته هو بس — زي الفواتير بالحرف.
+        repClause("y.created_by")?.let { where.add(it) }
         f.fromDay?.takeIf { it.isNotBlank() }?.let { where.add("y.cairo_day >= ?"); args.add(it) }
         f.toDay?.takeIf { it.isNotBlank() }?.let { where.add("y.cairo_day <= ?"); args.add(it) }
         f.partyType?.takeIf { it.isNotBlank() }?.let { where.add("y.party_type = ?"); args.add(it) }
@@ -2550,15 +2554,14 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         }
     }
 
-    fun countVouchers(): Int =
-        (sql.query("SELECT COUNT(*) FROM payments WHERE " + companyClause(), emptyList<String>())
-            .firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
+    /** **عدّاد السندات** — نفس فلتر القايمة (الشركة + نطاق المندوب)، فالعنوان والقايمة يتفقوا. */
+    fun countVouchers(): Int = countVouchersFiltered(VoucherFilter())
 
     fun voucher(id: String): Voucher? {
         val r = sql.query(
             """SELECT p.id, COALESCE(p.number,''), COALESCE(p.party_type,'customer'), p.party_id,
                       COALESCE(pt.name, ''), COALESCE(p.amount,0), p.method, p.direction,
-                      p.invoice_id, COALESCE(p.created_at,'')
+                      p.invoice_id, COALESCE(p.created_at,''), COALESCE(p.created_by,'')
                FROM payments p LEFT JOIN parties pt ON pt.id = p.party_id
                WHERE p.id = ? LIMIT 1""",
             listOf(id),
@@ -2574,6 +2577,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             direction = r[7] as? String,
             invoiceId = r[8] as? String,
             createdAt = r[9] as? String ?: "",
+            createdBy = (r[10] as? String)?.ifBlank { null },
         )
     }
 

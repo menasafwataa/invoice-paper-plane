@@ -340,6 +340,17 @@ class VoucherActivity : ChildActivity() {
 
     private fun load(id: String) {
         val v = db.voucher(id) ?: return
+        // **سند حد تاني؟** (٢ يناير ٢٠٢٧): المندوب بيشوف ويعدّل سنداته هو بس — نفس قاعدة
+        // الفواتير بالحرف. قبل كده كان يقدر يفتح سند زميله بالمعرّف ويعدّله أو يمسحه،
+        // ورصيد طرفه بيتغيّر من إيده.
+        if (!StoreInfo.canSee(this, v.createdBy)) {
+            Tokens.dialog(this)
+                .setTitle("مش من شغلك")
+                .setMessage("السند ده مش بتاعك — كل مندوب بيشوف سنداته هو.")
+                .setPositiveButton("تمام") { _, _ -> finish() }
+                .show()
+            return
+        }
         partyType = v.partyType
         direction = v.direction ?: (if (partyType == "supplier") "out" else "in")
         partyId = v.partyId
