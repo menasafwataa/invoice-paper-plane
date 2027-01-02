@@ -97,5 +97,21 @@ class MainEmptyAccountTest {
         assertTrue("نص الرسالة", empty.text.contains("مفيش فواتير لسه"))
         assertTrue("الرسالة سطر مش نص الشاشة (${empty.height}px من 1604)", empty.height in 1..300)
         assertTrue("الجريد واخد مساحة (${box.height}px)", box.height > 200)
+
+        // **الشريط السفلي ٦ عناصر** بالترتيب اللي مينا اختاره (٢ يناير ٢٠٢٧).
+        val labels = ArrayList<String>()
+        fun walk(v: View) {
+            if (v is TextView) {
+                val t = v.text?.toString().orEmpty()
+                if (t.isNotEmpty()) labels.add(t)
+            }
+            if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+        }
+        walk(decor)
+        val expectedDock = listOf("الرئيسية", "الفواتير", "المخزون", "الحسابات", "التقارير", "الإعدادات")
+        // الشريط آخر الشاشة، فبناخد آخر ظهور لكل اسم (نفس الأسماء موجودة في البلاطات فوق).
+        val positions = expectedDock.map { labels.lastIndexOf(it) }
+        assertTrue("عناصر الشريط موجودة: $positions", positions.none { it < 0 })
+        assertTrue("ترتيب الشريط: $positions", positions == positions.sorted())
     }
 }

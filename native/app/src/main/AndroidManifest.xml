@@ -178,6 +178,11 @@
             android:label="تصدير Excel" />
 
         <activity
+            android:name=".FollowActivity"
+            android:exported="false"
+            android:label="تابعنا" />
+
+        <activity
             android:name=".AccountsActivity"
             android:exported="false"
             android:label="@string/accounts" />

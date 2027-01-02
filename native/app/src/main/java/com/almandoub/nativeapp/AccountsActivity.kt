@@ -54,9 +54,6 @@ class AccountsActivity : ChildActivity() {
             startActivity(Intent(this, CustodyActivity::class.java))
         })
 
-        root.addView(wideButton(R.drawable.ic_print, "طباعة كشف كل العملاء والموردين (إجمالي)", share = false))
-        root.addView(wideButton(R.drawable.ic_pdf, "مشاركة الكشف PDF", share = true))
-
         root.addView(card(R.drawable.ic_ledger, green, "التحصيلات وأعمار الديون", "من يتأخر في السداد ومنذ متى، مع تذكير واتساب") {
             startActivity(
                 Intent(this, ReportScreenActivity::class.java)
@@ -65,6 +62,11 @@ class AccountsActivity : ChildActivity() {
                     .putExtra("to", "2100-01-01"),
             )
         })
+
+        // **الطباعة والمشاركة آخر حاجة تحت** (قرار مينا، ٢ يناير ٢٠٢٧): بعد الكروت الأربعة،
+        // مش بينهم — الكروت هي اللي بتتقري الأول.
+        root.addView(wideButton(R.drawable.ic_print, "طباعة كشف كل العملاء والموردين (إجمالي)", share = false))
+        root.addView(wideButton(R.drawable.ic_pdf, "مشاركة الكشف PDF", share = true))
 
         setContentView(ScrollView(this).apply { addView(root) })
     }
@@ -76,7 +78,7 @@ class AccountsActivity : ChildActivity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             gravity = Gravity.CENTER_VERTICAL
             background = Tokens.plate(this@AccountsActivity, Tokens.surface, Tokens.border)
-            setPadding(dp(14), dp(14), dp(14), dp(14))
+            setPadding(dp(16), dp(18), dp(16), dp(18))
             isClickable = true
             setOnClickListener { onClick() }
         }
@@ -87,30 +89,30 @@ class AccountsActivity : ChildActivity() {
         }
         text.addView(TextView(this).apply {
             this.text = title
-            textSize = 17f
+            textSize = 18f
             setTextColor(ink)
             setTypeface(Fonts.weight(this@AccountsActivity, Fonts.BOLD))
         })
         text.addView(TextView(this).apply {
             this.text = desc
-            textSize = 13f
+            textSize = 13.5f
             setTextColor(Tokens.textMuted)
-            setPadding(0, dp(2), 0, 0)
+            setPadding(0, dp(4), 0, 0)
         })
         row.addView(text, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(TextView(this).apply {
             this.text = "‹"
-            textSize = 26f
+            textSize = 30f
             setTextColor(Tokens.textMuted)
         })
         return row.apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                .apply { setMargins(0, 0, 0, dp(12)) }
+                .apply { setMargins(0, 0, 0, dp(14)) }
         }
     }
 
     private fun circleIcon(icon: Int, circle: Int): View {
-        val size = dp(54)
+        val size = dp(64)
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -122,7 +124,7 @@ class AccountsActivity : ChildActivity() {
         box.addView(ImageView(this).apply {
             setImageResource(icon)
             setColorFilter(Color.WHITE)
-        }, LinearLayout.LayoutParams(dp(26), dp(26)))
+        }, LinearLayout.LayoutParams(dp(32), dp(32)))
         box.layoutParams = LinearLayout.LayoutParams(size, size)
         return box
     }
@@ -138,7 +140,7 @@ class AccountsActivity : ChildActivity() {
                 cornerRadius = dp(14).toFloat()
                 setColor(mint)
             }
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setPadding(dp(16), dp(16), dp(16), dp(16))
             isClickable = true
             setOnClickListener { runSummary(share) }
         }
@@ -156,7 +158,7 @@ class AccountsActivity : ChildActivity() {
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         return row.apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                .apply { setMargins(0, 0, 0, dp(12)) }
+                .apply { setMargins(0, 0, 0, dp(14)) }
         }
     }
 

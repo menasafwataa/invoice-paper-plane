@@ -35,6 +35,9 @@ class MainActivity : Activity() {
     private lateinit var empty: TextView
     private var tilesBox: LinearLayout? = null
 
+    /** الطلب جه قبل ما القايمة تتبني — بننفّذه أول ما الصفحة الأولى توصل. */
+    private var pendingScrollToInvoices = false
+
     private companion object {
         /**
          * **ارتفاع البلاطة** (dp) — ثابت لكل البلاطات على كل الشاشات.
@@ -458,10 +461,16 @@ class MainActivity : Activity() {
             })
             dock.addView(item, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
+        // **الشريط السفلي ٦ عناصر** (قرار مينا، ٢ يناير ٢٠٢٧) بترتيب القديم من اليمين للشمال:
+        // الرئيسية · الفواتير · المخزون · الحسابات · التقارير · الإعدادات.
         dockItem(R.drawable.ic_home, "الرئيسية", true) {}
-        dockItem(R.drawable.ic_accounts, "الحسابات", false) { startActivity(Intent(this@MainActivity, AccountsActivity::class.java)) }
+        // **«الفواتير» = قايمة الفواتير** اللي في الرئيسية نفسها (مفيش شاشة فواتير منفصلة) —
+        // بنفتح الرئيسية وبعدين ننزل على القايمة، مش نفتح شاشة تانية.
+        dockItem(R.drawable.ic_sale, "الفواتير", false) { scrollToInvoices() }
         dockItem(R.drawable.ic_inventory, "المخزون", false) { startActivity(Intent(this@MainActivity, InventoryActivity::class.java)) }
+        dockItem(R.drawable.ic_accounts, "الحسابات", false) { startActivity(Intent(this@MainActivity, AccountsActivity::class.java)) }
         dockItem(R.drawable.ic_reports, "التقارير", false) { startActivity(Intent(this@MainActivity, ReportsActivity::class.java)) }
+        dockItem(R.drawable.ic_settings, "الإعدادات", false) { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
         frame.addView(dock, android.widget.FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dockH,
         ).apply { gravity = Gravity.BOTTOM })
@@ -882,6 +891,23 @@ class MainActivity : Activity() {
         }.show()
     }
 
+    /**
+     * **«الفواتير» في الشريط السفلي** (٢ يناير ٢٠٢٧): مفيش شاشة فواتير منفصلة — القايمة هي
+     * نفسها في الرئيسية تحت الجريد. الزرار بينزل عليها مباشرة (الصف ١، لأن الصف ٠ هو الهيدر).
+     */
+    private fun scrollToInvoices() {
+        if (::list.isInitialized) {
+            list.setSelection(1)
+        } else {
+            pendingScrollToInvoices = true
+        }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent?) {
+        super.onNewIntent(intent)
+        if (intent?.getBooleanExtra("scrollToInvoices", false) == true) scrollToInvoices()
+    }
+
     private fun openDatabase() {
         retryButton?.visibility = View.GONE
         resetButton?.visibility = View.GONE
@@ -1087,6 +1113,10 @@ class MainActivity : Activity() {
                     pendingReload = false
                     resetList()
                     return@runOnUiThread
+                }
+                if (pendingScrollToInvoices) {
+                    pendingScrollToInvoices = false
+                    list.setSelection(1)
                 }
                 if (firstPageMs < 0) {
                     firstPageMs = SystemClock.uptimeMillis() - t0

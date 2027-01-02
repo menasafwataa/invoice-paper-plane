@@ -108,7 +108,14 @@ class AboutActivity : ChildActivity() {
         })
 
         // **حسابات التواصل**: صفحة فيسبوك — [FACEBOOK_URL] فاضية لحد ما تتحدد.
+        // **«تابعنا»** (٢ يناير ٢٠٢٧): كل حسابات البرنامج على المنصات في شاشة واحدة.
         col.addView(title("حسابات التواصل"))
+        col.addView(card {
+            it.addView(small("تابعنا على تيك توك وإنستجرام وفيسبوك ويوتيوب."))
+            val follow = Tokens.action(this@AboutActivity, "تابعنا", primary = true)
+            follow.setOnClickListener { startActivity(Intent(this@AboutActivity, FollowActivity::class.java)) }
+            it.addView(follow)
+        })
         col.addView(card {
             it.addView(small("صفحة البرنامج على فيسبوك — آخر الأخبار والتحديثات."))
             val page = Tokens.action(this@AboutActivity, "افتح صفحة فيسبوك")
