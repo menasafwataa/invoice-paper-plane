@@ -122,6 +122,12 @@ class JoinActivity : ChildActivity() {
                 // محاولة ناجحة بتصفّر العدّاد
                 PinGuard.noteAttempt(this, true, CODE_GUARD_NS)
                 val error = StoreInfo.adoptMember(this, member.id, member.roleKey)
+                if (error == StoreInfo.PIN_REQUIRED) {
+                    // **الجهاز عليه بيانات صاحب الحساب** (عيب ٤٥): الربط بينزّل الدور، فمحتاج
+                    // رقمه السري. من غيره أي حد بكود مندوب كان ياخد تليفون المالك.
+                    askOwnerPin(member)
+                    return@runOnUiThread
+                }
                 if (error != null) {
                     status.text = error
                     return@runOnUiThread
@@ -139,6 +145,33 @@ class JoinActivity : ChildActivity() {
                     .show()
             }
         }.start()
+    }
+
+    /** رقم صاحب الحساب قبل النزول من دور أعلى — ولو غلط ما بيتغيّرش حاجة. */
+    private fun askOwnerPin(member: BackupStore.Member) {
+        val field = Tokens.field(this, "رقم صاحب الحساب").apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        }
+        Tokens.dialog(this)
+            .setTitle("محتاج رقم صاحب الحساب")
+            .setMessage("الجهاز ده عليه بيانات صاحب الحساب. الربط بيدخّله على وظيفة «${member.roleName}»، فمحتاج رقمه السري الأول.")
+            .setView(field)
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("تمام") { _, _ ->
+                val error = StoreInfo.adoptMember(this, member.id, member.roleKey, field.text.toString())
+                if (error != null) {
+                    status.text = if (error == StoreInfo.PIN_REQUIRED) "الرقم مش صح — الجهاز زي ما هو." else error
+                    return@setPositiveButton
+                }
+                Tokens.dialog(this)
+                    .setMessage("أهلاً ${member.name} — الجهاز بقى على وظيفة «${member.roleName}».")
+                    .setPositiveButton("تمام") { _, _ ->
+                        startActivity(Intent(this, MainActivity::class.java))
+                        finish()
+                    }
+                    .show()
+            }
+            .show()
     }
 
     private fun title(t: String): TextView = TextView(this).apply {

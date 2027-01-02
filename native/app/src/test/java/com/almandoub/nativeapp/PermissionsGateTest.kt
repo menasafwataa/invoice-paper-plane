@@ -1,6 +1,7 @@
 package com.almandoub.nativeapp
 
 import android.content.Context
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -37,7 +38,11 @@ class PermissionsGateTest {
         val db = AndroidDb.get(ctx)
         val (repId, e) = db.addMember(Role.OWNER, "مندوب", "01000000031", Role.REP.key)
         assertNull(e)
-        assertNull(StoreInfo.adoptMember(ctx, repId!!, Role.REP.key))
+        // الربط بينزّل الدور: محتاج رقم صاحب الحساب (عيب ٤٥) — الجهاز لسه مالك.
+        StoreInfo.setRolePin(ctx, "123456")
+        // ربط مباشر: التست بتقيس بوابة الشاشة مش بوابة الكود (عيب ٤٥).
+        StoreInfo.setDeviceMemberId(ctx, repId!!)
+        StoreInfo.invalidateRole()
         assertFalse("مندوب ما بيفتحش الصلاحيات", StoreInfo.can(ctx, "users"))
         assertTrue("الشاشة لازم تقفل نفسها", closes())
     }
@@ -52,10 +57,30 @@ class PermissionsGateTest {
         assertNull(db.setPermission(Role.OWNER, "role", key!!, "users", true))
         val (id, e) = db.addMember(Role.OWNER, "ميداني", "01000000033", key)
         assertNull(e)
-        assertNull(StoreInfo.adoptMember(ctx, id!!, key))
+        // الربط بينزّل الدور: محتاج رقم صاحب الحساب (عيب ٤٥) — الجهاز لسه مالك.
+        StoreInfo.setRolePin(ctx, "123456")
+        // ربط مباشر بوظيفة مخصّصة — بوابة الشاشة هي المقيسة.
+        StoreInfo.setDeviceMemberId(ctx, id!!)
+        StoreInfo.invalidateRole()
         // المفتاح مفتوح للوظيفة، بس مش شاشة صلاحيات لنفسه — البوابة تقفل من الأول
         assertTrue("المفتاح مفتوح", StoreInfo.can(ctx, "users"))
         assertTrue("بس الشاشة تقفل", closes())
+    }
+
+    @Test
+    fun a_custom_role_member_is_not_the_owner_for_screen_gates() {
+        // **الثغرة اللي كانت**: الجهاز المربوط بعضو بوظيفة مخصّصة كان `roleOf` بيرجّع مالك
+        // (التفضيل ما اتغيّرش)، فكل بوابة بتسأل `capabilities(roleOf(...))` كانت بتفتح له
+        // شاشات المالك — ومنها شاشة الصلاحيات.
+        val db = AndroidDb.get(ctx)
+        val (error, key) = db.addRole(Role.OWNER, "مندوب ميداني ${System.nanoTime()}", emptyMap())
+        assertNull(error)
+        val (id, e) = db.addMember(Role.OWNER, "ميداني", "01000000101", key!!)
+        assertNull(e)
+        StoreInfo.setDeviceMemberId(ctx, id!!)
+        StoreInfo.invalidateRole()
+        assertEquals("الدور مش مالك", Role.REP, StoreInfo.roleOf(ctx))
+        assertFalse("ومش مدير", capabilities(StoreInfo.roleOf(ctx)).manageCompany)
     }
 
     @Test
@@ -63,7 +88,11 @@ class PermissionsGateTest {
         val db = AndroidDb.get(ctx)
         val (managerId, e) = db.addMember(Role.OWNER, "مدير", "01000000032", Role.MANAGER.key)
         assertNull(e)
-        assertNull(StoreInfo.adoptMember(ctx, managerId!!, Role.MANAGER.key))
+        // الربط بينزّل الدور: محتاج رقم صاحب الحساب (عيب ٤٥) — الجهاز لسه مالك.
+        StoreInfo.setRolePin(ctx, "123456")
+        // ربط مباشر بمدير — بوابة الشاشة هي المقيسة.
+        StoreInfo.setDeviceMemberId(ctx, managerId!!)
+        StoreInfo.invalidateRole()
         assertTrue("المدير عنده مفتاح users افتراضيًا", StoreInfo.can(ctx, "users"))
         assertFalse("المدير بيفتح الصلاحيات", closes())
     }

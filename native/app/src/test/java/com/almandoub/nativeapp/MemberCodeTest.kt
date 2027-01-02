@@ -43,7 +43,9 @@ class MemberCodeTest {
         val member = s.memberByCode("234567")
         assertNotNull(member)
         assertEquals(id, member!!.id)
-        assertNull(StoreInfo.adoptMember(ctx, member.id, member.roleKey))
+        // الربط بينزّل الدور: محتاج رقم صاحب الحساب (عيب ٤٥) — الجهاز لسه مالك.
+        StoreInfo.setRolePin(ctx, "123456")
+        assertNull(StoreInfo.adoptMember(ctx, member.id, member.roleKey, ownerPin = "123456"))
         // والربط اتحفظ على الجهاز: العضو + وظيفته
         assertEquals(id, StoreInfo.deviceMemberId(ctx))
         // **الجهاز بياخد دور العضو اللي صاحب الحساب حدده** — العضو هنا اتضاف OWNER، فالدور OWNER.
@@ -76,7 +78,9 @@ class MemberCodeTest {
         assertNull(s.setMemberCode(Role.OWNER, id!!, "678901", null))
         val invoicesBefore = s.countInvoicesFiltered(BackupStore.InvoiceFilter())
         val member = s.memberByCode("678901")!!
-        assertNull(StoreInfo.adoptMember(ctx, member.id, member.roleKey))
+        // الربط بينزّل الدور: محتاج رقم صاحب الحساب (عيب ٤٥) — الجهاز لسه مالك.
+        StoreInfo.setRolePin(ctx, "123456")
+        assertNull(StoreInfo.adoptMember(ctx, member.id, member.roleKey, ownerPin = "123456"))
         // **الربط ما بيمسحش شغل الجهاز**: مفيش مستند اتغيّر ولا اتشال
         assertEquals(invoicesBefore, s.countInvoicesFiltered(BackupStore.InvoiceFilter()))
         // و`created_by` بقى ليه قيمة — من غير الربط ده كان فاضي على كل مستند

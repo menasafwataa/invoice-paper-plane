@@ -26,6 +26,26 @@ class MemberAccessTest {
     }
 
     @Test
+    fun linking_a_member_never_downgrades_without_the_owner_pin() {
+        // **عيب ٤٥**: الربط بينزّل الدور ومش بيرقّيه.
+        assertTrue("مالك → مندوب", adoptNeedsOwnerPin(Role.OWNER, Role.REP))
+        assertTrue("مالك → مدير", adoptNeedsOwnerPin(Role.OWNER, Role.MANAGER))
+        assertTrue("مدير → مندوب", adoptNeedsOwnerPin(Role.MANAGER, Role.REP))
+        assertTrue("مشرف → مندوب", adoptNeedsOwnerPin(Role.SUPERVISOR, Role.REP))
+        assertFalse("مندوب → مدير (ترقية)", adoptNeedsOwnerPin(Role.REP, Role.MANAGER))
+        assertFalse("مندوب → مندوب", adoptNeedsOwnerPin(Role.REP, Role.REP))
+        assertFalse("مندوب → أمين خزنة (زي بعض)", adoptNeedsOwnerPin(Role.REP, Role.CASHIER))
+    }
+
+    @Test
+    fun the_role_rank_matches_the_admin_chain() {
+        assertTrue(roleRank(Role.OWNER) > roleRank(Role.MANAGER))
+        assertTrue(roleRank(Role.MANAGER) > roleRank(Role.SUPERVISOR))
+        assertTrue(roleRank(Role.SUPERVISOR) > roleRank(Role.REP))
+        assertEquals(roleRank(Role.REP), roleRank(Role.ACCOUNTANT))
+    }
+
+    @Test
     fun a_removed_member_closes_the_app() {
         assertEquals(MemberState.REMOVED, memberStateOf("m1", false, false))
         assertTrue(MemberState.REMOVED.closesTheApp)

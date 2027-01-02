@@ -38,7 +38,9 @@ class DocumentFilterTest {
         assertTrue("الجهاز لسه مش مربوط", StoreInfo.isLocalOnly(ctx))
 
         // المندوب بيدخل بكوده على جهازه
-        assertNull(StoreInfo.adoptMember(ctx, repId!!, Role.REP.key))
+        // الربط بينزّل الدور: محتاج رقم صاحب الحساب (عيب ٤٥) — الجهاز لسه مالك.
+        StoreInfo.setRolePin(ctx, "123456")
+        assertNull(StoreInfo.adoptMember(ctx, repId!!, Role.REP.key, ownerPin = "123456"))
         assertFalse("جهاز مربوط بمندوب", StoreInfo.isLocalOnly(ctx))
         assertTrue("القاعدة المفتوحة بتفلتر", db.repScope.filtering)
         assertTrue(StoreInfo.repScope(ctx).filtering)
@@ -51,7 +53,9 @@ class DocumentFilterTest {
         val db = AndroidDb.get(ctx)
         val (ownerId, e) = db.addMember(Role.OWNER, "صاحب الحساب", "01000000012", Role.OWNER.key)
         assertNull(e)
-        assertNull(StoreInfo.adoptMember(ctx, ownerId!!, Role.OWNER.key))
+        // الربط بينزّل الدور: محتاج رقم صاحب الحساب (عيب ٤٥) — الجهاز لسه مالك.
+        StoreInfo.setRolePin(ctx, "123456")
+        assertNull(StoreInfo.adoptMember(ctx, ownerId!!, Role.OWNER.key, ownerPin = "123456"))
         assertTrue("جهاز المالك ما بيتقفلش عليه حاجة", StoreInfo.isLocalOnly(ctx))
         assertFalse(StoreInfo.repScope(ctx).filtering)
     }
@@ -61,7 +65,9 @@ class DocumentFilterTest {
         val db = AndroidDb.get(ctx)
         val (accId, e) = db.addMember(Role.OWNER, "محاسب", "01000000022", Role.ACCOUNTANT.key)
         assertNull(e)
-        assertNull(StoreInfo.adoptMember(ctx, accId!!, Role.ACCOUNTANT.key))
+        // الربط بينزّل الدور: محتاج رقم صاحب الحساب (عيب ٤٥) — الجهاز لسه مالك.
+        StoreInfo.setRolePin(ctx, "123456")
+        assertNull(StoreInfo.adoptMember(ctx, accId!!, Role.ACCOUNTANT.key, ownerPin = "123456"))
         assertFalse("جهاز مربوط", StoreInfo.isLocalOnly(ctx))
         assertFalse("المحاسب بيشوف الدفاتر كلها", StoreInfo.repScope(ctx).filtering)
         assertTrue(StoreInfo.canSee(ctx, "member-anyone"))

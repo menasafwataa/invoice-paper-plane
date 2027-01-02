@@ -3,6 +3,7 @@ package com.almandoub.nativeapp
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -29,8 +30,19 @@ class ScreenGateTest {
 
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
 
+    /**
+     * **الجهاز يبقى مندوب** — بربط مباشر بعضو في القاعدة، مش من بوابة الكود.
+     *
+     * السبب: الربط بقى بينزّل الدور ومحتاج رقم صاحب الحساب (عيب ٤٥)، والتست دي بتقيس **بوابات
+     * الشاشات** مش بوابة الربط. الربط المباشر بيدّي نفس الحالة اللي `identity()` بتقراها
+     * (`members.roleKey`) من غير ما يخضع للحارس، فالتست ما بتفشلش على حاجة مالهاش علاقة بيها.
+     */
     private fun asRep() {
-        StoreInfo.adoptMember(ctx, "member-rep", Role.REP.key)
+        val db = AndroidDb.get(ctx)
+        val (id, e) = db.addMember(Role.OWNER, "مندوب", "01000000091", Role.REP.key)
+        require(e == null) { "مش قادر أضيف عضو: $e" }
+        StoreInfo.setDeviceMemberId(ctx, id!!)
+        StoreInfo.invalidateRole()
     }
 
     /** الشاشة بتقفل نفسها لما الدور مش مسموح؟ */
@@ -57,7 +69,12 @@ class ScreenGateTest {
     /** **عيب ٤٠**: الكاشير ما يفتحش عرض سعر — ولا من البلاطة ولا بـ`Intent` مباشر. */
     @Test
     fun a_cashier_cannot_open_a_quote_document() {
-        StoreInfo.adoptMember(ctx, "member-cashier", Role.CASHIER.key)
+        // ربط مباشر بعضو كاشير — نفس سبب [asRep]: التست بتقيس بوابة الشاشة مش بوابة الربط.
+        val db = AndroidDb.get(ctx)
+        val (cashier, e) = db.addMember(Role.OWNER, "كاشير", "01000000092", Role.CASHIER.key)
+        require(e == null) { "مش قادر أضيف كاشير: $e" }
+        StoreInfo.setDeviceMemberId(ctx, cashier!!)
+        StoreInfo.invalidateRole()
         val quote = Intent(ctx, NewDocumentActivity::class.java).putExtra("kind", DocKind.QUOTE.table)
         assertTrue("عرض سعر للكاشير", closes(NewDocumentActivity::class.java, quote))
         // والطلبية كمان: الكاشير مالوش `orders`.
@@ -81,7 +98,13 @@ class ScreenGateTest {
 
     @Test
     fun the_owner_has_the_keys_of_the_nine_screens() {
-        // المالك دايمًا مسموح — والمالك افتراضي الجهاز الجديد
+        // **الجهاز لازم يبقى مالك فعلًا** (٢ يناير ٢٠٢٧): كاش الدور ساكن في `StoreInfo` وبيتنقل
+        // بين تستات نفس الجلسة، فتست قبلها ربطت الجهاز بمندوب وسابت الكاش — والتست دي كانت
+        // بتفشل وهي بتقيس حاجة مالهاش علاقة بالكود. بنفضّي الكاش ونتأكد من الحالة الأول.
+        StoreInfo.clearDeviceMemberId(ctx)
+        StoreInfo.invalidateRole()
+        assertEquals("الجهاز مالك", Role.OWNER, StoreInfo.roleOf(ctx))
+        // المالك دايمًا مسموح
         assertTrue(StoreInfo.can(ctx, "settings"))
         assertTrue(StoreInfo.can(ctx, "audit"))
         assertTrue(StoreInfo.can(ctx, "backup"))

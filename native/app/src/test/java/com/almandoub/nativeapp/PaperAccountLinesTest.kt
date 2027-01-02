@@ -70,7 +70,7 @@ class PaperAccountLinesTest {
         assertEquals(amount(1000.00), lines[0].value)
         assertEquals("اجمالي الفاتورة", lines[1].label)
         assertEquals(amount(200.00), lines[1].value)
-        assertEquals("الاجمالي", lines[2].label)
+        assertTrue(lines[2].label, lines[2].label.startsWith("الاجمالي"))
         assertEquals(amount(800.00), lines[2].value)
         assertEquals("المدفوع", lines[3].label)
         assertEquals(amount(0.00), lines[3].value)

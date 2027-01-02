@@ -47,7 +47,7 @@ class TaxFollowsSettingsTest {
             "اجمالي الفاتورة شامل الضريبة",
             lines.any { it.label.startsWith("اجمالي الفاتورة") && it.value.contains("1,140.00") },
         )
-        assertTrue("«الاجمالي» بيساوي السابق + الفاتورة", lines.first { it.label == "الاجمالي" }.value.startsWith("1,140.00"))
+        assertTrue("«الاجمالي» بيساوي السابق + الفاتورة", lines.first { it.label.startsWith("الاجمالي") }.value.startsWith("1,140.00"))
     }
 
     /** **الضريبة مطفية**: صفر، ومفيش سطر ضريبة خالص — خمسة سطور بس بأسماء مينا. */
@@ -58,11 +58,15 @@ class TaxFollowsSettingsTest {
         assertEquals("الإجمالي = البنود", 1000.0, d.total, 0.001)
 
         val lines = Paper.accountLines(invoice(total = 1000.0, tax = 0.0, previous = 100.0, after = 1100.0))
-        assertEquals(
-            "الخمسة سطور بالترتيب",
-            listOf("الحساب السابق (عليكم)", "اجمالي الفاتورة", "الاجمالي", "المدفوع", "الحساب الحالي (عليكم)"),
-            lines.map { it.label },
-        )
+        // **السطور الخمسة بأسمائها وترتيبها** — والاتجاه بيتقارن ببداية الاسم مش بالحرف،
+        // لأن «الاجمالي» بقى جنبه كلمة اتجاه (٢ يناير ٢٠٢٧).
+        val labels = lines.map { it.label }
+        assertEquals("خمسة سطور", 5, labels.size)
+        assertTrue(labels[0], labels[0].startsWith("الحساب السابق"))
+        assertEquals("اجمالي الفاتورة", labels[1])
+        assertTrue(labels[2], labels[2].startsWith("الاجمالي"))
+        assertEquals("المدفوع", labels[3])
+        assertTrue(labels[4], labels[4].startsWith("الحساب الحالي"))
     }
 
     /** **المستند القديم**: ضريبته المخزّنة وإجماليه المحفوظ ما بيتغيّروش مهما كانت نسبة النهاردة. */

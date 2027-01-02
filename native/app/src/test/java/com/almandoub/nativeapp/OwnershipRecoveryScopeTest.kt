@@ -49,7 +49,9 @@ class OwnershipRecoveryScopeTest {
         // **الفلتر بيشتغل بمجرد ما الجهاز يتربط بعضو مش المالك** (٢ يناير ٢٠٢٧).
         val (id, error) = db.addMember(Role.OWNER, "مندوب", "01000000007", Role.REP.key)
         assertNull(error)
-        assertNull(StoreInfo.adoptMember(ctx, id!!, Role.REP.key))
+        // الربط بينزّل الدور: محتاج رقم صاحب الحساب (عيب ٤٥) — الجهاز لسه مالك.
+        StoreInfo.setRolePin(ctx, "123456")
+        assertNull(StoreInfo.adoptMember(ctx, id!!, Role.REP.key, ownerPin = "123456"))
         // قبل: القاعدة المفتوحة بتفلتر (مندوب)
         assertTrue("المندوب بيفلتر على شغله", db.repScope.filtering)
 

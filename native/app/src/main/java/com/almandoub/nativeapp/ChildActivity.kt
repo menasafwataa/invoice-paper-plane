@@ -80,6 +80,12 @@ open class ChildActivity : Activity() {
         actionBar?.setDisplayHomeAsUpEnabled(true)
     }
 
+    /** **نفس البوابة كل مرة الشاشة ترجع للمقدمة** (عيب ٤٣): مش في `onCreate` بس. */
+    override fun onResume() {
+        super.onResume()
+        if (MemberGate.closed(this)) return
+    }
+
     override fun setContentView(view: android.view.View?) {
         // **الشاشة اتقفلت بالبوابة**: مفيش واجهة تتبني على شاشة بتقفل — الشاشة الوحيدة اللي
         // بتفتح هي `MemberClosedActivity`.

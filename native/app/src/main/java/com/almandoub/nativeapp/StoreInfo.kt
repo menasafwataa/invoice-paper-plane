@@ -49,7 +49,29 @@ object StoreInfo {
     fun canDelete(ctx: android.content.Context): Boolean = can(ctx, "invoice_edit_delete")
 
     /** الدور الحالي كـ`Role` (أي قيمة غريبة = مندوب، زي الويب). */
-    fun roleOf(ctx: Context): Role = Role.of(role(ctx))
+    /**
+     * **دور الجهاز الحقيقي** (٢ يناير ٢٠٢٧): العضو المربوط هو الحقيقة، وتفضيل الجهاز بديل.
+     *
+     * قبل كده كانت بتقرا التفضيل بس. والجهاز المربوط بعضو بوظيفة مخصّصة (أو مربوط من شاشة
+     * «مين ماسك الجهاز ده؟» اللي مش بتغيّر التفضيل) كان `roleOf` بيرجّع **مالك**، فكل بوابة
+     * بتسأل `capabilities(roleOf(...))` كانت بتفتح له شاشات المالك. ده كان بيفتح شاشة الصلاحيات
+     * لعضو مخصّص (ثغرة حقيقية مش عيب تست).
+     */
+    fun roleOf(ctx: Context): Role = Role.of(roleKeyNow(ctx))
+
+    /** مفتاح الدور الحالي: العضو المربوط (من القاعدة) وإلا تفضيل الجهاز. */
+    private fun roleKeyNow(ctx: Context): String {
+        val me = deviceMemberId(ctx) ?: return role(ctx)
+        // الكاش المحسوب لنفس العضو — من غير استعلام زيادة في كل نداء.
+        permCache?.let { if (it.memberId == me) return it.person.roleKey }
+        val store = try { AndroidDb.peek() } catch (e: Throwable) { null } ?: return role(ctx)
+        val member = try {
+            store.members().firstOrNull { it.id == me }
+        } catch (e: Throwable) {
+            null
+        } ?: return role(ctx)
+        return member.roleKey
+    }
 
     /**
      * **صلاحية واحدة بالسؤال**: الصفوف (role/user) لسه مش موجودة على الجهاز — الجهاز دلوقتي
@@ -142,9 +164,18 @@ object StoreInfo {
      * **ما بيلمسش القاعدة**: الربط تفضيلات على الجهاز بس — بيانات الجهاز اللي كان فيه ما بتتمسحش،
      * وفلتر المستندات هو اللي يخبّي شغل غيره.
      */
-    fun adoptMember(ctx: Context, memberId: String, roleKey: String): String? {
+    /** الربط محتاج رقم صاحب الحساب (النزول من دور أعلى) — الشاشة بتسأل عنه وتعيد النداء. */
+    const val PIN_REQUIRED = "owner-pin-required"
+
+    fun adoptMember(ctx: Context, memberId: String, roleKey: String, ownerPin: String? = null): String? {
         val clean = memberId.trim()
         if (clean.isEmpty()) return "العضو مش معروف."
+        // **الربط بينزّل الدور ومش بيرقّيه** (عيب ٤٥): جهاز المالك اللي يجرّب كود مندوب كان بيبقى
+        // مندوب بلا رقم سري، وبعدها مفيش طريق للرجوع — الفواتير تختفي من قدامه.
+        if (adoptNeedsOwnerPin(roleOf(ctx), Role.of(roleKey))) {
+            val ok = !ownerPin.isNullOrBlank() && hasRolePin(ctx) && checkRolePin(ctx, ownerPin!!)
+            if (!ok) return PIN_REQUIRED
+        }
         // **مفتاح الوظيفة زي ما هو** (٢ يناير ٢٠٢٧): الوظيفة اللي المالك بيعملها مالهاش `Role` في
         // الـenum، فكانت بتتكتب «مندوب» على الجهاز. الصلاحيات كانت صح (بتتقرا من `members.roleKey`)
         // بس تفضيلات الجهاز كانت بتقول مندوب — ولو الربط اتفك أو العضو اتشال، الجهاز ينزل مندوب
@@ -175,6 +206,20 @@ object StoreInfo {
         } catch (e: Throwable) {
             null
         }
+    }
+
+    /**
+     * **رجوع الجهاز لصاحب الحساب** (٢ يناير ٢٠٢٧): اللي معاه رقم صاحب الحساب بيثبت إنه صاحب
+     * الحساب، فالجهاز بيرجع مالك مش بس «مش مربوط». من غير كده، «افصل الجهاز» على جهاز مندوب
+     * كان بيسيبه مندوب بلا مالك — نفس الفخّ اللي عيب ٤٥ بيقفله.
+     */
+    fun exitToOwner(ctx: Context) {
+        if (!SecureStore.put(ctx, "role", Role.OWNER.key)) {
+            prefs(ctx).edit().putString("role", Role.OWNER.key).apply()
+        }
+        invalidateRole()
+        clearDeviceMemberId(ctx)
+        syncRepScope(ctx)
     }
 
     /** **نطاق المندوب على القاعدة المفتوحة** — بيتنادى بعد أي تغيير دور. */
@@ -451,6 +496,9 @@ object StoreInfo {
             prefs(ctx).edit().putString("role", Role.OWNER.key).apply()
         }
         invalidateRole()
+        // **الجهاز بقى جهاز المالك** (٢ يناير ٢٠٢٧): مفيش عضو يربطه — ولو سيبنا الربط، بوابة
+        // العضوية بتقفل عليه برنامجه (عضو مش موجود في `members`)، وده أسوأ من العيب نفسه.
+        clearDeviceMemberId(ctx)
         // **النطاق في القاعدة المفتوحة كمان** (نفس عيب ٥٤): القاعدة بتقرا النطاق مرة واحدة وقت
         // الفتح، فجهاز اترقّى لمالك كان لسه بيفلتر بنطاق مندوب — أرقام ناقصة لمستخدم بقى مالك.
         syncRepScope(ctx)

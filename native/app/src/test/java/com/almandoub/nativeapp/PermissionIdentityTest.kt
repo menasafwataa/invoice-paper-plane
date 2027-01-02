@@ -33,7 +33,12 @@ class PermissionIdentityTest {
         val (id, error) = s.addMember(Role.OWNER, "عضو ${role.label}", "01000000009", role.key)
         assertNull(error)
         assertNotNull(id)
-        assertNull(StoreInfo.adoptMember(ctx, id!!, role.key))
+        // الربط بينزّل الدور: محتاج رقم صاحب الحساب (عيب ٤٥) — الجهاز لسه مالك.
+        StoreInfo.setRolePin(ctx, "123456")
+        // **ربط مباشر** (٢ يناير ٢٠٢٧): التست بتقيس هوية العضو وصلاحياته، مش بوابة الكود —
+        // والربط بقى بينزّل الدور ومحتاج رقم صاحب الحساب (عيب ٤٥).
+        StoreInfo.setDeviceMemberId(ctx, id!!)
+        StoreInfo.invalidateRole()
         return id
     }
 

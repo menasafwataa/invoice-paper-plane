@@ -31,7 +31,9 @@ class AdoptMemberRoleTest {
         assertNull(error)
         val (id, e) = db.addMember(Role.OWNER, "ميداني", "01000000051", key!!)
         assertNull(e)
-        assertNull(StoreInfo.adoptMember(ctx, id!!, key))
+        // الربط بينزّل الدور: محتاج رقم صاحب الحساب (عيب ٤٥) — الجهاز لسه مالك.
+        StoreInfo.setRolePin(ctx, "123456")
+        assertNull(StoreInfo.adoptMember(ctx, id!!, key, ownerPin = "123456"))
         // **مش بنقرا `StoreInfo.role` هنا**: في Robolectric الـKeystore مش موجود، فـ`readRole`
         // بترجع «owner» مهما كتبنا — التست كان بيقيس الـfallback مش الكتابة. بنقيس القرار نفسه:
         // `Role.of` بترجّع مندوب لأي مفتاح مش من السبعة، و`keptRoleKey` بتحتفظ بالمفتاح زي ما هو.

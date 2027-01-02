@@ -96,12 +96,12 @@ class MainActivity : Activity() {
             return
         }
         super.onCreate(savedInstanceState)
-        // **بوابة العضوية** (٢ يناير ٢٠٢٧): العضو المتشال أو المقفول ما بيفتحش الرئيسية — شاشة
-        // واحدة بس فيها رسالة وزرار نسخة من بياناته.
-        if (MemberGate.closed(this)) return
-        // **استرداد الملكية لمرة واحدة** لصاحب الترخيص الموقّع (قرار مينا):
-        // جهاز عليه ترخيص سليم ومفيش رقم سري ودوره مش مالك ⇒ يبقى مالك، والتاريخ بيتسجل.
+        // **استرداد الملكية الأول** (٢ يناير ٢٠٢٧): كان بعد بوابة العضوية، فجهاز محتاج استرداد
+        // ملكية (ترخيص سليم + مش مالك) كان بيتقفل قبل ما يتصلح. الاسترداد بيفصل الجهاز عن العضو
+        // كمان، فالبوابة بعديه بتشوف الحالة الصح.
         StoreInfo.applyOwnershipRecovery(this)
+        // **بوابة العضوية**: العضو المتشال أو المقفول ما بيفتحش الرئيسية — شاشة واحدة بس.
+        if (MemberGate.closed(this)) return
         // **أول فتح**: اسم المحل والتليفون إلزامي، وبعد كده الشاشة العادية.
         if (!StoreInfo.firstOpenDone(this)) {
             startActivity(Intent(this, FirstOpenActivity::class.java))
@@ -1037,6 +1037,9 @@ class MainActivity : Activity() {
         Thread {
             try {
                 AndroidDb.reset(this)
+                // **قاعدة جديدة = مفيش أعضاء** (٢ يناير ٢٠٢٧): ربط الجهاز بعضو مش في القاعدة
+                // الجديدة كان هيقفل البرنامج بلا مخرج بعد المسح.
+                StoreInfo.clearDeviceMemberId(this)
                 runOnUiThread { openDatabase() }
             } catch (e: Throwable) {
                 val err = describe(e)
@@ -1090,6 +1093,9 @@ class MainActivity : Activity() {
         // آخر لحظة نشاط — أساس «القفل بعد مدة».
         PinStore.touch(this)
         super.onResume()
+        // **البوابة كل مرة الشاشة ترجع للمقدمة** (عيب ٤٣، ٢ يناير ٢٠٢٧): النداء في `onCreate` لوحده
+        // معناه إن جهاز مفتوح بيفضل يبيع ويطبع بعد ما العضو يتقفل.
+        if (MemberGate.closed(this)) return
         StoreInfo.setLastScreen(this, "main")
         if (firstResume) {
             firstResume = false

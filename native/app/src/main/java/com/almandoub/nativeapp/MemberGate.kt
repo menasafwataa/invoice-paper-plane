@@ -20,6 +20,8 @@ object MemberGate {
      * عشان اللي بينادي يوقف.
      */
     fun closed(activity: Activity): Boolean {
+        // شاشة بتقفل خلاص أو هي شاشة العضوية نفسها: مفيش نداء تاني (النداء بقى في onCreate وonResume).
+        if (activity.isFinishing || activity is MemberClosedActivity) return false
         val state = try {
             // **القاعدة لازم تكون مفتوحة** وإلا الحالة بترجع NOT_LINKED على شكّ. أول شاشة بعد
             // تشغيل البرنامج بتفتح القاعدة أصلًا في `buildUi` بعد سطرين، فبنفتحها هنا بدري —
