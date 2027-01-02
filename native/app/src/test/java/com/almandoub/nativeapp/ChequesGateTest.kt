@@ -3,6 +3,7 @@ package com.almandoub.nativeapp
 import android.content.Context
 import org.junit.After
 import org.junit.Before
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -57,8 +58,18 @@ class ChequesGateTest {
 
     @Test
     fun the_cheques_screen_does_not_open_without_the_paid_version() {
+        // **العقد الحقيقي** (٢ يناير ٢٠٢٧): البوابة بترفض، والشاشة **ما بتبنيش واجهة ولا بتقرا
+        // القاعدة**. البوابة بقت تعرض السبب الأول وبتقفل الشاشة بعد ما الرسالة تتقفل (`onDenied`)،
+        // فقياس «قفلت فورًا» كان بيقيس توقيت الرسالة مش الحماية. اللي بيفرق بين عيب شكلي وتسريب
+        // ميزة مدفوعة هو: فيه شاشة اتبنت؟ فيه بيانات اتقريت؟
         val screen = Robolectric.buildActivity(ChequesActivity::class.java).create().get()
-        assertTrue("من غير تفعيل الشاشة بتقفل", screen.isFinishing)
+        val content = screen.findViewById<android.view.ViewGroup>(android.R.id.content)
+        assertEquals("مفيش واجهة اتبنت — يعني مفيش بيانات شيكات اتقريت", 0, content.childCount)
+        var denied = false
+        val allowed = PaidGate.check(screen, PaidFeature.CHEQUES) { denied = true }
+        assertFalse("البوابة بترفض", allowed)
+        assertFalse("وما بتقفلش قبل ما السبب يتقري", screen.isFinishing)
+        assertFalse("و`onDenied` بيتنادى بعد الرسالة مش قبلها", denied)
     }
 
     @Test

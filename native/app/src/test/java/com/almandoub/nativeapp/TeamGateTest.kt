@@ -2,6 +2,7 @@ package com.almandoub.nativeapp
 
 import android.content.Context
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -47,9 +48,17 @@ class TeamGateTest {
 
     @Test
     fun the_team_screen_does_not_open_without_the_paid_version() {
+        // **نفس عقد الشيكات**: مفيش واجهة اتبنت ولا بيانات فريق اتقريت، والبوابة بترفض
+        // وبتسيب السبب يتقري قبل ما الشاشة تقفل.
         AndroidDb.reset(ctx)
         val team = Robolectric.buildActivity(TeamActivity::class.java).create().get()
-        assertTrue("من غير تفعيل الشاشة بتقفل", team.isFinishing)
+        val content = team.findViewById<android.view.ViewGroup>(android.R.id.content)
+        assertEquals("مفيش واجهة اتبنت — يعني مفيش بيانات فريق اتقريت", 0, content.childCount)
+        var denied = false
+        val allowed = PaidGate.check(team, PaidFeature.TEAM) { denied = true }
+        assertFalse("البوابة بترفض", allowed)
+        assertFalse("وما بتقفلش قبل ما السبب يتقري", team.isFinishing)
+        assertFalse("و`onDenied` بيتنادى بعد الرسالة مش قبلها", denied)
     }
 
     @Test

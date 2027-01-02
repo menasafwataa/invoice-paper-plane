@@ -154,6 +154,10 @@ object StoreInfo {
         // العضو اتغيّر ⇒ الكاش المحسوب على العضو القديم بقى قدام.
         permCache = null
         syncStoreUser(try { AndroidDb.peek() } catch (e: Throwable) { null }, clean)
+        // **نطاق القاعدة المفتوحة** (٢ يناير ٢٠٢٧): الربط بيغيّر مين يشوف إيه، والقاعدة بتقرا
+        // النطاق مرة واحدة وقت الفتح. من غير السطر ده، عضو مندوب بيتربط من شاشة الفريق
+        // (`TeamActivity`) بيفضل شايف **كل مستندات الشركة** في نفس الجلسة لحد ما البرنامج يتقفل.
+        syncRepScope(ctx)
     }
 
     /**
@@ -233,6 +237,9 @@ object StoreInfo {
     fun clearDeviceMemberId(ctx: Context) {
         prefs(ctx).edit().remove("member_id").apply()
         syncStoreUser(try { AndroidDb.peek() } catch (e: Throwable) { null }, null)
+        // **ونفس الحاجة في الفصل** (٢ يناير ٢٠٢٧): الجهاز اللي بيتفصل لازم فلتره يتفتح في نفس
+        // الجلسة كمان — مش بعد إعادة تشغيل.
+        syncRepScope(ctx)
     }
 
     /** **`currentUserId` بيتحط من هنا** — قبل كده ما كانش بيتحط في أي مكان، فـ`created_by` فاضي. */
