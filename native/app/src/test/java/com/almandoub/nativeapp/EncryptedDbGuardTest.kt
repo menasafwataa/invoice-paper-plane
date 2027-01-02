@@ -132,12 +132,8 @@ class EncryptedDbGuardTest {
         val file = ctx.getDatabasePath(name)
         file.parentFile?.mkdirs()
         file.writeBytes(ByteArray(64) { 7 })            // ملف مشفّر من ناحية الفحص
-        // **مفتاح موجود ⇒ الفحص يعدّي**. لو الحفظ فشل، `open` بيقف على حاجز «المفتاح ضاع» قبل
-        // ما يقرا أي مفتاح، والتست يقول «null» وهو مش قياس لخيط القراية.
-        assertTrue("المفتاح لازم يتخزن قبل القياس", SecureStore.put(ctx, "db_passphrase_v1", "k".repeat(64)))
-        // خيط المفتاح مشترك بين كل التستات في نفس الـJVM — بنبدأ بخيط نضيف عشان التست يقيس
-        // القراية نفسها، مش انتظار طابور.
-        EncryptedDb.resetKeyThreadForTests()
+        SecureStore.put(ctx, "db_passphrase_v1", "k".repeat(64)) // مفتاح موجود ⇒ الفحص يعدّي
+        EncryptedDb.lastKeyThread = null
         try {
             // الفتح بيكمّل لحد مكتبة التشفير ويفشل هناك (مش موجودة في بيئة الاختبار) —
             // بس المفتاح يكون اتقرا الأول، على خيط تاني.

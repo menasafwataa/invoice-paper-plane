@@ -131,28 +131,12 @@ object EncryptedDb {
      * وممنوع نكمل بمفتاح جنب البيانات (ده بيبقى تشفير على الورق بس).
      */
     /** خيط واحد لكل عمليات مفتاح القاعدة — الـKeystore كله بره الـmain thread. */
-    @Volatile
-    private var keyThread: java.util.concurrent.ExecutorService = newKeyThread()
-
-    private fun newKeyThread(): java.util.concurrent.ExecutorService =
+    private val keyThread: java.util.concurrent.ExecutorService =
         java.util.concurrent.Executors.newSingleThreadExecutor { r ->
             Thread(r, KEY_THREAD_NAME).apply { isDaemon = true }
         }
 
     private const val KEY_THREAD_NAME = "almandoub-db-key"
-
-    /**
-     * **للتست بس**: خيط المفتاح واحد ومشترك بين كل التستات في نفس الـJVM. لو كان مشغول بمهمة
-     * من تست سابق، الطلب الجديد بيستنى في الطابور، وبعد ٢٠ ثانية `future.cancel(true)` بيلغيه
-     * قبل ما يبدأ — فـ`lastKeyThread` يفضل `null` والتست يقول «المفتاح اشتغل على الخيط الرئيسي»
-     * وهو ما اشتغلش أصلًا. بنقفل الخيط القديم ونفتح واحد نضيف قبل القياس.
-     */
-    @androidx.annotation.VisibleForTesting
-    internal fun resetKeyThreadForTests() {
-        try { keyThread.shutdownNow() } catch (ignored: Throwable) {}
-        keyThread = newKeyThread()
-        lastKeyThread = null
-    }
 
     /** للتست بس: اسم الخيط اللي اشتغل عليه المفتاح آخر مرة. */
     @androidx.annotation.VisibleForTesting
