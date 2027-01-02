@@ -61,9 +61,13 @@ class MainActivity : Activity() {
     private var filterButton: TextView? = null
     /** اسم الطرف المختار في الفلتر — عشان الزرار يوريه من غير استعلام كل مرة. */
     private var filterPartyName: String? = null
-    private var heroAmount: TextView? = null
-    private var heroCaption: TextView? = null
-    private var chipsRow: LinearLayout? = null
+    // **كروت الرئيسية الأربعة** (٢ يناير ٢٠٢٧): الأرقام بتتكتب فيهم من `db.homeCards` —
+    // نفس مصدر شاشة الحسابات والتقارير، مفيش كارت بيحسب بنفسه.
+    private var cardToday: TextView? = null
+    private var cardMonth: TextView? = null
+    private var cardSupplier: TextView? = null
+    private var cardCustomer: TextView? = null
+    private var cardCustomerNote: TextView? = null
     private var pssLogged = false
     private var cancelImport: Button? = null
     private var retryButton: Button? = null
@@ -121,7 +125,7 @@ class MainActivity : Activity() {
         }
     }
 
-    /** مفتاح الشاشة في قرار الإعلانات — الرئيسية في [Ads.SHOW_ON]. */
+    /** مفتاح الشاشة في قرار الإعلانات — البانر في كل شاشة. */
     private val adsScreen: String get() = "MainActivity"
 
     override fun onDestroy() {
@@ -159,45 +163,42 @@ class MainActivity : Activity() {
         }
         root.addView(resetButton)
 
-        // **رقم البطل**: مبيعات النهاردة في لوحة كريمي غاطسة جوه بلاطة كحلي (وصفة الثيم:
-        // حافة حادة + خط أبيض رفيع + ظل ناعم واحد). الرقم أعلى صوت في الشاشة، والباقي تحته.
-        heroAmount = TextView(this).apply {
-            text = "—"
-            textSize = Tokens.heroNumber
-            setTypeface(Fonts.weight(this@MainActivity, Fonts.BLACK))
-            setTextColor(Tokens.creamNumber)
-            gravity = Gravity.CENTER
-        }
-        val plate = LinearLayout(this).apply {
+        // **كروت الرئيسية الأربعة** (طلب مينا ٢ يناير ٢٠٢٧، زي الصورة اللي بعتها): كارت بحد
+        // علوي ملوّن، عنوان صغير فوق، الرقم كبير في النص، وشيب العملة تحت. الأربعة من مصدر واحد
+        // (`BackupStore.homeCards`): البيع بتعريف التقارير (بيع ناقص مرتجع)، والأرصدة بنفس
+        // `SUM(balance)` اللي شاشة الحسابات بتعرضه.
+        val cardsGrid = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = Tokens.plate(this@MainActivity, Tokens.cream1, Tokens.border)
-            setPadding(24, 18, 24, 28)
-            addView(heroAmount)
-            addView(
-                TextView(this@MainActivity).apply {
-                    heroCaption = this
-                    text = "المستحق على العملاء"
-                    textSize = Tokens.caption
-                    setTypeface(Fonts.weight(this@MainActivity, Fonts.BOLD))
-                    setTextColor(Tokens.creamLabel)
-                    gravity = Gravity.CENTER
-                }
-            )
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
-        val heroTile = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = Tokens.tile(this@MainActivity, Tokens.navy1, Tokens.navy2)
-            setPadding(16, 16, 16, 16)
-            addView(plate)
-            chipsRow = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutDirection = View.LAYOUT_DIRECTION_RTL
-                gravity = Gravity.CENTER
-                visibility = View.GONE
-                setPadding(0, dp(10), 0, 0)
-            }
-            addView(chipsRow)
+        // الصف الأول: بيع اليوم (يمين) · بيع الشهر (شمال)
+        val rowOne = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
+        val todayCard = statCard("بيع اليوم", Tokens.accentDark, chipLabel = null)
+        cardToday = todayCard.second
+        val monthCard = statCard("بيع الشهر", Tokens.accentDark, chipLabel = null)
+        cardMonth = monthCard.second
+        rowOne.addView(todayCard.first, cardWeight(0, 0, 0, 6))
+        rowOne.addView(monthCard.first, cardWeight(6, 0, 0, 0))
+        cardsGrid.addView(rowOne, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        // الصف التاني: مستحقات الموردين (يمين، «علينا») · مستحقات العملاء (شمال، «لنا»)
+        val rowTwo = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(0, dp(8), 0, 0)
+        }
+        val supplierCard = statCard("مستحقات الموردين", Tokens.warningDark, chipLabel = "علينا")
+        cardSupplier = supplierCard.second
+        val customerCard = statCard("مستحقات العملاء", Tokens.coralDark, chipLabel = "لنا")
+        cardCustomer = customerCard.second
+        cardCustomerNote = customerCard.third
+        rowTwo.addView(supplierCard.first, cardWeight(0, 0, 0, 6))
+        rowTwo.addView(customerCard.first, cardWeight(6, 0, 0, 0))
+        cardsGrid.addView(rowTwo, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
         // **كل اللي فوق القايمة بقى «هيدر» جوه القايمة نفسها** (٢ يناير ٢٠٢٧): على تليفون مينا
         // (٧٢٠×١٦٠٤) مجموع الهيدر + القايمة كان أكبر من الشاشة، فآخر سطر بلاطات كان بيتقاس
         // بالمساحة الفاضلة (AT_MOST) ويرجع «pill» من غير نص. الهيدر بيسكرول مع القايمة،
@@ -206,8 +207,8 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
-        header.addView(heroTile, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            setMargins(24, 8, 24, 12)
+        header.addView(cardsGrid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(16, 8, 16, 12)
         })
 
         // **مفيش شريط بيتسحب**: اللي محتاجه في الشاشة الأولى لازم يبان من غير سحب. الزراير
@@ -478,8 +479,8 @@ class MainActivity : Activity() {
         ).apply { gravity = Gravity.BOTTOM })
 
         // **بانر الإعلان تحت الدوك** (قرار [Ads]): المحتوى + الدوك في عمود واحد بياخد باقي
-        // الطول، والبانر تحته على طول. الشاشة زي ما هي لو الجهاز مدفوع: العمود ده بيتشال
-        // وبتبقى `frame` هي الجذر، فالفرق في التخطيط صفر.
+        // الطول، والبانر تحته على طول — يعني الدوك مش بيتغطّى ولا بيتحرك. البانر هنا في المدفوعة
+        // والمجانية زي بعض؛ اللي بيتقفل بالدفع هو إعلان التخطي بس.
         val slot = AdsBanner.slot(this, adsScreen)
         adSlot = slot
         if (slot == null) {
@@ -932,26 +933,18 @@ class MainActivity : Activity() {
                     if (count == 0) {
                         stats.text = "مفيش بيانات — «استورد نسخة» أول زرار في الشريط اللي فوق، جيب ملف .json.gz"
                         // **صفر مش شرطة**: الشرطة بتتقرا «مش محسوب»، والصفر هو الحقيقة.
-                        heroAmount?.text = Tokens.money(0.0)
-                        heroAmount?.setTextColor(Tokens.creamNumber)
-                        heroCaption?.text = "المستحق على العملاء"
+                        fillCards(BackupStore.HomeCards(0.0, 0.0, 0.0, 0.0, 0.0))
                     } else {
                         val check = db.importCheckLine() ?: ""
                         stats.text = if (check.isEmpty()) "فواتير: $count" else "فواتير: $count · $check"
-                        // **رقم البطل = المستحق على العملاء** (زي التصميم اللي مينا وافق عليه)،
-                        // وتحته ٣ شيبس: عليهم · مصفّرين · ليهم. من نفس دالة الأرصدة، مش حساب تاني.
+                        // **الأربعة من مصدر واحد** (`db.homeCards`): البيع بتعريف التقارير،
+                        // والأرصدة بنفس `SUM(balance)` اللي شاشة الحسابات بتعرضه.
                         try {
-                            val rc = db.receivables()
-                            heroAmount?.text = Tokens.money(rc.owed)
-                            heroAmount?.setTextColor(if (rc.owed > 0) Tokens.creamNumber else Tokens.creamLabel)
-                            heroCaption?.text = "المستحق على العملاء"
-                            chipsRow?.removeAllViews()
-                            chipsRow?.addView(heroChip("${rc.debtors} عليهم", Tokens.coralDark))
-                            chipsRow?.addView(heroChip("${rc.settled} مصفّر", Tokens.accentDark))
-                            chipsRow?.addView(heroChip("${rc.creditors} لهم", Tokens.violetDark))
-                            chipsRow?.visibility = View.VISIBLE
+                            val anchor = java.time.LocalDate.now(BackupStore.CAIRO).toString()
+                            val month = Period.month(anchor)
+                            fillCards(db.homeCards(anchor, month.from, month.to))
                         } catch (e: Throwable) {
-                            heroAmount?.text = "—"
+                            fillCards(null)
                         }
                     }
                 }
@@ -1205,23 +1198,116 @@ class MainActivity : Activity() {
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     /** شيب صغير جوه بلاطة البطل: خلفية شفافة، حافة بلون، نص أبيض. */
-    private fun heroChip(text: String, edge: Int): View {
+    /**
+     * **كارت رقم من الأربعة** (٢ يناير ٢٠٢٧): حد علوي ملوّن، عنوان صغير فوق، الرقم كبير في النص،
+     * وشيب تحت. بيرجّع (الكارت، نص الرقم، سطر الملاحظة تحت الرقم).
+     *
+     * الملاحظة بتظهر بس لما يكون فيه رقم يستاهل يتقال (زي «بعد خصم أرصدة دائنة») — مش سطر فاضي.
+     */
+    private fun statCard(title: String, color: Int, chipLabel: String?): Triple<LinearLayout, TextView, TextView> {
+        val d = resources.displayMetrics.density
+        fun px(v: Int) = (v * d).toInt()
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = Tokens.plate(this@MainActivity, Tokens.surface, Tokens.border)
+        }
+        // **الحد العلوي الملوّن**: شريط رفيع فوق الكارت، بزوايا عليا مدوّرة زي الصورة.
+        card.addView(View(this).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                val r = 12f * d
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+                setColor(color)
+            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(5))
+        })
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(px(8), px(8), px(8), px(10))
+        }
+        body.addView(TextView(this).apply {
+            text = title
+            textSize = Tokens.small
+            setTypeface(Fonts.weight(this@MainActivity, Fonts.BOLD))
+            setTextColor(color)
+            gravity = Gravity.CENTER
+        })
+        val value = TextView(this).apply {
+            text = "—"
+            textSize = 20f
+            setTypeface(Fonts.weight(this@MainActivity, Fonts.BLACK))
+            setTextColor(color)
+            gravity = Gravity.CENTER
+            isSingleLine = true
+            setPadding(0, px(2), 0, px(2))
+        }
+        body.addView(value)
+        // **شيب العملة** (و«لنا»/«علينا» على كروت الأرصدة): بيضة فاتحة بحافة، زي الصورة.
+        val chips = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = Gravity.CENTER
+        }
+        if (chipLabel != null) chips.addView(pill(chipLabel))
+        chips.addView(pill(Currency.symbol))
+        body.addView(chips)
+        val note = TextView(this).apply {
+            text = ""
+            textSize = Tokens.micro
+            setTextColor(Tokens.textSecondary)
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+        }
+        body.addView(note)
+        card.addView(body)
+        return Triple(card, value, note)
+    }
+
+    /** شيب صغير رمادي فاتح بحافة — نفس شكل شيب العملة في التصميم. */
+    private fun pill(label: String): TextView {
         val d = resources.displayMetrics.density
         return TextView(this).apply {
-            this.text = text
-            textSize = 11f
-            gravity = Gravity.CENTER
-            setTextColor(Tokens.surface)
+            text = label
+            textSize = Tokens.micro
+            setTextColor(Tokens.textSecondary)
             setTypeface(Fonts.weight(this@MainActivity, Fonts.BOLD))
-            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setPadding((7 * d).toInt(), (2 * d).toInt(), (7 * d).toInt(), (3 * d).toInt())
             background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                cornerRadius = 9 * d
-                setColor(edge)
+                cornerRadius = 7f * d
+                setColor(Tokens.surfaceAlt)
+                setStroke((1 * d).toInt(), Tokens.border)
             }
-            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            lp.setMargins(dp(3), 0, dp(3), 0)
-            layoutParams = lp
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { setMargins((3 * d).toInt(), 0, (3 * d).toInt(), 0) }
+        }
+    }
+
+    /** وزن كارت في صف من اتنين + المسافة بينهم. */
+    private fun cardWeight(start: Int, top: Int, end: Int, bottom: Int): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            setMargins(dp(start), dp(top), dp(end), dp(bottom))
+        }
+
+    /** **يكتب الأربعة** — `null` معناها «مش قادر أحسب» فتتكتب شرطة، مش صفر كذّاب. */
+    private fun fillCards(c: BackupStore.HomeCards?) {
+        // **الرقم من غير رمز**: الرمز في الشيب تحته (زي التصميم)، فمفيش رمز مكرر مرتين.
+        cardToday?.text = if (c == null) "—" else Paper.amount(c.todaySales)
+        cardMonth?.text = if (c == null) "—" else Paper.amount(c.monthSales)
+        cardSupplier?.text = if (c == null) "—" else Paper.amount(c.supplierDue)
+        cardCustomer?.text = if (c == null) "—" else Paper.amount(c.customerDue)
+        // **«بعد خصم أرصدة دائنة»**: بتظهر بس لو فيه خصم فعلًا — الرقم اللي فوق صافي، والسطر
+        // ده بيقول الخصم قد إيه، عشان الرقم ما يبقاش مفاجأة.
+        val credits = c?.customerCredits ?: 0.0
+        val note = cardCustomerNote ?: return
+        if (credits > 0.004) {
+            note.text = "بعد خصم أرصدة دائنة " + Paper.amount(credits) + " " + Currency.symbol
+            note.visibility = View.VISIBLE
+        } else {
+            note.text = ""
+            note.visibility = View.GONE
         }
     }
 

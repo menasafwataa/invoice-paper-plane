@@ -212,10 +212,12 @@ class VoiceOrderActivity : ChildActivity() {
         productField = Tokens.field(this).apply { setText(p.product) }
         resultBox.addView(productField)
         resultBox.addView(label("الكمية"))
-        qtyField = Tokens.field(this).apply { setText(p.qty?.let { Paper.qtyText(it) } ?: "1") }
+        // **الخانة بتتحرّر برقم خام** (٢ يناير ٢٠٢٧): الفواصل والرمز بيمنعوا التحويل لرقم،
+        // فالسطر كان بيتحفظ بسعر البرنامج مش بسعر اللي المستخدم شافه.
+        qtyField = Tokens.field(this).apply { setText(p.qty?.let { Tokens.editNumber(it) } ?: "1") }
         resultBox.addView(qtyField)
         resultBox.addView(label("السعر"))
-        priceField = Tokens.field(this).apply { setText(p.price?.let { Tokens.money(it) } ?: "") }
+        priceField = Tokens.field(this).apply { setText(p.price?.let { Tokens.editNumber(it) } ?: "") }
         resultBox.addView(priceField)
 
         val row = LinearLayout(this).apply {
@@ -245,8 +247,11 @@ class VoiceOrderActivity : ChildActivity() {
             status.text = "اكتب اسم الصنف الأول."
             return
         }
-        val qty = qtyField?.text?.toString()?.trim()?.toDoubleOrNull() ?: 1.0
-        val price = priceField?.text?.toString()?.trim()?.toDoubleOrNull()
+        // **القراءة بنفس دالة العرض**: `Tokens.parseNumber` بتشيل الفواصل والرمز والعزل،
+        // وبتفهم الأرقام العربية (٢٠ = 20) — `toDoubleOrNull` كانت بترجّع null فالسطر يمشي
+        // بسعر البرنامج بدل سعر الخانة.
+        val qty = Tokens.parseNumber(qtyField?.text) ?: 1.0
+        val price = Tokens.parseNumber(priceField?.text)
         val json = org.json.JSONObject().apply {
             put("name", name)
             put("qty", qty)

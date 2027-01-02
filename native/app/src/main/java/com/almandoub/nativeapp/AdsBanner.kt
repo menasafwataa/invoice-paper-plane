@@ -69,11 +69,12 @@ object AdsBanner {
     /**
      * **حاوية البانر** اللي بتتحط تحت محتوى الشاشة.
      *
-     * بترجع `null` لو الشاشة مش من شاشات الإعلان — وساعتها الشاشة بتتعرض زي ما هي بالظبط
-     * (مفيش حاوية أصلًا، مش حاوية مخفية). القرار هنا رخيص ومحلي (اسم الشاشة بس).
+     * بترجع `null` لو الشاشة مش معروفة (اسم فاضي) — وساعتها الشاشة بتتعرض زي ما هي بالظبط
+     * (مفيش حاوية أصلًا، مش حاوية مخفية). القرار هنا رخيص ومحلي (اسم الشاشة بس)، ومفيهوش
+     * أي شرط دفع: البانر في المدفوعة والمجانية زي بعض.
      */
     fun slot(activity: Activity, screen: String): LinearLayout? {
-        if (screen !in Ads.SHOW_ON || screen in Ads.NEVER_ON) return null
+        if (!Ads.bannerAllowed(screen)) return null
         return LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL

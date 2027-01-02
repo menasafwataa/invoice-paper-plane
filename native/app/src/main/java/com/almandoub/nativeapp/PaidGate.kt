@@ -46,8 +46,22 @@ object PaidGate {
      * **تصريح للدوال المدفوعة في `core`**: بيعرض السبب ويرجّع `null` لو مش مسموح، أو التصريح
      * اللي الدالة المدفوعة بتقبله. مفيش طريقة تانية تعمل `PaidEntitlement`.
      */
-    fun grant(activity: Activity, feature: PaidFeature): PaidEntitlement? {
-        if (!check(activity, feature)) return null
+    fun grant(activity: Activity, feature: PaidFeature): PaidEntitlement? =
+        grant(activity, feature, null)
+
+    /**
+     * نفس [grant] لكن **بتقول للشاشة تعمل إيه بعد ما المستخدم يقرا السبب**.
+     *
+     * العيب اللي ده بيقفله (٢ يناير ٢٠٢٧): «تقرير المبيعات والأرباح» كان بيقفل نفسه فورًا لما
+     * البوابة ترفض، فالنافذة اللي فيها السبب بتتقفل معاه والمستخدم يشوف «مفيش حاجة خالص».
+     * دلوقتي الشاشة بتقفل **بعد** ما الرسالة تتقفل ([onDenied])، زي باقي الشاشات.
+     */
+    fun grant(
+        activity: Activity,
+        feature: PaidFeature,
+        onDenied: (() -> Unit)?,
+    ): PaidEntitlement? {
+        if (!check(activity, feature, onDenied)) return null
         return PaidEntitlement.grant(feature, LicenseStore.status(activity))
     }
 }

@@ -12,9 +12,7 @@ package com.almandoub.nativeapp
  *   زمني بين إعلانين ([INTERSTITIAL_GAP_MS]) — مش بعد كل حفظة.
  *
  * القواعد التانية:
- * - **الشاشات الرئيسية بس** للبانر ([SHOW_ON]): أي شاشة جديدة = من غير إعلان لحد ما تتضاف بقرار.
- * - **ممنوع في شاشات الفواتير والكشوف والطباعة والتفعيل** ([NEVER_ON]) — نفس قاعدة النسخة
- *   القديمة (`src/lib/ads-config.ts`: `neverOn = ["/new-invoice", "/invoice/", "/statement/"]`).
+ * - **البانر في كل شاشة** ([bannerAllowed]): مفيش قايمة استثناءات، ومفيش شرط دفع.
  *
  * **القيم اللي تحت هي معرّفات AdMob الحقيقية بتاعة مينا** (اتسلّمت ١ يناير ٢٠٢٧).
  * لو محتاج تجرّب في التطوير، متغيّرهاش هنا — أي تغيير لازم يكون في الأربعة أماكن مع بعض:
@@ -55,68 +53,17 @@ object Ads {
             "تقدر تتحكم فيه من إعدادات الإعلانات في التليفون. سياسة خصوصية جوجل: policies.google.com/privacy"
 
     /**
-     * **الشاشات اللي البانر بيظهر فيها**: القوايم واللوحات الرئيسية بس.
+     * **قرار مينا (٢ يناير ٢٠٢٧): البانر في كل شاشة، من غير أي استثناء.**
      *
-     * كل اسم هنا = `javaClass.simpleName` للشاشة (مفيش تصغير أسماء في البناء: `isMinifyEnabled
-     * = false`). أي شاشة مش في القايمة دي = **من غير إعلان**، وده الافتراضي الصح: الغلط هنا
-     * بيبقى إعلان ناقص مش إعلان زيادة.
+     * كان قبل كده قايمتين: شاشات بيظهر فيها البانر وشاشات ممنوعة (الفاتورة، الكشف، الطباعة،
+     * التفعيل...). مينا لغى الاستثناءات دي بالنص: «البنر يظهر في كل الشاشات حتى في المدفوعة».
+     * فالقايمتين اتشالوا، والقرار بقى سطر واحد — والاختبارات بتحرسه على كل شاشات المانيفست.
+     *
+     * **اللي بيتقفل بالدفع هو إعلان التخطي بس** ([interstitialAllowed])، ومينفعش أي شرط دفع
+     * يتسرب للبانر: `bannerAllowed` مالوش باراميتر دفع أصلًا.
      */
-    val SHOW_ON: Set<String> = setOf(
-        "MainActivity", // الرئيسية
-        "PartiesActivity", // الحسابات (عملاء وموردين)
-        "InventoryActivity", // المخزون
-        "ReportsActivity", // التقارير
-        "VouchersActivity", // السندات
-        "DocumentsActivity", // الطلبيات وعروض الأسعار
-        "ExpensesActivity", // المصروفات
-        "VisitsActivity", // الزيارات
-        "CustodyActivity", // العهدة والسلف
-        "ChequesActivity", // الشيكات
-        "WarehousesActivity", // المخازن والتحويل
-        "MessagesActivity", // الرسائل المجدولة
-        "PriceListsActivity", // قوايم الأسعار
-        "ShoppingListActivity", // قايمة النواقص
-        "ExpiryReportActivity", // تقرير الصلاحيات
-        "RepCommissionsActivity", // عمولات المناديب
-    )
+    fun bannerAllowed(screen: String): Boolean = screen.isNotEmpty()
 
-    /**
-     * **شاشات ممنوع فيها البانر مهما كان** — حتى لو حد ضافها لـ[SHOW_ON] بالغلط.
-     *
-     * الفاتورة والسند والكشف والطباعة: المستخدم واقف بيكتب فلوس أو بيطبع، والبانر في وشه
-     * بيبقى غلط (وقاعدة مينا من النسخة القديمة). والتفعيل والدفع كمان: إعلان جنب شاشة بتقول
-     * «فعّل نسختك» بيبقى ملخبط، وسياسة AdMob نفسها بتمنع الإعلانات اللي تتلبّس على المحتوى.
-     */
-    val NEVER_ON: Set<String> = setOf(
-        "NewInvoiceActivity", // كتابة فاتورة
-        "InvoiceActivity", // عرض/طباعة فاتورة
-        "NewDocumentActivity", // كتابة طلبية/عرض سعر
-        "DocumentActivity", // عرض/طباعة مستند
-        "VoucherActivity", // سند قبض/دفع
-        "PartyActivity", // كشف حساب طرف
-        "ItemActivity", // حركة صنف (كشف)
-        "ItemEditActivity", // كتابة صنف
-        "PartyEditActivity", // كتابة عميل/مورد
-        "LabelActivity", // طباعة ليبل
-        "PrintingSettingsActivity", // إعدادات الطباعة
-        "SettingsActivity", // التفعيل والدفع
-        "LicenseMoveActivity", // نقل التفعيل
-        "FirstOpenActivity", // أول فتح
-        "JoinActivity", // الدخول بكود عضو
-        "TeamActivity", // الفريق (مدفوع)
-        "PermissionsActivity", // الصلاحيات (مدفوع)
-        "ExcelExportActivity", // تصدير
-        "BackupActivity", // النسخ الاحتياطي
-        "BarcodeScanActivity", // الكاميرا ملء الشاشة
-        "DiagnosticsActivity", // التشخيص
-    )
-
-    /**
-     * **شاشات فيها حفظ** — إعلان التخطي بيتحمّل مسبقًا وقت فتحها (في المجانية بس)، فمفيش أي
-     * انتظار لحظة الحفظ.
-     *
-     * الفاتورة هي أكتر حاجة بتتحفظ، فتحميلها المسبق بيستاهل (قرار مينا، ١ يناير ٢٠٢٧).
-     */
     val SAVE_SCREENS: Set<String> = setOf(
         "NewInvoiceActivity", // فاتورة
         "ItemEditActivity", // صنف
@@ -124,18 +71,6 @@ object Ads {
         "ExpensesActivity", // مصروف
         "VoucherActivity", // سند
     )
-
-    /**
-     * **قرار البانر**: يظهر على الشاشة دي؟
-     *
-     * **مفيش شرط دفع هنا بقرار مينا**: البانر في المجانية والمدفوعة. اللي بيتقفل بالدفع هو
-     * إعلان التخطي ([interstitialAllowed]).
-     */
-    fun bannerAllowed(screen: String): Boolean {
-        if (screen.isEmpty()) return false
-        if (screen in NEVER_ON) return false
-        return screen in SHOW_ON
-    }
 
     /**
      * **قرار إعلان التخطي بعد الحفظ**: يظهر دلوقتي؟

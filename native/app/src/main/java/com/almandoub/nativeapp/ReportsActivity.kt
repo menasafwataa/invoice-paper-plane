@@ -137,8 +137,9 @@ class ReportsActivity : ChildActivity() {
 
         // ——— المتجر ———
         section("المتجر", R.drawable.ic_store, Tokens.accentDark)
-        report("تقرير المبيعات والأرباح", "تكلفة · مبيعات · كمية · أرباح · مرتجع · خصم · مصروفات · صافي الربح", R.drawable.ic_cart, Tokens.accent, Reports.Kind.PROFIT)
-        link("تصدير Excel", "مبيعات · مشتريات · كشف حساب · مخزون · أصناف · صافي الربح (مدفوع)", R.drawable.ic_sheet, Tokens.greenDark) {
+        // **التقرير الوحيد المجاني** (قرار مينا ٢ يناير ٢٠٢٧). التحليل المتقدم جواه هو اللي مدفوع.
+        report("تقرير المبيعات والأرباح", "تكلفة · مبيعات · كمية · أرباح · مرتجع · خصم · مصروفات · صافي الربح", R.drawable.ic_cart, Tokens.accent, Reports.Kind.PROFIT, paid = false)
+        link("تصدير Excel", "مبيعات · مشتريات · كشف حساب · مخزون · أصناف · صافي الربح (مدفوع)", R.drawable.ic_sheet, Tokens.greenDark, paid = true) {
             startActivity(Intent(this, ExcelExportActivity::class.java).putExtra("from", from).putExtra("to", to))
         }
 
@@ -146,13 +147,9 @@ class ReportsActivity : ChildActivity() {
         section("المبيعات", R.drawable.ic_cart, Tokens.skyDark)
         report("المبيعات حسب العميل", "بيع ومرتجع ومحصّل ورصيد كل عميل", R.drawable.ic_accounts, Tokens.info, Reports.Kind.BY_CUSTOMER)
         report("المبيعات حسب مندوب المبيعات", "بيع ومرتجع وصافي كل مندوب", R.drawable.ic_employee, Tokens.violetDark, Reports.Kind.BY_REP)
-        link("عمولات المناديب", "النسبة والمبلغ الثابت والعمولة المتجمّدة على كل مستند", R.drawable.ic_percent, Tokens.violetDark) {
+        link("عمولات المناديب", "النسبة والمبلغ الثابت والعمولة المتجمّدة على كل مستند", R.drawable.ic_percent, Tokens.violetDark, paid = true) {
             startActivity(Intent(this, RepCommissionsActivity::class.java))
         }
-        report(
-            "المبيعات حسب الموظف", null, R.drawable.ic_employee, Tokens.textMuted, Reports.Kind.BY_EMPLOYEE,
-            disabled = "محتاج ربط الموظف بالفاتورة",
-        )
 
         // ——— مبيعات المنتجات بالمدة ———
         section("مبيعات المنتجات بالمدة", R.drawable.ic_inventory, Tokens.greenDark)
@@ -171,10 +168,10 @@ class ReportsActivity : ChildActivity() {
 
         // ——— المخزون ———
         section("المخزون", R.drawable.ic_inventory, Tokens.mangoDark)
-        link("المخزون الحالي", "الأصناف والكميات وحد الطلب", R.drawable.ic_inventory, Tokens.warningDark) {
+        link("المخزون الحالي", "الأصناف والكميات وحد الطلب", R.drawable.ic_inventory, Tokens.warningDark, paid = true) {
             startActivity(Intent(this, InventoryActivity::class.java))
         }
-        link("تقرير الصلاحيات", "اللي انتهى واللي فاضله ٣٠ · ٦٠ · ٩٠ يوم", R.drawable.ic_shield, Tokens.mangoDark) {
+        link("تقرير الصلاحيات", "اللي انتهى واللي فاضله ٣٠ · ٦٠ · ٩٠ يوم", R.drawable.ic_shield, Tokens.mangoDark, paid = true) {
             startActivity(Intent(this, ExpiryReportActivity::class.java))
         }
 
@@ -187,8 +184,8 @@ class ReportsActivity : ChildActivity() {
             "العملاء اللي عليهم فلوس", "كل عميل عليه باقي — الأكبر الأول، بإجمالي واحد",
             R.drawable.ic_ledger, Tokens.coralDark, Reports.Kind.DEBTORS,
         )
-        report("أعمار الديون", "٣٠ · ٦٠ · ٩٠ · أكتر — على العملاء وللموردين", R.drawable.ic_calendar, Tokens.coralDark, Reports.Kind.AGING)
-        link("كشف الحسابات", "أرصدة العملاء والموردين وكشف كل واحد", R.drawable.ic_ledger, Tokens.warningDark) {
+        report("أعمار الديون", "٣٠ · ٦٠ · ٩٠ · أكتر — على العملاء وللموردين", R.drawable.ic_calendar, Tokens.coralDark, Reports.Kind.AGING, feature = PaidFeature.AGING)
+        link("كشف الحسابات", "أرصدة العملاء والموردين وكشف كل واحد", R.drawable.ic_ledger, Tokens.warningDark, paid = true) {
             startActivity(Intent(this, PartiesActivity::class.java))
         }
 
@@ -238,38 +235,65 @@ class ReportsActivity : ChildActivity() {
     }
 
     /** سطر تقرير: أيقونة ملوّنة + اسم + وصف، وبيفتح التقرير بنفس الفترة. */
+    /**
+     * **صف تقرير** (٢ يناير ٢٠٢٧): «تقرير المبيعات والأرباح» هو **المجاني الوحيد**، وكل تقرير
+     * تاني مدفوع. المدفوع **بيفضل ظاهر** وعليه شارة «مدفوع»، ودوسه بيقول إنه محتاج تفعيل —
+     * ممنوع يتخفي (قاعدة مينا).
+     */
     private fun report(
         title: String,
         subtitle: String?,
         icon: Int,
         color: Int,
         kind: Reports.Kind,
-        disabled: String? = null,
+        paid: Boolean = true,
+        feature: PaidFeature = PaidFeature.PAID_REPORTS,
     ) {
-        val row = row(title, subtitle ?: disabled, icon, if (disabled != null) Tokens.textMuted else color)
-        if (disabled != null) {
-            row.isEnabled = false
-            row.alpha = 0.6f
-        } else {
-            row.setOnClickListener {
-                startActivity(
-                    Intent(this, ReportScreenActivity::class.java)
-                        .putExtra("kind", kind.name)
-                        .putExtra("from", from)
-                        .putExtra("to", to),
-                )
-            }
+        val row = row(title, subtitle, icon, color, paid = paid)
+        row.setOnClickListener {
+            // **البوابة قبل فتح الشاشة**: النافذة اللي فيها السبب بتظهر هنا في القايمة، فمفيش
+            // شاشة بتفتح وتقفل ورا نافذة (العيب اللي كان بيخلي الزرار يبان ميت).
+            if (paid && !PaidGate.check(this, feature)) return@setOnClickListener
+            startActivity(
+                Intent(this, ReportScreenActivity::class.java)
+                    .putExtra("kind", kind.name)
+                    .putExtra("from", from)
+                    .putExtra("to", to),
+            )
         }
         col.addView(row)
     }
 
-    private fun link(title: String, subtitle: String?, icon: Int, color: Int, go: () -> Unit) {
-        val row = row(title, subtitle, icon, color)
-        row.setOnClickListener { go() }
+    private fun link(title: String, subtitle: String?, icon: Int, color: Int, paid: Boolean = false, go: () -> Unit) {
+        val row = row(title, subtitle, icon, color, paid = paid)
+        row.setOnClickListener {
+            if (paid && !PaidGate.check(this, PaidFeature.PAID_REPORTS)) return@setOnClickListener
+            go()
+        }
         col.addView(row)
     }
 
-    private fun row(title: String, subtitle: String?, icon: Int, color: Int): LinearLayout {
+    /** شارة صغيرة «مدفوع» — نفس شكل شيب العملة في الرئيسية. */
+    private fun pill(label: String): TextView {
+        val d = resources.displayMetrics.density
+        return TextView(this).apply {
+            text = label
+            textSize = 10f
+            setTextColor(Tokens.mangoDark)
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding((7 * d).toInt(), (3 * d).toInt(), (7 * d).toInt(), (4 * d).toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 7f * d
+                setColor(Tokens.surfaceAlt)
+                setStroke((1 * d).toInt(), Tokens.border)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { setMargins((4 * d).toInt(), 0, 0, 0) }
+        }
+    }
+
+    private fun row(title: String, subtitle: String?, icon: Int, color: Int, paid: Boolean = false): LinearLayout {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -295,6 +319,8 @@ class ReportsActivity : ChildActivity() {
             setPadding(0, dp(3), 0, 0)
         })
         box.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        // **شارة «مدفوع»**: التقارير المقفولة بتفضل في مكانها ومعاها الشارة — مش مستخبية.
+        if (paid) box.addView(pill("مدفوع"))
         val params = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         params.setMargins(0, dp(4), 0, dp(4))
         box.layoutParams = params

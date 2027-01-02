@@ -441,6 +441,20 @@ object Tokens {
         var t = (text ?: "").toString()
             .replace(",", "").replace("\u066C", "")
             .replace("\u2066", "").replace("\u2069", "").trim()
+        // **الأرقام العربية بتتحوّل قبل الحساب** (٢ يناير ٢٠٢٧): «٢٠» كانت بترجع null، فالسطر
+        // كان بيتحفظ بكمية ١. نفس الحكاية للفارسية، والفاصلة العربية العشرية «٫».
+        val normalized = StringBuilder(t.length)
+        for (ch in t) {
+            normalized.append(
+                when (ch) {
+                    in '\u0660'..'\u0669' -> '0' + (ch - '\u0660')
+                    in '\u06F0'..'\u06F9' -> '0' + (ch - '\u06F0')
+                    '\u066B' -> '.'
+                    else -> ch
+                }
+            )
+        }
+        t = normalized.toString()
         // **رمز العملة ما يوقفش الحساب**: رقم منسّق بلاصق فيه الرمز لو وصل لخانة، بيتقري.
         val symbol = Currency.symbol
         if (symbol.isNotEmpty()) t = t.replace(symbol, "")

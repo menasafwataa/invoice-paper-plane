@@ -4408,6 +4408,62 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         )
     }
 
+    /**
+     * **كروت الرئيسية الأربعة** — رقم واحد لكل كارت، ومن نفس مصدر شاشة الحسابات والتقارير.
+     *
+     * القاعدة (المستند «كل رقم من مصدر واحد على الجهاز»): الكارت ما بيحسبش بنفسه. البيع من نفس
+     * تعريف التقارير (بيع ناقص مرتجع)، والأرصدة من نفس `SUM(balance)` اللي شاشة الحسابات بتعرضه
+     * (`partyTotals`). أي اختلاف بين الكارت والشاشة يبقى عيب، مش تفسير.
+     *
+     * - `supplierDue`: اللي علينا للموردين — الرصيد الموجب للمورد معناه إن إحنا اللي مديونين له.
+     * - `customerDue`: اللي لينا على العملاء — **بعد خصم الأرصدة الدائنة**، يعني صافي مجموع
+     *   الأرصدة زي شاشة الحسابات بالحرف.
+     * - `customerCredits`: مقدار الأرصدة الدائنة اللي اتخصمت (موجب)، بيتعرض تحتها في سطر صغير.
+     */
+    data class HomeCards(
+        val todaySales: Double,
+        val monthSales: Double,
+        val supplierDue: Double,
+        val customerDue: Double,
+        val customerCredits: Double,
+    )
+
+    /**
+     * **مبيعات فترة** = فواتير البيع (نقدي + آجل) ناقص المرتجعات — نفس تعريف تقرير المبيعات
+     * بالحرف (`Reports.byRep` و`Reports.profit`)، بنفس اليوم القاهري ونفس `kept`.
+     */
+    fun salesIn(from: String, to: String): Double {
+        val r = sql.query(
+            """SELECT COALESCE(SUM(CASE WHEN i.type IN ('cash_sale','credit_sale') THEN i.total
+                                      WHEN i.type = 'sale_return' THEN -i.total ELSE 0 END), 0)
+               FROM invoices i
+               WHERE COALESCE(i.kept,1) = 1 AND i.cairo_day >= ? AND i.cairo_day <= ?
+                 AND i.type IN ('cash_sale','credit_sale','sale_return')
+                 AND """ + companyClause("i"),
+            listOf(from, to),
+        ).firstOrNull()
+        return Money.round2((r?.get(0) as? Number)?.toDouble() ?: 0.0)
+    }
+
+    /** كروت الرئيسية الأربعة، ومعاها مقدار الأرصدة الدائنة اللي اتخصمت من كارت العملاء. */
+    fun homeCards(today: String, monthFrom: String, monthTo: String): HomeCards {
+        val r = sql.query(
+            """SELECT
+                 COALESCE(SUM(CASE WHEN kind = 'supplier' THEN balance ELSE 0 END), 0),
+                 COALESCE(SUM(CASE WHEN kind = 'customer' THEN balance ELSE 0 END), 0),
+                 COALESCE(SUM(CASE WHEN kind = 'customer' AND balance < -0.004 THEN -balance ELSE 0 END), 0)
+               FROM parties WHERE """ + companyClause(),
+            emptyList<String>(),
+        ).firstOrNull()
+        return HomeCards(
+            todaySales = salesIn(today, today),
+            monthSales = salesIn(monthFrom, monthTo),
+            supplierDue = Money.round2((r?.get(0) as? Number)?.toDouble() ?: 0.0),
+            customerDue = Money.round2((r?.get(1) as? Number)?.toDouble() ?: 0.0),
+            customerCredits = Money.round2((r?.get(2) as? Number)?.toDouble() ?: 0.0),
+        )
+    }
+
     // ===================== بحث الأطراف =====================
 
     /**

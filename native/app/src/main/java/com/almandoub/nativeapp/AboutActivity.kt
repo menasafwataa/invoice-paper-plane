@@ -6,6 +6,7 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -33,11 +34,16 @@ class AboutActivity : ChildActivity() {
          */
         const val TUTORIAL_VIDEO_URL = ""
 
-        /** صفحة فيسبوك — بتتظبط من هنا. فاضية لحد ما تتحدد. */
-        const val FACEBOOK_URL = ""
+        /** صفحة فيسبوك — نفس اللينك اللي في البرنامج القديم (`src/lib/about.ts`). */
+        const val FACEBOOK_URL = "https://www.facebook.com/profile.php?id=1459765480562116"
 
-        /** إيميل الدعم — بيتظبط من هنا. فاضي لحد ما يتحدد. */
-        const val SUPPORT_EMAIL = ""
+        /** إيميل الدعم — نفس الإيميل المعتمد في البرنامج القديم (`settings.tsx`). */
+        const val SUPPORT_EMAIL = "almandoubapp@gmail.com"
+
+        /** **حسابات المندوب على المنصات** — نفس اللينكات المعتمدة في البرنامج القديم. */
+        const val TIKTOK_URL = "https://www.tiktok.com/@almandoubapp"
+        const val INSTAGRAM_URL = "https://www.instagram.com/almandoubapp/"
+        const val YOUTUBE_URL = "https://www.youtube.com/@icegoldapp"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -87,90 +93,51 @@ class AboutActivity : ChildActivity() {
         // **قسم «العداد» اتشال بالكامل** (قرار مينا، ٢ يناير ٢٠٢٧): مفيش عدّاد مستخدمين في
         // نسخة المستخدم. النص الاعتذاري اللي كان بيتعرض للناس اتشال معاه.
 
-        col.addView(title("شرح البرنامج"))
-        col.addView(card {
-            it.addView(small("فيديو بيشرح البرنامج خطوة خطوة."))
-            val watch = Tokens.action(this@AboutActivity, "اتفرّج على الشرح", primary = true)
-            watch.setOnClickListener {
-                if (TUTORIAL_VIDEO_URL.isBlank()) {
-                    Tokens.dialog(this@AboutActivity)
-                        .setMessage("الشرح لسه ما نزلش — هيوصل قريب.")
-                        .setPositiveButton("تمام", null)
-                        .show()
-                } else {
-                    openUrl(TUTORIAL_VIDEO_URL)
-                }
-            }
-            it.addView(watch)
-            if (TUTORIAL_VIDEO_URL.isBlank()) it.addView(small("اللينك هيتحط هنا أول ما الفيديو يطلع."))
-        })
+        // **قسم «شرح البرنامج» بيختفي بالكامل لو مفيش فيديو** (قرار مينا ٢ يناير ٢٠٢٧): مفيش
+        // قسم فاضي ولا سطر «اللينك هيتحط هنا». أول ما [TUTORIAL_VIDEO_URL] يتكتب، القسم بيرجع.
+        if (TUTORIAL_VIDEO_URL.isNotBlank()) {
+            col.addView(title("شرح البرنامج"))
+            col.addView(card {
+                it.addView(small("فيديو بيشرح البرنامج خطوة بخطوة."))
+                val watch = Tokens.action(this@AboutActivity, "اتفرّج على الشرح", primary = true)
+                watch.setOnClickListener { openUrl(TUTORIAL_VIDEO_URL) }
+                it.addView(watch)
+            })
+        }
 
-        // **حسابات التواصل**: صفحة فيسبوك — [FACEBOOK_URL] فاضية لحد ما تتحدد.
-        // **«تابعنا»** (٢ يناير ٢٠٢٧): كل حسابات البرنامج على المنصات في شاشة واحدة.
+        // **حسابات التواصل**: مربعات أيقونات المنصات الحقيقية (قرار مينا ٢ يناير ٢٠٢٧) — نفس
+        // شكل «تابعنا» في البرنامج القديم، مش أزرار نص.
         col.addView(title("حسابات التواصل"))
         col.addView(card {
-            it.addView(small("تابعنا على تيك توك وإنستجرام وفيسبوك ويوتيوب."))
-            val follow = Tokens.action(this@AboutActivity, "تابعنا", primary = true)
-            follow.setOnClickListener { startActivity(Intent(this@AboutActivity, FollowActivity::class.java)) }
-            it.addView(follow)
-        })
-        col.addView(card {
-            it.addView(small("صفحة البرنامج على فيسبوك — آخر الأخبار والتحديثات."))
-            val page = Tokens.action(this@AboutActivity, "افتح صفحة فيسبوك")
-            page.setOnClickListener {
-                if (FACEBOOK_URL.isBlank()) {
-                    Tokens.dialog(this@AboutActivity)
-                        .setMessage("الصفحة لسه ما اتظبطتش — هتتضاف قريب.")
-                        .setPositiveButton("تمام", null)
-                        .show()
-                } else {
-                    openUrl(FACEBOOK_URL)
-                }
-            }
-            it.addView(page)
+            it.addView(iconRow(listOf(
+                Triple(R.drawable.ic_tiktok, "تيك توك", TIKTOK_URL),
+                Triple(R.drawable.ic_facebook, "فيسبوك", FACEBOOK_URL),
+                Triple(R.drawable.ic_instagram, "إنستجرام", INSTAGRAM_URL),
+                Triple(R.drawable.ic_youtube, "يوتيوب", YOUTUBE_URL),
+            )))
+            it.addView(small("الروابط بتفتح في المتصفح وتحتاج إنترنت."))
         })
 
-        // **التواصل مع المطور**: واتساب · إيميل · فيسبوك (نفس اللينكات فوق، من غير تكرار قيمة).
+        // **التواصل مع المطور**: واتساب · جيميل · فيسبوك — مربعات أيقونات زي «حسابات التواصل».
         col.addView(title("التواصل مع المطور"))
         col.addView(card {
             it.addView(small("واتساب على رقم الدعم — الرسالة بتتفتح جاهزة باسم البرنامج وإصداره."))
-            val wa = Tokens.action(this@AboutActivity, "واتساب", primary = true)
-            wa.setOnClickListener { openSupport() }
-            it.addView(wa)
-            val mail = Tokens.action(this@AboutActivity, "إيميل")
-            mail.setOnClickListener {
-                if (SUPPORT_EMAIL.isBlank()) {
-                    Tokens.dialog(this@AboutActivity)
-                        .setMessage("الإيميل لسه ما اتظبطش — هيوصل قريب.")
-                        .setPositiveButton("تمام", null)
-                        .show()
-                } else {
-                    openUrl("mailto:" + SUPPORT_EMAIL)
-                }
-            }
-            it.addView(mail)
-            val fb = Tokens.action(this@AboutActivity, "فيسبوك")
-            fb.setOnClickListener {
-                if (FACEBOOK_URL.isBlank()) {
-                    Tokens.dialog(this@AboutActivity)
-                        .setMessage("الصفحة لسه ما اتظبطتش — هتتضاف قريب.")
-                        .setPositiveButton("تمام", null)
-                        .show()
-                } else {
-                    openUrl(FACEBOOK_URL)
-                }
-            }
-            it.addView(fb)
+            it.addView(iconRow(listOf(
+                Triple(R.drawable.ic_whatsapp, "واتساب", ""),
+                Triple(R.drawable.ic_gmail, "جيميل", ""),
+                Triple(R.drawable.ic_facebook, "فيسبوك", FACEBOOK_URL),
+            ), onWhatsApp = true, onMail = true))
         })
 
         col.addView(title("الدعم الفني"))
         col.addView(card {
             val number = ActivationRequest.SUPPORT_WHATSAPP
-            it.addView(small("لو حصلت مشكلة أو عندك سؤال، ابعت على واتساب الدعم — الرسالة بتتفتح جاهزة."))
+            it.addView(small("لو حصلت مشكلة أو عندك سؤال، كلّم الدعم على واتساب أو ابعت إيميل."))
+            it.addView(iconRow(listOf(
+                Triple(R.drawable.ic_whatsapp, "واتساب", ""),
+                Triple(R.drawable.ic_gmail, "جيميل", ""),
+            ), onWhatsApp = true, onMail = true))
             it.addView(row("الرقم: " + Tokens.ltr("+" + number), strong = true))
-            val send = Tokens.action(this@AboutActivity, "كلّم الدعم على واتساب", primary = true)
-            send.setOnClickListener { openSupport() }
-            it.addView(send)
         })
 
         col.addView(title("سياسة الخصوصية"))
@@ -248,6 +215,59 @@ class AboutActivity : ChildActivity() {
                 android.widget.Toast.makeText(this, "مفيش تطبيق يقدر يبعت الرسالة", android.widget.Toast.LENGTH_SHORT).show()
             }
         }
+    }
+
+    /**
+     * **صف مربعات أيقونات** (٢ يناير ٢٠٢٧): كل منصة في مربع — الأيقونة الحقيقية فوق والاسم تحتها.
+     *
+     * اللينك الفاضي معناه «القناة دي جاهزة والاتجاه بيتحدد في مكان واحد»: واتساب بيروح لرقم الدعم
+     * والإيميل للإيميل المعتمد، والباقي بيروح اللينك اللي جاي معاه.
+     */
+    private fun iconRow(
+        items: List<Triple<Int, String, String>>,
+        onWhatsApp: Boolean = false,
+        onMail: Boolean = false,
+    ): LinearLayout {
+        val d = resources.displayMetrics.density
+        fun px(v: Int) = (v * d).toInt()
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(0, px(4), 0, px(4))
+        }
+        for ((icon, label, url) in items) {
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = android.view.Gravity.CENTER
+                background = Tokens.plate(this@AboutActivity, Tokens.surface, Tokens.border)
+                setPadding(px(4), px(10), px(4), px(8))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    when {
+                        onWhatsApp && icon == R.drawable.ic_whatsapp -> openSupport()
+                        onMail && icon == R.drawable.ic_gmail -> openUrl("mailto:" + SUPPORT_EMAIL)
+                        url.isNotBlank() -> openUrl(url)
+                    }
+                }
+            }
+            tile.addView(android.widget.ImageView(this).apply {
+                setImageResource(icon)
+                contentDescription = label
+                layoutParams = LinearLayout.LayoutParams(px(30), px(30))
+            })
+            tile.addView(TextView(this).apply {
+                text = label
+                textSize = 11f
+                setTextColor(Tokens.textSecondary)
+                gravity = android.view.Gravity.CENTER
+                setPadding(0, px(6), 0, 0)
+            })
+            row.addView(tile, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(px(3), 0, px(3), 0)
+            })
+        }
+        return row
     }
 
     private fun card(build: (LinearLayout) -> Unit): LinearLayout {

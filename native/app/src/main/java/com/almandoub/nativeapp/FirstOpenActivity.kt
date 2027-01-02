@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -13,6 +14,9 @@ import android.widget.TextView
 
 /** أول فتح: اسم المحل والتليفون — إلزامي، من غير نت ومن غير أي كود تحقق. */
 class FirstOpenActivity : Activity() {
+
+    /** حاوية بانر الإعلان — بتتدمر مع الشاشة في [onDestroy]. */
+    private var adSlot: LinearLayout? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,6 +75,28 @@ class FirstOpenActivity : Activity() {
             setOnClickListener { startActivity(Intent(this@FirstOpenActivity, JoinActivity::class.java)) }
         })
 
-        setContentView(col)
+        // **بانر الإعلان تحت المحتوى** (قرار مينا ٢ يناير ٢٠٢٧: البانر في كل شاشة، مدفوعة أو
+        // مجانية). الشاشة دي مش وارثة [ChildActivity] (مفيش سهم رجوع في أول فتح)، فبتحط الحاوية
+        // بنفسها بنفس الطريقة: المحتوى بياخد باقي الطول والبانر تحته — مفيش تراكب.
+        val slot = AdsBanner.slot(this, "FirstOpenActivity")
+        adSlot = slot
+        if (slot == null) {
+            setContentView(col)
+        } else {
+            setContentView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                addView(col, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+                addView(slot)
+            })
+            AdsBanner.fill(this, slot, "FirstOpenActivity")
+        }
+        Fonts.applyAll(col)
+    }
+
+    override fun onDestroy() {
+        AdsBanner.release(adSlot)
+        adSlot = null
+        super.onDestroy()
     }
 }

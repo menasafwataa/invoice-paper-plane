@@ -24,8 +24,8 @@ open class ChildActivity : Activity() {
     private var adSlot: android.widget.LinearLayout? = null
 
     /**
-     * **مفتاح الشاشة في قرار الإعلانات**: اسم الكلاس (`PartiesActivity` مثلاً)، والقايمة
-     * المسموحة في [Ads.SHOW_ON]. أي شاشة جديدة = من غير إعلان لحد ما تتضاف بقرار.
+     * **مفتاح الشاشة في قرار الإعلانات**: اسم الكلاس (`PartiesActivity` مثلاً). البانر في كل
+     * شاشة (قرار مينا ٢ يناير ٢٠٢٧) — مفيش قايمة استثناءات ولا شرط دفع.
      */
     protected open val adsScreen: String get() = javaClass.simpleName
 

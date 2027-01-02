@@ -76,30 +76,28 @@ class ProgramSettingsActivity : ChildActivity() {
         )
         col.addView(screenCard)
 
-        // **رمز العملة**: من هنا بيتغيّر، ومنه بيظهر على كل رقم مالي في البرنامج
-        // (شاشات وتقارير ومطبوعات ومشاركة) — من غير ما حد يلمس أي رقم محفوظ.
+        // **العملة: قايمة اختيار، مش خانة كتابة** (قرار مينا ٢ يناير ٢٠٢٧). الاختصار هو اللي
+        // بيظهر على كل رقم مالي في البرنامج (شاشات وتقارير ومطبوعات ومشاركة).
+        // **مفيش تحويل عملات**: الأرقام المحفوظة ما بتتغيّرش، الرمز بس هو اللي بيتغيّر.
         val currencyCard = card()
         currencyCard.addView(title("العملة"))
-        val currencyField = Tokens.field(this).apply {
-            hint = Currency.DEFAULT
-            textSize = 16f
-            setText(db.currencySymbol() ?: Currency.DEFAULT)
+        val current = db.currencySymbol() ?: Currencies.DEFAULT.code
+        val chosen = TextView(this).apply {
+            text = Currencies.labelFor(current)
+            textSize = 17f
+            setTextColor(Tokens.textPrimary)
+            setPadding(dp(14), dp(12), dp(14), dp(14))
+            background = Tokens.plate(this@ProgramSettingsActivity, Tokens.surface, Tokens.border)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { pickCurrency() }
         }
-        currencyCard.addView(currencyField)
-        val saveCurrency = Tokens.action(this, "احفظ رمز العملة", primary = true)
-        saveCurrency.setOnClickListener {
-            val symbol = currencyField.text.toString().trim().ifEmpty { Currency.DEFAULT }
-            db.setCurrencySymbol(symbol)
-            StoreInfo.setCurrency(this, symbol)
-            Currency.set(symbol)
-            android.widget.Toast.makeText(this, "رمز العملة: $symbol", android.widget.Toast.LENGTH_SHORT).show()
-            build()
-        }
-        currencyCard.addView(saveCurrency)
+        currencyCard.addView(chosen)
+        currencyCard.addView(small("دوس على العملة تختار من القايمة. الاختصار بيظهر على كل الأرقام."))
         currencyCard.addView(
             small(
-                "الرمز بيظهر على كل رقم مالي في الشاشات والتقارير والمطبوعات والمشاركة. " +
-                    "الافتراضي «${Currency.DEFAULT}»، ولو سيبته فاضي بيرجع للافتراضي."
+                "تغيير العملة بيغيّر الاختصار بس — الأرقام زي ما هي، مفيش تحويل عملات. " +
+                    "الافتراضي " + Currencies.DEFAULT.label + "."
             )
         )
         col.addView(currencyCard)
@@ -345,4 +343,31 @@ class ProgramSettingsActivity : ChildActivity() {
         setTextColor(Tokens.textMuted)
         setPadding(0, 8, 0, 4)
     }
+
+    /**
+     * **اختيار العملة من القايمة** (٢ يناير ٢٠٢٧): ١٨ عملة، والاختصار هو اللي بيتحفظ.
+     *
+     * الاختيار بيتحفظ على طول (مفيش زرار حفظ)، والتحذير اللي فوق القايمة هو اللي بيقول إن ده رمز
+     * مش تحويل — مفيش أرقام قديمة بتتغيّر.
+     */
+    private fun pickCurrency() {
+        val labels = Currencies.ALL.map { it.label }.toTypedArray()
+        val currentCode = Currencies.storedCode(db.currencySymbol())
+        val checked = Currencies.ALL.indexOfFirst { it.code == currentCode }
+        Tokens.dialog(this)
+            .setTitle("العملة")
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                val pick = Currencies.ALL[which]
+                db.setCurrencySymbol(pick.code)
+                StoreInfo.setCurrency(this, pick.code)
+                Currency.set(pick.code)
+                dialog.dismiss()
+                android.widget.Toast.makeText(this, "العملة: " + pick.label, android.widget.Toast.LENGTH_SHORT).show()
+                build()
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 }

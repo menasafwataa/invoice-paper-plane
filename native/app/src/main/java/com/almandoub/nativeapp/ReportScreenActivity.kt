@@ -47,17 +47,18 @@ class ReportScreenActivity : ChildActivity() {
         to = intent.getStringExtra("to") ?: "2100-01-01"
         // **البوابة قبل أي قراءة**: تقرير الأرباح مدفوع ومحتاج صلاحية «الأرباح»، وباقي التقارير
         // محتاجة صلاحية «التقارير». الشاشة بتقفل وترجع لو ممنوع — مفيش رقم أرباح بيتعرض لحد.
+        // **تقرير المبيعات والأرباح بقى مجاني** (قرار مينا ٢ يناير ٢٠٢٧) — البوابة عليه اتشالت.
+        // اللي لسه مدفوع جوه الشاشة: أعمار الديون (والباقي بيتقفل من قايمة التقارير قبل الفتح).
         val gate = when (kind) {
-            Reports.Kind.PROFIT -> PaidFeature.PROFIT
             Reports.Kind.AGING -> PaidFeature.AGING
             else -> null
         }
         if (gate != null) {
-            paidGrant = PaidGate.grant(this, gate)
-            if (paidGrant == null) {
-                finish()
-                return
-            }
+            // **الشاشة تقفل بعد ما السبب يتقري، مش معاه** (٢ يناير ٢٠٢٧): `finish()` كان بيتنادى
+            // في نفس اللحظة اللي البوابة بتعرض فيها الرسالة، فالنافذة تختفي والشاشة ترجع — يعني
+            // «الزرار ميت» من غير أي تفسير للمستخدم.
+            paidGrant = PaidGate.grant(this, gate) { finish() }
+            if (paidGrant == null) return
         }
         if (gate == null && !StoreInfo.can(this, "reports")) {
             Tokens.dialog(this)
