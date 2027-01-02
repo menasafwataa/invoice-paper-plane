@@ -105,9 +105,11 @@ class PhotosActivity : ChildActivity() {
             val thumb = ImageView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(dp(84), dp(84))
                 scaleType = ImageView.ScaleType.CENTER_CROP
-                setImageBitmap(thumbOf(photos.fileOf(p)))
             }
             row.addView(thumb)
+            // **بره الـmain thread**: الصورة مشفّرة على القرص، ففك التشفير + التصغير مش على
+            // خيط الواجهة (مينا معياره تحت ثانية لكل حركة).
+            loadThumb(p, thumb)
             val info = Tokens.captionView(this, "${p.bytes / 1024} كيلو\n${stamp(p.createdMs)}").apply {
                 setPadding(dp(10), 0, dp(10), 0)
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -118,14 +120,25 @@ class PhotosActivity : ChildActivity() {
         }
     }
 
-    private fun thumbOf(file: File): Bitmap? {
-        if (!file.isFile) return null
+    /** مصغّرة على خيط خلفي: فك التشفير + تصغير، وبعدها الصورة على الواجهة. */
+    private fun loadThumb(p: Photos.Photo, view: ImageView) {
+        Thread {
+            val bmp = thumbOf(p)
+            if (bmp != null) runOnUiThread {
+                if (!isFinishing && !isDestroyed) view.setImageBitmap(bmp)
+            }
+        }.apply { name = "photo-thumb"; isDaemon = true }.start()
+    }
+
+    private fun thumbOf(p: Photos.Photo): Bitmap? {
+        // **البايتات بتيجي من `Photos.read`** — اللي بيفك التشفير (أو بيرجّع الصورة القديمة).
+        val bytes = photos.read(p) ?: return null
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(file.path, bounds)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             var sample = 1
             while (bounds.outWidth / sample > 240 || bounds.outHeight / sample > 240) sample *= 2
-            BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
         } catch (e: Throwable) {
             null
         }
@@ -205,19 +218,29 @@ class PhotosActivity : ChildActivity() {
     }
 
     private fun save(raw: ByteArray) {
-        val bytes = fit(raw)
-        if (bytes == null) {
-            Tokens.dialog(this)
-                .setMessage("الصورة أكبر من ${Photos.MAX_BYTES / (1024 * 1024)} ميجا ومش قادر أصغّرها.")
-                .setPositiveButton("تمام", null).show()
-            return
-        }
-        val (id, error) = photos.add(docId, bytes, "")
-        if (id == null) {
-            Tokens.dialog(this).setMessage(error ?: "مش قادر أحفظ الصورة.").setPositiveButton("تمام", null).show()
-            return
-        }
-        refresh()
+        // **التصغير والتشفير والحفظ بره الـmain thread** (٢ يناير ٢٠٢٧): صورة ٥ ميجا بتتفك
+        // وتتشفّر AES-GCM، فممنوع تعمل ده على خيط الواجهة.
+        Thread {
+            val bytes = fit(raw)
+            if (bytes == null) {
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    Tokens.dialog(this)
+                        .setMessage("الصورة أكبر من ${Photos.MAX_BYTES / (1024 * 1024)} ميجا ومش قادر أصغّرها.")
+                        .setPositiveButton("تمام", null).show()
+                }
+                return@Thread
+            }
+            val (id, error) = photos.add(docId, bytes, "")
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (id == null) {
+                    Tokens.dialog(this).setMessage(error ?: "مش قادر أحفظ الصورة.").setPositiveButton("تمام", null).show()
+                } else {
+                    refresh()
+                }
+            }
+        }.apply { name = "photo-save"; isDaemon = true }.start()
     }
 
     /** **تصغير قبل الحفظ**: الصورة الكبيرة بتتصغّر لحد ما تدخل تحت السقف — مفيش رفض لمجرد الحجم. */

@@ -40,6 +40,11 @@ class AlmandoubApp : App() {
         try { BackupPasswordStore.ensureProvider(this) } catch (ignored: Throwable) {}
         TempFiles.sweepAsync(this)
 
+        // **مفتاح صور المستندات** (٢ يناير ٢٠٢٧): مزوّد بيتنادى أول مرة تحتاج صورة، ومفتاحه
+        // مشتق من مفتاح القاعدة اللي في الـKeystore ([PhotoKey]). الحط هنا رخيص (لامبدا)،
+        // والحساب الفعلي بيحصل بره الـmain thread.
+        try { Photos.sealProvider = { PhotoKey.seal(this) } } catch (ignored: Throwable) {}
+
         // **الإعلانات (AdMob)**: تهيئة الـSDK مرة واحدة في عمر العملية، وعلى خيط خلفي — فالفتح
         // ما بيستناش جوجل ولا بيلمس الـKeystore. **الجهاز المدفوع ما بيحمّلش الـSDK خالص**
         // ([AdsBanner.warmUp] بتخرج قبل التهيئة لو الترخيص مفعّل)، والباقي كله في [Ads].
@@ -63,6 +68,14 @@ class AlmandoubApp : App() {
                     // نفس رقم الشكل اللي في AndroidDb (DB_VERSION) — القفل في EncryptedDb بيمنع
                     // أي تعارض لو شاشة فتحت القاعدة في نفس اللحظة.
                     EncryptedDb.open(this, TempFiles.DB_NAME, AndroidDb.DB_VERSION).close()
+                    // **تشغير الصور القديمة مرة واحدة** (٢ يناير ٢٠٢٧): الصور اللي اتكتبت قبل
+                    // التشفير بتتشفّر هنا في الخلفية — ملف مؤقت وإعادة تسمية، فمفيش صورة نصف
+                    // مكتوبة، واللي بيفشل يتأجّل للمرة الجاية.
+                    try {
+                        val store = AndroidDb.get(this)
+                        Photos(store.sql, java.io.File(filesDir, "photos")).sealExisting()
+                    } catch (ignored: Throwable) {
+                    }
                 } catch (ignored: Throwable) {
                     // الفتح الفعلي هيقول الخطأ للمستخدم لو الترقية فشلت — القاعدة القديمة زي ما هي.
                 }

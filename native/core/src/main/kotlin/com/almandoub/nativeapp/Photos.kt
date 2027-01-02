@@ -15,7 +15,7 @@ import java.io.File
  * - سقف الحجم لكل صورة، وسقف عدد لكل مستند (الشاشتين بيعرضوا سلايدر، مش أرشيف).
  * - حذف المستند بيشيل صوره من القرص — مفيش ملفات يتيمة بتاكل مساحة التليفون.
  */
-class Photos(private val sql: Sql, private val dir: File) {
+class Photos(private val sql: Sql, private val dir: File, private val fixedSeal: PhotoSeal? = null) {
 
     companion object {
         /** سقف الصورة الواحدة — ٥ ميجا بعد التصغير في الشاشة. */
@@ -56,7 +56,18 @@ class Photos(private val sql: Sql, private val dir: File) {
 
         /** اسم ملف بديل بيرجع لما المسار مش آمن — ملف مش موجود، فمفيش قراءة ولا مسح. */
         private const val UNSAFE = ".unsafe-path"
+
+        /**
+         * **مزوّد مفتاح التشفير** — التطبيق بيحطه مرة واحدة عند بدء التشغيل (`AlmandoubApp`)،
+         * وبيتادى منه أول مرة تحتاج مفتاح. لو مش موجود: الصور تتكتب خام (زي الأول) —
+         * والتستات بتشتغل كده.
+         */
+        @Volatile
+        var sealProvider: (() -> PhotoSeal?)? = null
     }
+
+    /** المفتاح المستخدم فعلًا: اللي التست حتّه، أو مزوّد التطبيق، أو من غير تشفير. */
+    private fun sealOrNull(): PhotoSeal? = fixedSeal ?: sealProvider?.invoke()
 
     data class Photo(
         val id: String,
@@ -141,9 +152,14 @@ class Photos(private val sql: Sql, private val dir: File) {
         val id = java.util.UUID.randomUUID().toString()
         val relative = docId + "/" + id + "." + kind
         val target = File(dir, relative)
+        // **الصورة بتتكتب مشفّرة** (٢ يناير ٢٠٢٧): الملف ده صورة فاتورة فيها بيانات عميل.
+        // لو التطبيق حط مزوّد مفتاح وهو مش راجع مفتاح، ما بنكتبش خام — بنرفض ونقول السبب.
+        val s = sealOrNull()
+        if (s == null && sealProvider != null) return null to "مفتاح تشفير الصور مش متاح — الصورة ما اتحفظتش."
+        val sealed = (s ?: PlainPhotoSeal).seal(bytes) ?: return null to "مش قادر أشفّر الصورة — المفتاح مش متاح."
         return try {
             target.parentFile?.mkdirs()
-            target.writeBytes(bytes)
+            target.writeBytes(sealed)
             sql.exec(
                 "INSERT INTO doc_photos(id, doc_id, file, bytes, created_ms, created_by) VALUES(?,?,?,?,?,?)",
                 listOf(id, docId, relative, bytes.size.toLong(), System.currentTimeMillis(), by),
@@ -175,6 +191,47 @@ class Photos(private val sql: Sql, private val dir: File) {
         }
         val folder = File(dir, docId)
         if (folder.isDirectory && (folder.list()?.isEmpty() ?: false)) folder.delete()
+    }
+
+    /**
+     * **بايتات الصورة زي ما اتحفظت** (مشفّرة أو خام) — بترجّع الصورة الحقيقية بعد الفك.
+     *
+     * الصور القديمة (قبل التشفير) لسه بتتقرا زي ما هي؛ المشفّرة بتتفك بمفتاح التطبيق. لو المفتاح
+     * مش متاح، بترجّع `null` — **مش بترجّع البايتات المشفّرة كأنها صورة**.
+     */
+    fun read(photo: Photo): ByteArray? {
+        val file = fileOf(photo)
+        if (!file.isFile) return null
+        val raw = try { file.readBytes() } catch (e: Throwable) { return null }
+        if (!AesGcmPhotoSeal.looksSealed(raw)) return raw
+        val s = sealOrNull() ?: return null
+        return s.open(raw)
+    }
+
+    /**
+     * **تشغير الصور القديمة مرة واحدة** (٢ يناير ٢٠٢٧): كل ملف لسه خام وبيتأكد إنه صورة فعلًا
+     * (JPEG/PNG بالبصمة) بيتشفّر مكانه (ملف مؤقت + إعادة تسمية، فمفيش صورة نصف مكتوبة).
+     * بترجّع عدد اللي اتشفّر. ما بتلمسش أي حاجة لو مفيش مفتاح.
+     */
+    fun sealExisting(): Int {
+        val s = sealOrNull() ?: return 0
+        var done = 0
+        for (p in all()) {
+            val file = fileOf(p)
+            if (!file.isFile) continue
+            val raw = try { file.readBytes() } catch (e: Throwable) { continue }
+            if (AesGcmPhotoSeal.looksSealed(raw)) continue
+            if (kindOf(raw) == null) continue
+            val sealed = s.seal(raw) ?: continue
+            try {
+                val tmp = File(file.parentFile, file.name + ".sealing")
+                tmp.writeBytes(sealed)
+                if (tmp.renameTo(file)) done++ else tmp.delete()
+            } catch (e: Throwable) {
+                // الملف فضل زي ما هو — نحاول تاني المرة الجاية.
+            }
+        }
+        return done
     }
 
     /** **الصور الناقصة**: اللي في القاعدة والملف مش موجود على القرص (استعادة بلا نسخة صور). */
