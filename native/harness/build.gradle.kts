@@ -20,3 +20,11 @@ application {
     mainClass.set("com.almandoub.nativeapp.HarnessKt")
     applicationDefaultJvmArgs = listOf("-Xmx700m")
 }
+
+/**
+ * **سقف ذاكرة التستات = سقف التطبيق** (٨٠٠ ميجا، نفس `core` و`:app`): عشان أي قياس ذاكرة هنا
+ * يبقى على نفس السقف الرسمي، مش على سقف اختاره الجهاز.
+ */
+tasks.withType<Test> {
+    maxHeapSize = "800m"
+}

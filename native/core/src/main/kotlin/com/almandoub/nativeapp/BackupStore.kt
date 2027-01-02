@@ -129,7 +129,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      * جداول العرض من النسخة الأصلية في `chunks`، وبعدين بتعيد حساب المشتقات.
      * كلها جوه معاملة واحدة: لو حصل أي فشل القاعدة القديمة تفضل زي ما هي.
      */
-    fun migrate() {
+    fun migrate(onProgress: (String) -> Unit = {}) {
         // **الترقية نفسها في معاملة واحدة، والجداول المشتقة بعدها** (٢ يناير ٢٠٢٧):
         // `SQLiteDatabase` بتاعة أندرويد بتعلّم المعاملة الأب فاشلة لو معاملة ابنة فشلت
         // (`mChildFailed`)، فـ`endTransaction` بترجّع الترقية كلها **بصمت** — من غير أي استثناء
@@ -143,10 +143,17 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 val legacyRows = tableExists("rows") && countTable("rows") > 0
                 createSchema()
                 ensureColumns()
+                // **تقدّم الترقية** (ob-116): على ٣٠٠ ألف مستند الترقية بتاخد دقايق، وقبل كده
+                // كانت شاشة بيضا من غير أي كلام — المستخدم يفتكر البرنامج واقف.
+                onProgress("بجهّز الشكل…")
                 if (!hadChunks && legacyRows) convertLegacyRows()
-                if (chunkCount() > 0) rebuildProjectionsFromChunks()
+                if (chunkCount() > 0) {
+                    onProgress("بحدّث بياناتك… (" + chunkCount() + " شريحة)")
+                    rebuildProjectionsFromChunks()
+                }
                 // **يوم القاهرة للصفوف القديمة**: عمود اتضاف بـALTER، فالصفوف اللي قبله فاضي يومها،
                 // والجداول المشتقة بتاعة اليوم بترفضه (`NOT NULL`). بنحسبه من تاريخ المستند.
+                onProgress("بظبّط التواريخ…")
                 backfillInvoiceDays()
                 // الترقية بتحصل مع أول فتحة: على قاعدة كبيرة الحساب الكامل بيموت رام، فبيدخل بالدفعات.
                 derivedSafe()
@@ -257,6 +264,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         }
     }
 
+    /** عدد الشرائح اللي بتتقرا في المرة — بيحدّ سقف الذاكرة وقت الترقية (ob-116). */
+    private val CHUNK_READ_BATCH: Int = 40
+
     /** يعيد بناء جداول العرض من النسخة الأصلية المحفوظة في `chunks` (من غير مسح `chunks`). */
     private fun rebuildProjectionsFromChunks() {
         // بنعيد بناء الجداول اللي ليها صفوف أصلية في chunks بس. أي جدول مش موجود هناك
@@ -274,10 +284,24 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         }
         if ("invoices" in chunkTables) sql.exec("DELETE FROM invoice_raw")
         if ("invoice_items" in chunkTables) sql.exec("DELETE FROM item_chunk")
-        for (r in sql.query("SELECT tbl, seq, data FROM chunks ORDER BY tbl, seq")) {
-            val tbl = r[0] as? String ?: continue
-            val seq = (r[1] as? Number)?.toInt() ?: continue
-            val blob = r[2] as? ByteArray ?: continue
+        // **الشرائح بتتقرا على دفعات** (ob-116): `sql.query` بترجّع النتيجة كلها في الذاكرة،
+        // والاستعلام القديم كان بيجيب **كل شرائح القاعدة مرة واحدة** قبل أي معالجة — على ٣٠٠ ألف
+        // فاتورة (٤٩٠ ميجا) ده OOM على سقف ٨٠٠ ميجا، والترقية بتفشل وتعيد نفسها كل فتحة.
+        // الدفعات بتخلي الذاكرة ثابتة مهما كبرت القاعدة.
+        var lastRowid = 0L
+        while (true) {
+            // **الترقيم بـ`rowid`**: ترتيب طبيعي رتيب على الجدول، وما بيتأثرش بصفوف `tbl` فاضي
+            // ولا بيتعاد فيه (لو رقّمنا بـ`tbl, seq` كان أي صف مش مقروء بيلفّ الحلقة على نفسها).
+            val page = sql.query(
+                "SELECT rowid, tbl, seq, data FROM chunks WHERE rowid > ? ORDER BY rowid LIMIT " + CHUNK_READ_BATCH,
+                listOf(lastRowid),
+            )
+            if (page.isEmpty()) break
+            for (r in page) {
+                lastRowid = (r[0] as? Number)?.toLong() ?: lastRowid
+                val tbl = r[1] as? String ?: continue
+                val seq = (r[2] as? Number)?.toInt() ?: continue
+                val blob = r[3] as? ByteArray ?: continue
             if (blob.isEmpty()) continue
             val text = GZIPInputStream(blob.inputStream(), 1 shl 15).bufferedReader(Charsets.UTF_8).use { it.readText() }
             if (text.isBlank()) continue
@@ -299,6 +323,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                     )
                 }
                 storeRow(tbl, row)
+            }
             }
         }
     }
