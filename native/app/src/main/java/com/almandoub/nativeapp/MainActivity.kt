@@ -1562,6 +1562,15 @@ class MainActivity : Activity() {
             contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
                 ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
         } catch (e: Throwable) { null } ?: "ملف"
+        importFrom(uri, fileName)
+    }
+
+    /**
+     * **استيراد/استرجاع ملف من الشاشة الرئيسية** (ob-111j): دالة مستقلة عشان إعادة المحاولة بعد
+     * كلمة السر تنادي نفس المسار. قبل كده الكود كان جوه `onActivityResult`، فلما `RestoreFlow`
+     * رجّع «كلمة السر مش مظبوطة» ما كانش فيه أي مكان يسأل ويعيد — النسخة المشفّرة كانت طريق مسدود.
+     */
+    private fun importFrom(uri: android.net.Uri, fileName: String) {
         stats.text = "بيستورد $fileName…"
         cancelFlag.set(false)
         cancelImport?.visibility = View.VISIBLE
@@ -1639,7 +1648,11 @@ class MainActivity : Activity() {
                     val secs = (SystemClock.uptimeMillis() - importStart) / 1000
                     stats.setTextColor(if (result.ok) Tokens.textFaint else Tokens.negative)
                     stats.text = result.headline + " · $secs ثانية"
-                    if (!result.ok && !result.wrongPassword) {
+                    if (result.wrongPassword) {
+                        // **نفس سؤال كلمة السر اللي في شاشة النسخة الاحتياطية** (ob-111j) —
+                        // مكان واحد في `RestoreFlow`، مش كود متكرر في شاشتين.
+                        RestoreFlow.askPassword(this) { importFrom(uri, fileName) }
+                    } else if (!result.ok) {
                         Tokens.dialog(this)
                             .setTitle(result.headline)
                             .setMessage(result.lines.joinToString("\n").ifBlank { "مفيش تفاصيل." })

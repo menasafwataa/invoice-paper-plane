@@ -355,18 +355,8 @@ class BackupActivity : ChildActivity() {
                 val result = RestoreFlow.run(this, file, db) { line -> runOnUiThread { status.text = line } }
                 db = result.db
                 if (result.wrongPassword) {
-                    com.almandoub.nativeapp.backup.BackupPassword.clear()
-                    runOnUiThread {
-                        BackupPasswordPrompt.askPassword(
-                            this,
-                            "كلمة السر مش مظبوطة",
-                            "النسخة دي اتعملت بكلمة سر تانية. اكتب الكلمة اللي اتعملت بيها — من غيرها مفيش حد يفتحها.",
-                        ) { retry ->
-                            if (retry == null) return@askPassword
-                            com.almandoub.nativeapp.backup.BackupPassword.set(retry)
-                            restoreNow(uri)
-                        }
-                    }
+                    // **مكان واحد للسؤال** (ob-111j) — نفس الدالة اللي الشاشة الرئيسية بتنادي عليها.
+                    RestoreFlow.askPassword(this) { restoreNow(uri) }
                     return@Thread
                 }
                 show(result.headline, result.lines)

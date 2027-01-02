@@ -38,13 +38,54 @@ object RestoreFlow {
         val wrongPassword: Boolean = false,
     )
 
+    /**
+     * **اختبار**: بيخلّي قراءة أرقام الجهاز ترجع `null` عشان نتأكد إن البوابة بترفض بدل ما تتخطى.
+     */
+    @Volatile
+    var forceNoDeviceNumbersForTests: Boolean = false
+
+    /**
+     * **سؤال كلمة السر وإعادة المحاولة** (ob-111j): مكان واحد للشاشتين. قبل كده شاشة النسخة
+     * الاحتياطية كانت بتسأل، والشاشة الرئيسية ما كانتش بتسأل خالص — فنسخة من تليفون تاني كانت
+     * طريق مسدود من زر «استورد نسخة».
+     */
+    fun askPassword(activity: Activity, onRetry: () -> Unit) {
+        com.almandoub.nativeapp.backup.BackupPassword.clear()
+        activity.runOnUiThread {
+            BackupPasswordPrompt.askPassword(
+                activity,
+                "كلمة السر مش مظبوطة",
+                "النسخة دي اتعملت بكلمة سر تانية. اكتب الكلمة اللي اتعملت بيها — من غيرها مفيش حد يفتحها.",
+            ) { retry ->
+                if (retry == null) return@askPassword
+                com.almandoub.nativeapp.backup.BackupPassword.set(retry)
+                onRetry()
+            }
+        }
+    }
+
     /** `progress` بيتنادى من الخيط الحالي (خيط خلفي) — الشاشة هي اللي تنقل للنص للواجهة. */
-    fun run(activity: Activity, file: File, db: BackupStore, progress: (String) -> Unit): Result {
-        val cacheDir = activity.cacheDir
+    fun run(context: android.content.Context, file: File, db: BackupStore, progress: (String) -> Unit): Result {
+        val cacheDir = context.cacheDir
         var safety: File? = null
+        // **نسخة الأمان ما تتمسحش لو الرجوع فشل** (ob-111k): قبل كده الـ`finally` كان بيمسحها في
+        // كل الحالات — فلو `BackupOpen.rollback` رمى، القاعدة تفضل فيها بيانات الملف اللي ما طابقش،
+        // وآخر نسخة من بيانات المستخدم القديمة تتمسح، والرسالة تقول «القاعدة القديمة زي ما هي».
+        var keepSafety = false
         try {
             // ١) البوابة: الملف مقابل بيانه، ومقابل اللي على الجهاز. مفيش كتابة قبل كده.
-            val before = withReadOnlySql(activity) { sql -> if (sql == null) null else BackupNumbers.fromSql(sql) }
+            val before = withReadOnlySql(context) { sql -> if (sql == null) null else BackupNumbers.fromSql(sql) }
+            // **مفيش مطابقة من غير أرقام الجهاز** (ob-111j · قرار ب٣-٢٥): قبل كده لو المقبض رجع
+            // `null` كنا بنكمل ونقارن الملف ببيانه هو بس — يعني ممكن نستبدل ١٣ ألف مستند بـ٤٠٠٠
+            // ونقول «كل الأرقام مطابقة». القاعدة اللي فيها بيانات ما بتتستبدلش من غير مطابقة.
+            if (before == null && hasData(db)) {
+                return Result(
+                    false,
+                    "مش قادر أقرا أرقام الجهاز للمقارنة — مش هستبدل بيانات من غير مطابقة",
+                    listOf("اقفل البرنامج وافتحه تاني وجرّب. لو المشكلة فضلت، اعمل نسخة احتياطية قبل أي محاولة تانية."),
+                    db,
+                )
+            }
             val restore = BackupRestore(db, cacheDir)
             val inspection = restore.inspect(file, before)
             if (!inspection.ok) {
@@ -58,7 +99,7 @@ object RestoreFlow {
                     db,
                 )
             inspection.appSettings?.let { BackupAppSettings.decode(it) }
-            val appSettingsBefore = AppSettingsBackup.capture(activity)
+            val appSettingsBefore = AppSettingsBackup.capture(context)
             db.setBackupAppSettings(appSettingsBefore)
             progress("بيسترجع…")
 
@@ -68,22 +109,30 @@ object RestoreFlow {
             // ٣) الاستعادة على قاعدة مرحلة والتبديل مرة واحدة.
             val stats = BackupOpen.withPlain(file) { plain ->
                 AndroidDb.importStaged(
-                    activity,
+                    context,
                     plain.inputStream(),
                     onProgress = { p -> progress("بيسترجع… " + p.table + ": " + BackupReport.count(p.rows)) },
                 )
             }
-            val fresh = AndroidDb.get(activity)
+            val fresh = AndroidDb.get(context)
 
             // ٤) التحقق بعد الاستعادة: كل جدول وكل مجموع فلوس.
-            val landing = withReadOnlySql(activity) { sql -> BackupRestore(fresh, cacheDir).verifyLanded(manifest, sql) }
+            val landing = withReadOnlySql(context) { sql -> BackupRestore(fresh, cacheDir).verifyLanded(manifest, sql) }
             if (landing.ok) {
                 try {
-                    inspection.appSettings?.let { AppSettingsBackup.restore(activity, it) }
+                    inspection.appSettings?.let { AppSettingsBackup.restore(context, it) }
                 } catch (settingsError: Throwable) {
                     val back = safety
-                    val rolled = if (back != null) BackupOpen.rollback(activity, back) else fresh
-                    try { AppSettingsBackup.restore(activity, appSettingsBefore) } catch (ignored: Throwable) {}
+                    val rolled = if (back != null) {
+                        try {
+                            BackupOpen.rollback(context, back)
+                        } catch (rollbackError: Throwable) {
+                            keepSafety = true
+                            logRollbackFailure(context, back, rollbackError)
+                            return rollbackFailed(back, rollbackError, fresh)
+                        }
+                    } else fresh
+                    try { AppSettingsBackup.restore(context, appSettingsBefore) } catch (ignored: Throwable) {}
                     return Result(
                         false,
                         "الاستعادة فشلت أثناء إعدادات المحل — رجّعت النسخة السابقة",
@@ -102,8 +151,18 @@ object RestoreFlow {
             // ٥) الأرقام مش مطابقة: بترجع النسخة اللي كانت قبل الاستعادة.
             progress("الأرقام مش مطابقة — بيرجّع النسخة القديمة…")
             val back = safety
-            val rolled = if (back != null) BackupOpen.rollback(activity, back) else fresh
-            try { AppSettingsBackup.restore(activity, appSettingsBefore) } catch (ignored: Throwable) {}
+            val rolled = if (back != null) {
+                try {
+                    BackupOpen.rollback(context, back)
+                } catch (rollbackError: Throwable) {
+                    // **الرجوع نفسه فشل**: ما نكدبش على المستخدم — نسخة الأمان بتفضل، والمسار
+                    // بيتقال في الشاشة وبيتسجل في سجل النشاط.
+                    keepSafety = true
+                    logRollbackFailure(context, back, rollbackError)
+                    return rollbackFailed(back, rollbackError, fresh)
+                }
+            } else fresh
+            try { AppSettingsBackup.restore(context, appSettingsBefore) } catch (ignored: Throwable) {}
             return Result(
                 false,
                 if (back != null) "⚠ الأرقام ما طابقتش — رجّعت البيانات اللي كانت على الجهاز"
@@ -123,16 +182,50 @@ object RestoreFlow {
                 db,
             )
         } finally {
-            safety?.delete()
+            if (!keepSafety) safety?.delete()
         }
     }
 
+    /** **الرجوع فشل**: نسخة الأمان محفوظة، والمسار بيتقال للمستخدم وبيتسجل في سجل النشاط. */
+    private fun rollbackFailed(safety: File, error: Throwable, db: BackupStore): Result = Result(
+        false,
+        "⚠ الرجوع فشل — نسختك اللي قبل الاستعادة محفوظة في " + safety.absolutePath,
+        listOf(
+            "البيانات اللي في القاعدة دلوقتي هي بيانات الملف اللي ما طابقش.",
+            "النسخة القديمة موجودة في المسار اللي فوق — متعملش استيراد تاني قبل ما تاخدها.",
+            "${error.javaClass.simpleName}: ${error.message}",
+        ),
+        db,
+    )
+
+    /** أثر في سجل النشاط — عشان لو الشاشة اتقفل يبقى فيه دليل على الفشل. */
+    private fun logRollbackFailure(context: android.content.Context, safety: File, error: Throwable) {
+        try {
+            CrashLog.record(
+                context,
+                "error",
+                "الرجوع بعد استعادة فاشلة فشل — نسخة الأمان: " + safety.absolutePath,
+                error.stackTraceToString(),
+            )
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    /** **القاعدة فيها شغل؟** لو فيها أي حاجة، ما ينفعش تتستبدل من غير مطابقة (ob-111j). */
+    private fun hasData(db: BackupStore): Boolean = try {
+        db.countInvoices() > 0 || db.countItems() > 0 || db.countParties("customer") > 0
+    } catch (e: Throwable) {
+        // **مش قادر أعد ⇒ اعتبرها فيها بيانات**: الرفض أرخص من استبدال شغل من غير مطابقة.
+        true
+    }
+
     /** وصول للقاعدة للقراءة فقط للمقارنة — نفس المسار اللي شاشة النسخة الاحتياطية بتستخدمه. */
-    private fun <T> withReadOnlySql(activity: Activity, block: (Sql?) -> T): T {
-        val file = activity.getDatabasePath("almandoub-native.db")
+    private fun <T> withReadOnlySql(context: android.content.Context, block: (Sql?) -> T): T {
+        if (forceNoDeviceNumbersForTests) return block(null)
+        val file = context.getDatabasePath("almandoub-native.db")
         if (!file.exists()) return block(null)
         val handle = try {
-            EncryptedDb.openReadOnlyHandle(activity, file)
+            EncryptedDb.openReadOnlyHandle(context, file)
         } catch (e: Throwable) {
             return block(null)
         }
