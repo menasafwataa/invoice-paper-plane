@@ -2294,7 +2294,14 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     }
 
     /** **إضافة عميل أو مورد**: صف في الملف + الجداول + إعادة الحساب. */
+    /** **اسم الطرف إلزامي** (ob-97): صف بلا اسم = صف أبيض في القايمة وكشف حساب بلا اسم. */
+    fun partyNameRefusal(name: String): String? =
+        if (name.trim().isEmpty()) "اكتب اسم الطرف" else null
+
     fun saveParty(draft: PartyDraft, id: String = java.util.UUID.randomUUID().toString()): String {
+        // **الحماية في القاعدة مش في الشاشة بس** (ob-97): `PartyEditActivity` بتفحص، لكن أي مسار
+        // تاني (استيراد · إنشاء من الفاتورة) كان بيعدّي الاسم الفاضي للقاعدة.
+        partyNameRefusal(draft.name)?.let { throw IllegalArgumentException(it) }
         val exists = sql.query("SELECT 1 FROM parties WHERE id = ? LIMIT 1", listOf(id)).isNotEmpty()
         if (exists) return id
         sql.transaction {
