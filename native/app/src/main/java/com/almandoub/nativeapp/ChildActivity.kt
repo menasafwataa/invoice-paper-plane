@@ -68,6 +68,9 @@ open class ChildActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // **بوابة العضوية** (٢ يناير ٢٠٢٧): الجهاز المربوط بعضو اتشال أو اتقفل ما بيفتحش أي شاشة.
+        // القفل هنا بيغطّي كل الشاشات الفرعية (كلهم وارثين الكلاس ده).
+        if (MemberGate.closed(this)) return
         // **إعلان التخطي**: تحميل مسبق على شاشات الحفظ، في الخلفية (المجانية بس، وبفاصل زمني —
         // القرار في [Ads]). التحميل هنا معناه إن لحظة الحفظ مفيش أي انتظار.
         if (adsScreen in Ads.SAVE_SCREENS) AdsInterstitial.prepare(this, adsScreen)
@@ -78,6 +81,9 @@ open class ChildActivity : Activity() {
     }
 
     override fun setContentView(view: android.view.View?) {
+        // **الشاشة اتقفلت بالبوابة**: مفيش واجهة تتبني على شاشة بتقفل — الشاشة الوحيدة اللي
+        // بتفتح هي `MemberClosedActivity`.
+        if (isFinishing) return
         if (view == null) {
             super.setContentView(view)
             return

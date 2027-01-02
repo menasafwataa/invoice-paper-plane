@@ -253,6 +253,25 @@ object StoreInfo {
     }
 
     /**
+     * **حالة العضوية على الجهاز** (٢ يناير ٢٠٢٧): الجهاز مربوط بعضو، والعضو موجود، ومقفول ولا لأ.
+     *
+     * القرار النقي في [memberStateOf]، والقراءة من القاعدة هنا. **لو القاعدة ما فتحتش أو القراءة
+     * فشلت بنرجع [MemberState.NOT_LINKED]** — ما بنقفلش البرنامج على شكّ؛ الشاشات التانية هتورّي
+     * خطأ القاعدة زي ما هي.
+     */
+    fun memberState(ctx: Context, store: BackupStore? = null): MemberState {
+        val me = deviceMemberId(ctx)
+        if (me.isNullOrBlank()) return memberStateOf(null, false, false)
+        val s = store ?: try { AndroidDb.peek() } catch (e: Throwable) { null } ?: return MemberState.NOT_LINKED
+        val member = try {
+            s.members().firstOrNull { it.id == me }
+        } catch (e: Throwable) {
+            return MemberState.NOT_LINKED
+        }
+        return memberStateOf(me, member != null, member?.locked == true)
+    }
+
+    /**
      * نطاق المستندات للدور الحالي — بيقفل الفلتر في وضع المستخدم الواحد زي الويب بالحرف.
      *
      * [store] بيتنادى من [AndroidDb] وقت الفتح (القاعدة لسه مش متسجلة في `peek`)، فبنقرا الأعضاء

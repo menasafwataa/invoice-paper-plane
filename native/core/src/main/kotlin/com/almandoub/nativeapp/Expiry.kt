@@ -189,8 +189,17 @@ object Expiry {
 
     // ------------------------------------------------------------------ الجرد
 
-    /** أساس جرد: الكمية المعدودة للصنف (مطلقة مش فرق) والتاريخ اللي اتعدّت فيه. */
-    data class CountBaseline(val productKey: String, val counted: Double, val at: String)
+    /**
+     * أساس جرد: الكمية المعدودة (مطلقة مش فرق) ويوم العدّ (يوم القاهرة)، و**صافي الحركة اللي
+     * بعد العدّ** — لأن الجرد أساس **لحظة العدّ** مش أساس النهاردة (عيب ٤١).
+     */
+    data class CountBaseline(
+        val productKey: String,
+        val counted: Double,
+        val at: String,
+        /** صافي اللي اتصرف (بيع + مرتجع شراء) ناقص اللي رجع (مرتجع بيع) **بعد** يوم الجرد. */
+        val afterNet: Double = 0.0,
+    )
 
     /**
      * **تسوية الجرد** (٢ يناير ٢٠٢٧ · ob-113): الجرد أساس جديد، مش حركة فرق.
@@ -212,7 +221,10 @@ object Expiry {
             val mine = ledger.batches.filter { it.batch.productKey == key }
             if (mine.isEmpty()) continue
             val left = Money.round2(mine.sumOf { it.left })
-            val diff = Money.round2(c.counted - left)
+            // **الصف الصح** = المعدود ناقص اللي اتحرك بعد يوم العدّ — نفس معنى `qty_on_hand`
+            // في كارت الصنف (`recomputeStock`: الكمية + الحركات اللي بعد الجرد).
+            val target = Money.round2(c.counted - c.afterNet)
+            val diff = Money.round2(target - left)
             if (Math.abs(diff) < 0.0001) continue
             if (diff < 0) {
                 var need = -diff
@@ -406,10 +418,25 @@ object Expiry {
                     missing++
                     continue
                 }
-                counts.add(CountBaseline("id:$pid", qty.toDouble(), at.take(10)))
+                // **يوم القاهرة مش أول ١٠ حروف من نص UTC** (عيب ٤١): جرد بين ١٢ و٢ بالليل
+                // بتوقيت القاهرة كان بيتحسب على يوم فات.
+                val day = CairoTime.logStampOf(at).take(10)
+                counts.add(CountBaseline("id:$pid", qty.toDouble(), day, afterNet = afterNetOf(pid, day, sales)))
             }
         }
         return reconcile(ledger, counts, missing)
+    }
+
+    /** صافي اللي اتحرك **بعد** يوم الجرد للصنف: بيع ومرتجع شراء بيزيدوا الصرف، مرتجع البيع بيرجّع. */
+    private fun afterNetOf(productId: String, countDay: String, sales: List<Sale>): Double {
+        val key = "id:$productId"
+        var net = 0.0
+        for (s in sales) {
+            if (s.productKey != key) continue
+            if (CairoTime.logStampOf(s.createdAt).take(10) <= countDay) continue
+            net += if (s.isReturn) -s.qty else s.qty
+        }
+        return Money.round2(net)
     }
 
     private fun readSales(sql: Sql, where: String, args: List<Any?>, types: String = "'cash_sale','credit_sale','sale_return'"): List<Sale> = sql.query(

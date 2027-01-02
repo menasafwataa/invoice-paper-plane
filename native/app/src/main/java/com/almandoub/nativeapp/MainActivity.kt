@@ -96,6 +96,9 @@ class MainActivity : Activity() {
             return
         }
         super.onCreate(savedInstanceState)
+        // **بوابة العضوية** (٢ يناير ٢٠٢٧): العضو المتشال أو المقفول ما بيفتحش الرئيسية — شاشة
+        // واحدة بس فيها رسالة وزرار نسخة من بياناته.
+        if (MemberGate.closed(this)) return
         // **استرداد الملكية لمرة واحدة** لصاحب الترخيص الموقّع (قرار مينا):
         // جهاز عليه ترخيص سليم ومفيش رقم سري ودوره مش مالك ⇒ يبقى مالك، والتاريخ بيتسجل.
         StoreInfo.applyOwnershipRecovery(this)

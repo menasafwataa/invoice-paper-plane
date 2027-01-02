@@ -114,4 +114,36 @@ class ExpiryCountTest {
         assertEquals("الكمية ما اتغيّرتش", 10.0, total(ledger), 0.001)
         assertTrue(ledger.batches.all { it.countAt == null })
     }
+
+    /**
+     * **عيب ٤١**: الجرد أساس **لحظة العدّ** مش أساس النهاردة.
+     * جرد ١٠٠ يوم ١ يناير · بيع ٢٠ يوم ١ فبراير ⇒ التقرير ٨٠ مش ١٠٠ — نفس رقم كارت الصنف.
+     */
+    @Test
+    fun a_sale_after_the_count_still_leaves_the_report() {
+        val batches = listOf(batch("b1", "2027-06-01", 100.0))
+        val sales = listOf(sale("s1", 20.0, "2027-02-01T10:00:00Z"))
+        val afterDocs = Expiry.allocate(batches, sales)
+        assertEquals("بعد البيع", 80.0, total(afterDocs), 0.001)
+        // الجرد اتعمل يوم ١ يناير بالمعدود ١٠٠، والبيع اللي بعده بـ٢٠.
+        val ledger = Expiry.reconcile(
+            afterDocs,
+            listOf(Expiry.CountBaseline("id:p-صنف", 100.0, "2027-01-01", afterNet = 20.0)),
+        )
+        assertEquals("التقرير لازم يقول ٨٠", 80.0, total(ledger), 0.001)
+    }
+
+    /** والبيع اللي **قبل** الجرد اتحسب في العدّ خلاص — ما يتخصمش مرتين. */
+    @Test
+    fun a_sale_before_the_count_is_not_subtracted_twice() {
+        val batches = listOf(batch("b1", "2027-06-01", 100.0))
+        val sales = listOf(sale("s1", 20.0, "2026-12-20T10:00:00Z"))
+        val afterDocs = Expiry.allocate(batches, sales)
+        assertEquals("قبل الجرد", 80.0, total(afterDocs), 0.001)
+        val ledger = Expiry.reconcile(
+            afterDocs,
+            listOf(Expiry.CountBaseline("id:p-صنف", 100.0, "2027-01-01", afterNet = 0.0)),
+        )
+        assertEquals("الجرد بيصفّر الأساس على ١٠٠", 100.0, total(ledger), 0.001)
+    }
 }
