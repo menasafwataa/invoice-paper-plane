@@ -49,7 +49,7 @@ object PartySummary {
                 }
                 if (share) {
                     val name = parts.joinToString("-") { it.first.label }
-                    PdfShare.share(activity, html, "كشف-" + name + "-" + java.time.LocalDate.now())
+                    PdfShare.share(activity, html, "كشف-" + name + "-" + java.time.LocalDate.now(BackupStore.CAIRO))
                 } else {
                     print(activity, html, parts.joinToString(" و ") { it.first.label })
                 }
@@ -117,7 +117,7 @@ object PartySummary {
               th { background: #f4f4f4; }
             </style></head><body>
             <h1>كشف ${esc(parts.joinToString(" و ") { it.first.label })}</h1>
-            <div class="sub">${esc(StoreInfo.name(activity))} · ${esc(java.time.LocalDate.now().toString())}</div>
+            <div class="sub">${esc(StoreInfo.name(activity))} · ${esc(java.time.LocalDate.now(BackupStore.CAIRO).toString())}</div>
             $body
             </body></html>
         """.trimIndent()

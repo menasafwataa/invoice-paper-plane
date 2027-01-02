@@ -251,7 +251,13 @@ class PartyActivity : ChildActivity() {
 
     /** منتقي تاريخ بلون الثيم؛ بيرجّع `yyyy-MM-dd`. */
     private fun pickDate(current: String?, onPick: (String) -> Unit) {
-        val base = try { java.time.LocalDate.parse(current ?: java.time.LocalDate.now().toString()) } catch (e: Throwable) { java.time.LocalDate.now() }
+        // **يوم القاهرة مش يوم الجهاز** (ob-111): جهاز مضبوط على UTC كان بيدي تاريخ امبارح
+        // بين ١٢ و٢ بالليل.
+        val base = try {
+            java.time.LocalDate.parse(current ?: java.time.LocalDate.now(BackupStore.CAIRO).toString())
+        } catch (e: Throwable) {
+            java.time.LocalDate.now(BackupStore.CAIRO)
+        }
         android.app.DatePickerDialog(
             Tokens.dialogContext(this),
             { _, y, m, d -> periodChosen = true; onPick(java.time.LocalDate.of(y, m + 1, d).toString()) },

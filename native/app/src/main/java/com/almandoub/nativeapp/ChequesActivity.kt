@@ -349,7 +349,8 @@ class ChequesActivity : ChildActivity() {
         val bank = Tokens.field(this, "البنك").apply { setText(existing?.bank ?: "") }
         form.addView(bank)
 
-        var due = existing?.dueDate ?: LocalDate.now().toString()
+        // **تاريخ الاستحقاق بيوم القاهرة** (ob-111): `LocalDate.now()` كانت بتاخد منطقة الجهاز.
+        var due = existing?.dueDate ?: LocalDate.now(BackupStore.CAIRO).toString()
         val dueBtn = Tokens.action(this, "الاستحقاق · " + Tokens.ltr(due)).apply {
             setOnClickListener {
                 val parts = due.split("-")

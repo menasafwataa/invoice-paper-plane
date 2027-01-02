@@ -77,6 +77,7 @@ class PaperSumRowTest {
         val row = sumRow(d)
         assertTrue(row.contains(Paper.money(500.0)))
         assertFalse("الضريبة مش في الجدول", row.contains(Paper.money(570.0)))
-        assertTrue(Paper.accountLines(d).any { it.label == "ضريبة القيمة المضافة" })
+        // **قرار مينا ٢ يناير ٢٠٢٧**: الضريبة بقت جوّه «اجمالي الفاتورة» (٥٧٠ = ٥٠٠ + ٧٠).
+        assertTrue(Paper.accountLines(d).any { it.label.startsWith("اجمالي الفاتورة") && it.value.startsWith("570.00") })
     }
 }

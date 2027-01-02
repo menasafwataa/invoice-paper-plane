@@ -202,12 +202,19 @@ class NewInvoiceActivity : ChildActivity() {
      * **مستويات وحدة الأصناف** اللي شفناها — بتتملى مرة واحدة مع قايمة المنتقي، فأول قراءة
      * للصنف بس بتلمس القاعدة. الخريطة على الـmain thread (مفيش خيوط لكل سطر).
      */
-    private val unitLevels = HashMap<String, List<BackupStore.ProductUnit>>()
+    /** جيل الصف السريع: نتيجة بحث قديمة ما تضيفش سطر بعد ما المستخدم كتب صنف تاني. */
+    private var inlineGen = 0
 
-    private fun levelsOf(pid: String): List<BackupStore.ProductUnit> =
-        unitLevels.getOrPut(pid) {
-            try { db.units(pid) } catch (e: Throwable) { emptyList() }
-        }
+    private val unitLevels: MutableMap<String, List<BackupStore.ProductUnit>> =
+        java.util.concurrent.ConcurrentHashMap()
+
+    private fun levelsOf(pid: String): List<BackupStore.ProductUnit> {
+        // **خريطة آمنة بين الخيوط** (ob-111c): بتتكتب من خيط المنتقي وبتتقرا من خيط الواجهة.
+        unitLevels[pid]?.let { return it }
+        val v = try { db.units(pid) } catch (e: Throwable) { emptyList() }
+        unitLevels[pid] = v
+        return v
+    }
 
     /** سطر التحذيرات تحت الإجمالي: بيع بأقل من التكلفة · كمية أكبر من المتاح. */
     private var warnView: TextView? = null
@@ -468,20 +475,27 @@ class NewInvoiceActivity : ChildActivity() {
         // **نفس مسار الإضافة اليدوية**: الصنف بالاسم من القاعدة لو موجود (وبالتالي وحدته
         // وسعره)، وإلا سطر بالاسم اللي اتقال وبالسعر اللي المستخدم أكّده.
         val buying = type == "purchase" || type == "purchase_return"
-        val found = try { db.itemsPage(0, 5, name).firstOrNull() } catch (e: Throwable) { null }
-        // **السعر**: اللي المستخدم أكّده في شاشة التأكيد هو الأول؛ ولو سابه فاضي بنجيب نفس
-        // سعر المنتقي (بيع: قايمة العميل ← آخر بيع ← سعر الصنف · شراء: آخر شراء ← كارت الصنف).
-        val startPrice = price ?: when {
-            found == null -> 0.0
-            buying -> try { db.purchaseStartPrice(found.id, partyId).price } catch (e: Throwable) { 0.0 }
-            else -> try { db.suggestedPrice(partyId, found.id) ?: db.salePrice(found.id) } catch (e: Throwable) { 0.0 }
-        }
-        if (found != null) {
-            addRow(found.id, found.name, found.unit, startPrice, code = found.code, qty = qty)
-        } else {
-            addRow(null, name, null, startPrice, qty = qty)
-        }
-        recalc()
+        // **البحث في الخلفية** (ob-111d): `itemsPage` بتنادي `ensureItemIndex` — ٢٫٦ ثانية على
+        // الكمبيوتر على ٢٠٠ ألف صنف (٨–٢٠ ثانية على تليفون) على خيط الواجهة = ANR.
+        Thread {
+            val found = try { db.itemsPage(0, 5, name).firstOrNull() } catch (e: Throwable) { null }
+            // **السعر**: اللي المستخدم أكّده في شاشة التأكيد هو الأول؛ ولو سابه فاضي بنجيب نفس
+            // سعر المنتقي (بيع: قايمة العميل ← آخر بيع ← سعر الصنف · شراء: آخر شراء ← كارت الصنف).
+            val startPrice = price ?: when {
+                found == null -> 0.0
+                buying -> try { db.purchaseStartPrice(found.id, partyId).price } catch (e: Throwable) { 0.0 }
+                else -> try { db.suggestedPrice(partyId, found.id) ?: db.salePrice(found.id) } catch (e: Throwable) { 0.0 }
+            }
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                if (found != null) {
+                    addRow(found.id, found.name, found.unit, startPrice, code = found.code, qty = qty)
+                } else {
+                    addRow(null, name, null, startPrice, qty = qty)
+                }
+                recalc()
+            }
+        }.start()
     }
 
     private fun applyImportedLines(json: String?) {
@@ -718,20 +732,26 @@ class NewInvoiceActivity : ChildActivity() {
     /** **استعلام سعر**: اختار صنف من القايمة وشوف كل مرة اشتريته فيها (`PriceQuery`). */
     private fun priceQueryPick() {
         if (!dbReadyForPicker()) return
-        val page = try {
-            db.itemsPage(0, 60, null)
-        } catch (e: Throwable) {
-            emptyList<BackupStore.ItemRow>()
-        }
-        if (page.isEmpty()) {
-            android.widget.Toast.makeText(this, "مفيش أصناف مسجلة", android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
-        Tokens.dialog(this).setTitle("استعلام سعر — اختار صنف")
-            .setItems(page.map { it.name }.toTypedArray()) { _, which ->
-                val item = page[which]
-                PriceQuery.show(this, db, item.id, item.name)
-            }.show()
+        // **القراءة في الخلفية** (ob-111d): نفس المسار — أول استخدام بيبني فهرس الأصناف.
+        Thread {
+            val page = try {
+                db.itemsPage(0, 60, null)
+            } catch (e: Throwable) {
+                emptyList<BackupStore.ItemRow>()
+            }
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                if (page.isEmpty()) {
+                    android.widget.Toast.makeText(this, "مفيش أصناف مسجلة", android.widget.Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
+                Tokens.dialog(this).setTitle("استعلام سعر — اختار صنف")
+                    .setItems(page.map { it.name }.toTypedArray()) { _, which ->
+                        val item = page[which]
+                        PriceQuery.show(this, db, item.id, item.name)
+                    }.show()
+            }
+        }.start()
     }
 
     /**
@@ -746,40 +766,52 @@ class NewInvoiceActivity : ChildActivity() {
             android.widget.Toast.makeText(this, "اكتب اسم الصنف أو كوده", android.widget.Toast.LENGTH_SHORT).show()
             return
         }
-        val item = resolveItem(text)
-        if (item == null) {
-            pickProduct(text)
-            return
-        }
         val qty = Tokens.parseNumber(inlineQty.text.toString()) ?: 1.0
         if (qty <= 0.0) {
             android.widget.Toast.makeText(this, "الكمية لازم تكون أكبر من صفر", android.widget.Toast.LENGTH_SHORT).show()
             return
         }
-        // **نفس تفريع المنتقي بالحرف**: الشراء بيبدأ بسعر الشراء مش بسعر البيع — وإلا التكلفة
-        // اللي بتتخزن على الصنف تبقى سعر البيع والفاتورة على المورد تطلع بضعف المبلغ.
-        val suggested = if (type == "purchase" || type == "purchase_return") {
-            db.purchaseStartPrice(item.id, partyId).price
-        } else {
-            db.suggestedPrice(partyId, item.id) ?: db.salePrice(item.id)
-        }
         val typed = Tokens.parseNumber(inlinePrice.text.toString()) ?: 0.0
-        val price = if (typed > 0.0) typed else suggested
-        val cost = db.lineUnitCost(type, item.id, qty, price, null)
-        addRow(
-            item.id,
-            item.name,
-            item.unit,
-            price,
-            unitCost = cost,
-            qty = qty,
-            onHand = item.onHand,
-            code = item.code,
-        )
-        inlineItem.setText("")
-        inlineQty.setText("1")
-        inlinePrice.setText("")
-        recalc()
+        val mine = ++inlineGen
+        // **حلّ النص والباركود في الخلفية** (ob-111d): `resolveItem` بتنادي `itemsPage` →
+        // `ensureItemIndex`، وأول مسحة باركود بعد استعادة كتالوج كبير كانت بتوقف الشاشة.
+        Thread {
+            val item = resolveItem(text)
+            if (item == null) {
+                runOnUiThread { if (mine == inlineGen && !isFinishing) pickProduct(text) }
+                return@Thread
+            }
+            // **نفس تفريع المنتقي بالحرف**: الشراء بيبدأ بسعر الشراء مش بسعر البيع — وإلا التكلفة
+            // اللي بتتخزن على الصنف تبقى سعر البيع والفاتورة على المورد تطلع بضعف المبلغ.
+            val suggested = try {
+                if (type == "purchase" || type == "purchase_return") {
+                    db.purchaseStartPrice(item.id, partyId).price
+                } else {
+                    db.suggestedPrice(partyId, item.id) ?: db.salePrice(item.id)
+                }
+            } catch (e: Throwable) {
+                0.0
+            }
+            val price = if (typed > 0.0) typed else suggested
+            val cost = try { db.lineUnitCost(type, item.id, qty, price, null) } catch (e: Throwable) { 0.0 }
+            runOnUiThread {
+                if (mine != inlineGen || isFinishing) return@runOnUiThread
+                addRow(
+                    item.id,
+                    item.name,
+                    item.unit,
+                    price,
+                    unitCost = cost,
+                    qty = qty,
+                    onHand = item.onHand,
+                    code = item.code,
+                )
+                inlineItem.setText("")
+                inlineQty.setText("1")
+                inlinePrice.setText("")
+                recalc()
+            }
+        }.start()
     }
 
     /** **حلّ النص لصنف واحد**: الباركود الأول، وبعدين كود/اسم مطابق بالظبط، وبعدين نتيجة وحيدة. */
@@ -2168,17 +2200,20 @@ class NewInvoiceActivity : ChildActivity() {
             if (rows.isEmpty()) list.addView(Tokens.captionView(this, "مفيش طرف بالاسم ده"))
         }
         // **القراءة على خيط خلفي + مؤشر انتظار** (ob-108): نفس عيب منتقي الأصناف.
+        // **حارس جيل** (ob-111c): كل حرف بيفتح خيط، ونتيجة قديمة كانت بترسم فوق الأحدث.
+        var gen = 0
         fun fill(q: String?) {
             list.removeAllViews()
             list.addView(Tokens.captionView(this, "بيدور…"))
             val wanted = q
+            val mine = ++gen
             Thread {
                 val rows = try {
                     db.partiesPage(0, 20, kind, wanted)
                 } catch (e: Throwable) {
                     emptyList<BackupStore.PartyRow>()
                 }
-                runOnUiThread { if (!isFinishing) render(rows) }
+                runOnUiThread { if (mine == gen && !isFinishing) render(rows) }
             }.start()
         }
         input.addTextChangedListener(object : android.text.TextWatcher {
@@ -2316,10 +2351,13 @@ class NewInvoiceActivity : ChildActivity() {
          * **القراءة على خيط خلفي + مؤشر انتظار** (ob-108): كان `itemsPage` و`db.units` بيتقروا على
          * خيط الواجهة، فمنتقي الأصناف يقف من غير أي كلام مع كتالوج كبير.
          */
+        // **حارس جيل** (ob-111c): نفس عيب منتقي الأطراف — نتيجة قديمة بترسم فوق الأحدث.
+        var gen = 0
         fun fill(q: String?) {
             list.removeAllViews()
             list.addView(Tokens.captionView(this, "بيدور…"))
             val wanted = q
+            val mine = ++gen
             Thread {
                 val items = try {
                     db.itemsPage(0, 15, wanted)
@@ -2332,7 +2370,7 @@ class NewInvoiceActivity : ChildActivity() {
                         unitLevels[p.id] = try { db.units(p.id) } catch (e: Throwable) { emptyList() }
                     }
                 }
-                runOnUiThread { if (!isFinishing) render(items) }
+                runOnUiThread { if (mine == gen && !isFinishing) render(items) }
             }.start()
         }
         input.addTextChangedListener(object : android.text.TextWatcher {

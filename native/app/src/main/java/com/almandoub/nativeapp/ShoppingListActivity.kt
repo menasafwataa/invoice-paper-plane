@@ -166,7 +166,7 @@ class ShoppingListActivity : ChildActivity() {
               th { background: #f4f4f4; }
             </style></head><body>
             <h1>قايمة النواقص (محتاج شراء)</h1>
-            <div class="sub">${esc(StoreInfo.name(this))} · ${esc(java.time.LocalDate.now().toString())} · ${rows.size} صنف</div>
+            <div class="sub">${esc(StoreInfo.name(this))} · ${esc(java.time.LocalDate.now(BackupStore.CAIRO).toString())} · ${rows.size} صنف</div>
             <table>
               <tr><th>الصنف</th><th>الوحدة</th><th>المعروض</th><th>حد الطلب</th><th>اطلب</th></tr>
               $sb
@@ -196,7 +196,7 @@ class ShoppingListActivity : ChildActivity() {
             Tokens.dialog(this).setMessage("مفيش نواقص تبعتها.").setPositiveButton("تمام", null).show()
             return
         }
-        PdfShare.share(this, html(), "نواقص-" + java.time.LocalDate.now())
+        PdfShare.share(this, html(), "نواقص-" + java.time.LocalDate.now(BackupStore.CAIRO))
     }
 
     private fun esc(v: String?): String = (v ?: "")

@@ -96,6 +96,24 @@ object Paper {
         d.lines.filter { !it.promoName.isNullOrBlank() && it.price == 0.0 && it.qty > 0 }.sumOf { it.qty },
     )
 
+    /**
+     * **سعر الوحدة اللي الضرب بتاعه صح** (ob-111e).
+     *
+     * «٣ × ٣٣٫٣٤ = ١٠٠٫٠٠» غلط — ٣ × ٣٣٫٣٤ = ١٠٠٫٠٢، وأي عميل بيضرب بالآلة هيطلع رقم غير
+     * المكتوب. السعر المخزّن ٣٣٫٣٣٥، فبنطبع الدقة اللي تخلي الضرب يطابق إجمالي السطر (٣ خانات
+     * لو احتاج). لو مفيش دقة تظبطه (كمية بكسر مش بينضبط)، بنرجّع `null` والسطر بيتطبع بالكمية
+     * والإجمالي من غير «× السعر» — **مفيش رقم محسوب بيتغيّر**، العرض بس.
+     */
+    fun unitPriceText(qty: Double, price: Double, total: Double): String? {
+        val qtyShown = fmt(qty).replace(",", "").toDoubleOrNull() ?: return null
+        for (dec in intArrayOf(2, 3)) {
+            val shown = String.format(java.util.Locale.US, "%,.${dec}f", price)
+            val parsed = shown.replace(",", "").toDoubleOrNull() ?: continue
+            if (Money.round2(qtyShown * parsed) == Money.round2(total)) return shown + Currency.suffix()
+        }
+        return null
+    }
+
     fun lineDiscountNote(l: BackupStore.Line): String {
         // **اسم عرض الكمية على الورق** (ob-95): البيانات محفوظة على البند من أول يوم ومحدش
         // كان بيعرضها — الورقة كانت بتطلع من غير سبب الخصم ولا كلمة «هدية».
@@ -217,10 +235,14 @@ object Paper {
                 PaperTemplate.ITEMS -> if (d.lines.isNotEmpty()) {
                     for (l in d.lines) {
                         val code = if (tpl.shows(PaperTemplate.ITEM_CODE) && !l.code.isNullOrBlank()) "[" + l.code + "] " else ""
-                        sb.appendLine(
-                            "$code${l.productName} · ${fmt(l.qty)} × ${money(l.price)} = ${money(l.total)}" +
-                                lineDiscountNote(l),
-                        )
+                        // **الضرب المطبوع لازم يطلع صح** (ob-111e).
+                        val priceText = unitPriceText(l.qty, l.price, l.total)
+                        val body = if (priceText == null) {
+                            "$code${l.productName} · ${fmt(l.qty)} = ${money(l.total)}"
+                        } else {
+                            "$code${l.productName} · ${fmt(l.qty)} × $priceText = ${money(l.total)}"
+                        }
+                        sb.appendLine(body + lineDiscountNote(l))
                     }
                     // **سطر التوفير** (ob-95): يظهر بس لو في عرض اتطبق فعلًا.
                     val saved = promoSaved(d)
@@ -300,7 +322,7 @@ object Paper {
             ix++
             rows.append(
                 "<tr><td class=\"ix\">" + ix + "</td><td class=\"item\">" + itemCell(l, tpl) + esc(lineDiscountNote(l)) +
-                    "</td><td class=\"q\">" + fmt(l.qty) + "</td><td class=\"p\">" + money(l.price) +
+                    "</td><td class=\"q\">" + fmt(l.qty) + "</td><td class=\"p\">" + (unitPriceText(l.qty, l.price, l.total) ?: money(l.price)) +
                     "</td><td class=\"t\">" + money(l.total) + "</td></tr>"
             )
         }
@@ -344,7 +366,9 @@ object Paper {
                 subDone = true
             }
             when (key) {
-                PaperTemplate.ITEMS -> body.append(itemsHtml)
+                // **سطر التوفير على A4 كمان** (ob-111f): `promoSavedNote` كانت بتتحسب وخلاص —
+                // متغير ميت — فورقة A4 ما كانتش بتطبع «وفّرت» برضه، مش الحراري بس.
+                PaperTemplate.ITEMS -> body.append(itemsHtml).append(promoSavedNote)
                 PaperTemplate.BALANCE -> body.append(balHtml)
                 PaperTemplate.NOTES -> body.append(notesBlock(d))
                 PaperTemplate.SIGNATURE -> body.append(signatureBlock())
@@ -432,8 +456,22 @@ ${body}${footerNoteBlock(d)}</body></html>
         val items = StringBuilder()
         for (l in d.lines) {
             items.append("<tr><td class=\"n\">" + itemCell(l, tpl) + "</td>")
-            items.append("<td class=\"q\">${fmt(l.qty)} × ${money(l.price)}" + esc(lineDiscountNote(l)) + "</td>")
+            val priceText = unitPriceText(l.qty, l.price, l.total)
+            items.append(
+                (if (priceText == null) "<td class=\"q\">${fmt(l.qty)}"
+                else "<td class=\"q\">${fmt(l.qty)} × $priceText") + esc(lineDiscountNote(l)) + "</td>",
+            )
             items.append("<td class=\"t\">${money(l.total)}</td></tr>")
+        }
+        // **سطر التوفير على الحراري** (ob-111f): كان على A4 والمشاركة والشاشة وبس — والحراري هو
+        // الورق اللي بيتطبع كل يوم، فالعميل بياخد الخصم من غير ما يعرف إنه وفّر.
+        if (promoSaved(d) > 0.005 || promoGiftQty(d) > 0.0) {
+            items.append(
+                "<tr><td class=\"n\" colspan=\"2\">وفّرت في الفاتورة دي " +
+                    (if (promoSaved(d) > 0.005) money(promoSaved(d)) + " من عروض الكميات" else "") +
+                    (if (promoGiftQty(d) > 0.0) (if (promoSaved(d) > 0.005) " و" else "") + qtyText(promoGiftQty(d)) + " هدية" else "") +
+                    "</td><td class=\"t\"></td></tr>",
+            )
         }
         val body = StringBuilder()
         val order = tpl.sections()
@@ -727,18 +765,20 @@ $notes$sign</body></html>
         // **فاتورة بلا طرف مالهاش حساب**: ما ينفعش نطبع «الحساب السابق 0.00» و«الحالي 0.00».
         if (d.partyId == null) {
             val out = ArrayList<AccountLine>()
-            out.add(AccountLine("اجمالي الفاتورة", money(Math.abs(goods))))
-            if (tax != 0.0) out.add(AccountLine("ضريبة القيمة المضافة", money(Math.abs(tax))))
+            // **فاتورة بلا طرف**: نفس الأسماء، والفاتورة شاملة الضريبة برضه.
+            out.add(AccountLine("اجمالي الفاتورة", money(Math.abs(invoiceTotal))))
             out.add(AccountLine(if (paidLine < -0.004) "ردّ كاش" else "المدفوع", money(Math.abs(paidLine))))
             out.add(AccountLine("الباقي", money(Math.max(d.remaining ?: 0.0, 0.0))))
             return out
         }
         val out = ArrayList<AccountLine>()
         out.add(AccountLine("الحساب السابق" + if (prevSide.isEmpty()) "" else " $prevSide", fig(d.previousBalance, prevSide)))
-        out.add(AccountLine("اجمالي الفاتورة", money(Math.abs(goods))))
-        // **السطر ما يظهرش خالص لو النسبة صفر** (قرار مينا): الشركة اللي مش بتتعامل بالضريبة
-        // ورقها زي ما هو بالحرف، مفيش سطر زيادة ولا صفر.
-        if (tax != 0.0) out.add(AccountLine("ضريبة القيمة المضافة", money(Math.abs(tax))))
+        // **«اجمالي الفاتورة» = الفاتورة شاملة الضريبة** (قرار مينا، ٢ يناير ٢٠٢٧: «الاجمالي شامل
+        // الضريبة»). قبل كده كان الرقم ده **من غير** الضريبة، والضريبة سطر لوحدها، فما كانش فيه
+        // سطر على أي ورقة بيطابق «الإجمالي» اللي على الشاشة — الفرق دايمًا = الضريبة.
+        out.add(AccountLine("اجمالي الفاتورة", money(Math.abs(invoiceTotal))))
+        // **«الاجمالي» = الحساب السابق + الفاتورة**. الرقم نفسه ما اتغيّرش؛ اللي اتغيّر إن
+        // السطر اللي فوقه بقى شايل الضريبة، فالسطرين بقوا يتقروا مع بعض.
         out.add(AccountLine("الاجمالي", fig(grand, prevSide)))
         out.add(AccountLine(if (paidLine < -0.004) "ردّ كاش" else "المدفوع", money(Math.abs(paidLine))))
         out.add(AccountLine("الحساب الحالي" + if (curSide.isEmpty()) "" else " $curSide", fig(d.balanceAfter, curSide)))

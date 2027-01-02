@@ -81,16 +81,19 @@ class TaxOnInvoiceTest {
         // الحساب بيمشي على الإجمالي اللي فيه الضريبة
         assertEquals("رصيد العميل = إجمالي الفاتورة", 1026.0, s.partiesPage(0, 10, "customer", "عميل الضريبة").first().balance, 0.005)
 
+        // **قرار مينا ٢ يناير ٢٠٢٧: «الاجمالي شامل الضريبة»** — الخمسة سطور بقت: الحساب السابق ·
+        // اجمالي الفاتورة (شامل الضريبة) · الاجمالي (سابق + فاتورة) · المدفوع · الحساب الحالي.
+        // سطر الضريبة المنفصل اتشال (قرار ١ يناير) لأن الرقم اللي على الشاشة كان مش موجود على
+        // الورق خالص. الرقم المحسوب نفسه ما اتغيّرش: ١٠٢٦.
         val lines = Paper.accountLines(d)
+        assertEquals("خمسة سطور بالحرف", 5, lines.size)
         assertTrue(
-            "سطر الضريبة باسمها على الشاشة والورق",
-            lines.any { it.label == "ضريبة القيمة المضافة" && it.value.startsWith("126.00") },
+            "اجمالي الفاتورة شامل الضريبة",
+            lines.any { it.label.startsWith("اجمالي الفاتورة") && it.value.startsWith("1,026.00") },
         )
-        assertTrue("إجمالي الفاتورة قبل الضريبة", lines.any { it.label == "اجمالي الفاتورة" && it.value.startsWith("900.00") })
-        assertTrue("الاجمالي بعد الضريبة", lines.any { it.label == "الاجمالي" && it.value.startsWith("1,026.00") })
-        assertTrue(Paper.shareText(d, Paper.Ctx("محل")).contains("ضريبة القيمة المضافة: 126.00"))
-        assertTrue(Paper.printHtml(d, Paper.Ctx("محل")).contains("ضريبة القيمة المضافة"))
-        assertTrue(Paper.thermalHtml(d, Paper.Ctx("محل")).contains("ضريبة القيمة المضافة"))
+        assertTrue("الاجمالي = سابق + الفاتورة", lines.any { it.label.startsWith("الاجمالي") && it.value.startsWith("1,026.00") })
+        assertFalse("مفيش سطر ضريبة منفصل", lines.any { it.label == "ضريبة القيمة المضافة" })
+        assertFalse(Paper.shareText(d, Paper.Ctx("محل")).contains("ضريبة القيمة المضافة"))
     }
 
     /** نسبة صفر (الافتراضي): مفيش سطر ضريبة خالص، والإجمالي زي ما هو بالحرف. */

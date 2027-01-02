@@ -176,6 +176,35 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      * من غير كده `party_day` و`daily_product` بيرموا `NOT NULL constraint failed` على أي قاعدة
      * قديمة فيها صف فاتورة اتكتب قبل ما العمود ده يتضاف.
      */
+    /**
+     * **تعبئة `promo_saved` مرة واحدة** (ob-111b): العمود جديد، فكل بند قديم قيمته فاضية،
+     * وسطر «وفّرت في الفاتورة دي … من عروض الكميات» بقى صفر واختفى من ورق كل فاتورة قديمة.
+     *
+     * بنعبّيه من **خصم السطر** (`discount_amount`) للبنود اللي عليها اسم عرض بس. ده **خانة عرض
+     * بحتة**: مفيش إجمالي ولا رصيد ولا ربح بيتحسب من العمود ده (`total` و`party_effect` هما
+     * المصدر)، فأرقام المستخدم ما بتتغيّرش ولا قرش.
+     *
+     * العلامة `promo_saved_backfill` بتتحط بعد النجاح بس — فلو القاعدة اتقفلت في النص، الفتحة
+     * الجاية تكمّل بدل ما تسيبها ناقصة.
+     */
+    private fun backfillPromoSaved() {
+        val done = try {
+            sql.query("SELECT value FROM meta WHERE key = 'promo_saved_backfill'").firstOrNull()?.get(0) as? String
+        } catch (ignored: Throwable) {
+            null
+        }
+        if (done == "1") return
+        try {
+            sql.exec(
+                "UPDATE invoice_items SET promo_saved = COALESCE(discount_amount,0) " +
+                    "WHERE promo_saved IS NULL AND COALESCE(promo_name,'') <> ''",
+            )
+            putMeta("promo_saved_backfill", "1")
+        } catch (ignored: Throwable) {
+            // القاعدة مش جاهزة للأعمدة لسه — الفتحة الجاية تعيد.
+        }
+    }
+
     private fun backfillInvoiceDays() {
         val rows = sql.query(
             "SELECT id, created_at FROM invoices WHERE cairo_day IS NULL OR TRIM(cairo_day) = ''",
@@ -862,6 +891,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         // بتترقّى، وتفضل ناقصة عمود (زي `created_by`) و**الحفظ يرمي استثناء** على بيانات المستخدم.
         // الدالة دي بتقرا `PRAGMA table_info` وبتضيف الناقص بس، فتكلفتها بسيطة وآمنة التكرار.
         ensureColumns()
+        // **سطر «وفّرت» في الفواتير القديمة** (ob-111b) — قبل بوابة `additions_verified`
+        // عشان القواعد اللي عدّت البوابة خلاص تاخد التعبئة برضه.
+        backfillPromoSaved()
         // **الصفوف القديمة بتاخد شركة `main`** قبل أي فلتر مساواة مباشرة.
         backfillCompanyIds()
         // **`kept` الفاضي يبقى ١** — والفلتر بقى `kept = 1` مساواة مباشرة عشان الفهرسة.
@@ -4240,7 +4272,10 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 discountAmount = (it[11] as? Number)?.toDouble() ?: 0.0,
                 promoName = it[12] as? String,
                 promoSaved = (it[13] as? Number)?.toDouble() ?: 0.0,
-                code = it[13] as? String,
+                // **الكود من عموده** (ob-111a): ob-95c حطّ `promo_saved` في العمود ١٣ قبل
+                // `p.code`، فـ`it[13]` بقى رقم مش نص ⇒ الكود كان بيطلع `null` في كل فاتورة
+                // والورق ما يطبعش كود الصنف خالص.
+                code = it[14] as? String,
             )
         }
 
@@ -4636,7 +4671,19 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         try { putMeta("item_index", "") } catch (ignored: Throwable) {}
     }
 
+    private val itemIndexLock = Any()
+
     fun ensureItemIndex() {
+        if (meta("item_index") == ITEM_INDEX_VERSION) return
+        // **بناء واحد بس** (ob-111c): البحث ممكن يسبق الـwarmer، والاتنين كانوا بيبنوا الفهرس
+        // مرتين (٢٫٦ ثانية على ٢٠٠ ألف صنف، مرتين على التليفون = ANR). القفل بيمنع التزاحم،
+        // وإعادة القراءة جوه المعاملة بتمنع البناء التاني لو حد خلّص قبلنا.
+        synchronized(itemIndexLock) {
+            buildItemIndexLocked()
+        }
+    }
+
+    private fun buildItemIndexLocked() {
         if (meta("item_index") == ITEM_INDEX_VERSION) return
         if (meta("item_index_kind") == null) {
             var kind = "none"
@@ -4658,6 +4705,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             return
         }
         sql.transaction {
+            // **جوه المعاملة برضه**: خيط تاني ممكن يكون خلّص البناء قبل ما نبدأ.
+            if (meta("item_index") == ITEM_INDEX_VERSION) return@transaction
             sql.exec("DELETE FROM item_fts")
             for (r in sql.query(
                 "SELECT rowid, id, COALESCE(name,''), COALESCE(code,''), COALESCE(barcode,''), COALESCE(alt_code,'') FROM products",
@@ -4697,7 +4746,15 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
 
     /** تعبير مطابقة الفهرس للنص المكتوب — `null` يعني استخدم LIKE. */
     private fun itemMatch(q: String): String? {
-        ensureItemIndex()
+        // **الشبكة ما تفشلش بصمت** (ob-111c): لو بناء الفهرس وقع، البحث بيرجع لـLIKE بدل ما
+        // يرجّع قايمة فاضية والمنتقي يقول «مفيش صنف» على كتالوج كامل.
+        try {
+            ensureItemIndex()
+        } catch (e: Throwable) {
+            // الـcore مالهوش `android.util.Log` — الفشل بيوصل من الـwarmer في الشاشة، وهنا
+            // بنرجّع `null` يعني LIKE: نتيجة صح وبطيئة بدل نتيجة فاضية.
+            return null
+        }
         val norm = normalizeSearch(q)
         if (norm.isEmpty()) return null
         val quote = "\""
