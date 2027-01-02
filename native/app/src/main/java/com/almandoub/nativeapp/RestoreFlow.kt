@@ -169,7 +169,9 @@ object RestoreFlow {
             val fresh = AndroidDb.get(context)
 
             // ٤) التحقق بعد الاستعادة: كل جدول وكل مجموع فلوس.
-            val landing = withReadOnlySql(context) { sql -> BackupRestore(fresh, cacheDir).verifyLanded(manifest, sql) }
+            val landing = withReadOnlySql(context) { sql ->
+                BackupRestore(fresh, cacheDir).verifyLanded(manifest, sql, legacyFile = inspection.legacyFile)
+            }
             if (landing.ok) {
                 try {
                     inspection.appSettings?.let { AppSettingsBackup.restore(context, it) }
@@ -223,11 +225,25 @@ object RestoreFlow {
                 }
             } else fresh
             try { AppSettingsBackup.restore(context, appSettingsBefore) } catch (ignored: Throwable) {}
+            // **الأرقام نفسها في الرسالة** (٢ يناير ٢٠٢٧): مينا شاف «الأرقام ما تطابقتش» من غير
+            // رقم واحد. التقرير لازم يقول الملف فيه كام واتكتب كام قبل أي سبب تاني.
+            val numbers = ArrayList<String>()
+            numbers.add(
+                "الملف: فواتير " + BackupReport.count(landing.expected.count("invoices")) +
+                    " · بنود " + BackupReport.count(landing.expected.count("invoice_items")) +
+                    " · عملاء " + BackupReport.count(landing.expected.count("customers")),
+            )
+            numbers.add(
+                "اتكتب: فواتير " + BackupReport.count(landing.stored.count("invoices")) +
+                    " · بنود " + BackupReport.count(landing.stored.count("invoice_items")) +
+                    " · عملاء " + BackupReport.count(landing.stored.count("customers")),
+            )
+            numbers.addAll(landing.problems.map { "⚠ $it" })
             return Result(
                 false,
                 if (back != null) "⚠ الأرقام ما طابقتش — رجّعت البيانات اللي كانت على الجهاز"
                 else "⚠ الأرقام ما طابقتش — والجهاز كان فاضي قبلها",
-                landing.problems.map { "⚠ $it" },
+                numbers,
                 rolled,
             )
         } catch (e: Throwable) {

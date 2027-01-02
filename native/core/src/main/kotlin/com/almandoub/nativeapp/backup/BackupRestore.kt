@@ -18,6 +18,25 @@ import java.time.Instant
  */
 class BackupRestore(private val store: BackupStore, private val tmpDir: File) {
 
+    companion object {
+        /** جداول البرنامج القديم اللي النسخة الجديدة مش بتكتبها — علامة إن الملف قديم. */
+        private val OLD_APP_TABLES = setOf(
+            "app_settings", "first_open", "orders", "notifications",
+            "product_categories", "promotions", "branches", "product_stock",
+        )
+
+        /**
+         * **اسم عربي للسطر اللي جاي من [BackupNumbers]** (عيب ٥٤): السطر ده مش اسم جدول — ده
+         * `"price_lists: الجهاز 1 · الملف 0"` كامل، فـ`tableLabel(السطر)` بترجّع السطر زي ما هو
+         * بالإنجليزي. بنترجم الجزء اللي قبل النقطتين بس ونسيب الأرقام زي ما هي.
+         */
+        internal fun named(line: String): String {
+            val at = line.indexOf(':')
+            if (at <= 0) return BackupReport.tableLabel(line)
+            return BackupReport.tableLabel(line.substring(0, at)) + ":" + line.substring(at + 1)
+        }
+    }
+
     data class Inspection(
         val ok: Boolean,
         val manifest: BackupManifest?,
@@ -52,7 +71,11 @@ class BackupRestore(private val store: BackupStore, private val tmpDir: File) {
         val readManifest = read.manifest
         // **ملف من البرنامج القديم** (٢ يناير ٢٠٢٧): مفيش `_meta.manifest` — البيان بيتبنى من
         // جداول الملف نفسه، والاستعادة بتكمّل بنفس التحقق اللي بعدها. مش رفض، بس **بتحذير**.
-        val legacy = readManifest == null
+        // **ملف البرنامج القديم**: مفيش بيان **و**شايل جداول البرنامج القديم اللي البرنامج ده
+        // مش بيكتبها (`orders` · `notifications` · `product_stock` …). الشرط التاني مهم: ملف
+        // جديد اتولّد من غير بيان (اختبارات · أدوات) لازم يفضل بيتقارن بالحرف، وإلا «نسخة نست
+        // المخزون» بتعدّي — `BackupRoundTripTest.file_that_lost_a_table_is_refused...` بيمسك ده.
+        val legacy = readManifest == null && read.numbers.rows.keys.any { it in OLD_APP_TABLES }
         val m = readManifest ?: BackupManifest(
             format = BackupManifest.FORMAT,
             createdAt = "",
@@ -108,7 +131,7 @@ class BackupRestore(private val store: BackupStore, private val tmpDir: File) {
                 // ونقص جدول فيه معناه شغل حقيقي هيضيع.
                 if (legacy) {
                     warnings.add(
-                        "الملف مفيهوش: " + lost.joinToString(" · ") { BackupReport.tableLabel(it) } +
+                        "الملف مفيهوش: " + lost.joinToString(" · ") { named(it) } +
                             " — اللي على الجهاز في الجداول دي هيتم استبداله باللي في الملف.",
                     )
                 } else {
@@ -122,6 +145,12 @@ class BackupRestore(private val store: BackupStore, private val tmpDir: File) {
             warnings = warnings, legacyFile = legacy,
         )
     }
+
+    /**
+     * **اسم عربي للسطر اللي جاي من [BackupNumbers]** (عيب ٥٤): السطر ده مش اسم جدول — ده
+     * `"price_lists: الجهاز 1 · الملف 0"` كامل، فـ`tableLabel(السطر)` بترجّع السطر زي ما هو
+     * بالإنجليزي. بنترجم الجزء اللي قبل النقطتين بس ونسيب الأرقام زي ما هي.
+     */
 
     data class Landing(
         val ok: Boolean,
@@ -140,7 +169,7 @@ class BackupRestore(private val store: BackupStore, private val tmpDir: File) {
      * بوابة ما بعد الاستعادة: اللي نزل على الجهاز مقابل البيان.
      * [sql] لو متاح (فتح القاعدة للقراءة فقط) بيتقارن كل جدول وكل مجموع فلوس.
      */
-    fun verifyLanded(manifest: BackupManifest, sql: Sql? = null): Landing {
+    fun verifyLanded(manifest: BackupManifest, sql: Sql? = null, legacyFile: Boolean = false): Landing {
         val started = System.currentTimeMillis()
         val problems = ArrayList<String>()
 
@@ -156,14 +185,17 @@ class BackupRestore(private val store: BackupStore, private val tmpDir: File) {
             problems.add("مش قادر أقرا اللي نزل على الجهاز: ${e.message}")
             BackupNumbers.Numbers(emptyMap(), emptyMap())
         }
-        val storedDiff = BackupNumbers.diff(manifest.numbers, stored)
+        // **صفوف البرنامج اللي الملف مش شايلها مش فرق** (٢ يناير ٢٠٢٧): ملف مينا القديم كان
+        // بيستورد ١٠٬٨٣٢ فاتورة و٥٤٬٢٨٧ بند صح، والتحقق بيرفضه بسبب ٨ أدوار وشركة وسطر سجل
+        // البرنامج ولّدهم بنفسه ⇒ رجوع كامل والجهاز على حالته. الملف الجديد شايلهم فبيتقارنوا.
+        val storedDiff = BackupNumbers.diff(manifest.numbers, stored, ignoreDeviceOnly = legacyFile)
         if (storedDiff.isNotEmpty()) {
             problems.add("اللي على الجهاز مش هو اللي في الملف: " + storedDiff.joinToString(" · "))
         }
 
         val projected = if (sql != null) BackupNumbers.fromSql(sql) else null
         if (projected != null) {
-            val diff = BackupNumbers.diffProjected(manifest.numbers, projected)
+            val diff = BackupNumbers.diffProjected(manifest.numbers, projected, ignoreDeviceOnly = legacyFile)
             if (diff.isNotEmpty()) {
                 problems.add("جداول الجهاز مش مطابقة: " + diff.joinToString(" · "))
             }

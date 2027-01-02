@@ -5,6 +5,7 @@ import com.almandoub.nativeapp.backup.BackupManifest
 import com.almandoub.nativeapp.backup.BackupNumbers
 import com.almandoub.nativeapp.backup.BackupRestore
 import com.almandoub.nativeapp.backup.TestDb
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume
@@ -55,6 +56,15 @@ class LegacyBackupRestoreTest {
         val replaced = inspection.warnings.filter { it.contains("هيتم استبداله") }
         assertTrue("لازم تحذير بيسمّي الجداول اللي هتتستبدل — التحذيرات: " + inspection.warnings, replaced.isNotEmpty())
         println("== التحذير اللي بيشوفه المستخدم: " + replaced.joinToString(" | "))
+        // **عيب ٥٤**: السطر اللي جاي من `BackupNumbers` مش اسم جدول — لازم يتترجم بالجزء اللي
+        // قبل النقطتين، وإلا الدايلوج بيوري `price_lists` إنجليزي للمستخدم.
+        val text = replaced.joinToString(" | ")
+        assertTrue("التحذير لازم يسمّي الجدول بالعربي: " + text, text.contains("قوايم أسعار"))
+        assertFalse("مفيش اسم جدول إنجليزي في التحذير: " + text, text.contains("price_lists"))
+        // والترجمة نفسها ما بتكسرش السطر لو جه من غير نقطتين.
+        assertEquals("قوايم أسعار", BackupRestore.named("price_lists"))
+        assertEquals("قوايم أسعار: الجهاز 1 · الملف 0", BackupRestore.named("price_lists: الجهاز 1 · الملف 0"))
+        assertEquals("نص غريب", BackupRestore.named("نص غريب"))
     }
 
     @Test

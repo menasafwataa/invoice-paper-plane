@@ -349,25 +349,38 @@ object BackupNumbers {
     }
 
     /** الفروق بين أرقامين، سطر لكل فرق: العدد الأول ← العدد التاني. فاضية = مطابق. */
-    fun diff(expected: Numbers, actual: Numbers): List<String> {
+    fun diff(expected: Numbers, actual: Numbers, ignoreDeviceOnly: Boolean = false): List<String> {
         val out = ArrayList<String>()
         for (t in (expected.rows.keys + actual.rows.keys).distinct().sorted()) {
+            if (ignoreDeviceOnly && deviceOnly(t, expected)) continue
             val a = expected.count(t)
             val b = actual.count(t)
             if (a != b) out.add("$t: $a إلى $b")
         }
         for (k in (expected.money.keys + actual.money.keys).distinct().sorted()) {
+            if (ignoreDeviceOnly && deviceOnly(k.substringBefore('.'), expected)) continue
             val a = expected.sum(k)
             val b = actual.sum(k)
             if (Math.abs(a - b) > EPS) out.add("$k: ${fmt(a)} إلى ${fmt(b)}")
         }
         for (k in (expected.checksums.keys + actual.checksums.keys).distinct().sorted()) {
+            if (ignoreDeviceOnly && deviceOnly(k, expected)) continue
             val a = expected.checksums[k].orEmpty()
             val b = actual.checksums[k].orEmpty()
             if (a != b) out.add("$k.sha256: بصمتا الإعدادات مختلفة أو مفقودة")
         }
         return out
     }
+
+    /**
+     * **صف البرنامج مش شغل من الملف** (٢ يناير ٢٠٢٧): الأدوار الأساسية والشركة وسطر ملخّص
+     * الاستيراد البرنامج بيولّدهم بنفسه، وملف البرنامج القديم مش شايلهم. كانوا بيتحسبوا «فرق»
+     * في التحقق اللي بعد الاستعادة، فاستعادة ملف مينا القديم كانت **بتنجح بالكامل وترجع** بسبب
+     * ٨ أدوار وشركة وسطر سجل — والجهاز يفضل على حالته.
+     * الشرط: الجدول مملوك للجهاز **و** الملف مش شايله. الملف الجديد شايلهم ⇒ بيتقارنوا عادي.
+     */
+    private fun deviceOnly(table: String, file: Numbers): Boolean =
+        table in DEVICE_OWNED_TABLES && !file.rows.containsKey(table) && !file.checksums.containsKey(table)
 
     /**
      * **اللي على الجهاز وضاع من الملف**: عدد صفوف أقل، أو عمود فلوس كان ليه قيمة وبقى صفر.
@@ -446,12 +459,14 @@ object BackupNumbers {
     }
 
     /** فرق محدود بالجداول اللي الجهاز بيخزّنها فعلًا. */
-    fun diffProjected(expected: Numbers, actual: Numbers): List<String> {
+    fun diffProjected(expected: Numbers, actual: Numbers, ignoreDeviceOnly: Boolean = false): List<String> {
         val out = ArrayList<String>()
         for (t in PROJECTED_TABLES.sorted()) {
             if (!expected.rows.containsKey(t) && !actual.rows.containsKey(t)) continue
             // **ملف قديم** (قبل ما الجدول يدخل التصدير): مش فرق — الترقية بتزرع الأدوار الأساسية.
             if (t in ADDED_TABLES && !actual.rows.containsKey(t)) continue
+            // **صف البرنامج اللي الملف مش شايله** مش فرق — للملف القديم بس (شوف `deviceOnly`).
+            if (ignoreDeviceOnly && deviceOnly(t, expected)) continue
             val a = expected.count(t)
             val b = actual.count(t)
             if (a != b) out.add("$t: $a إلى $b")

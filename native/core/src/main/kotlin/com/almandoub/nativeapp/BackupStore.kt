@@ -82,6 +82,10 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     const val IMPORT_SUMMARY_ACTION = "ملخص-استيراد"
     const val IMPORT_WHO = "استيراد"
 
+    /** **الجداول اللي معرّفها هو المفتاح الأساسي** — السطر المكرّر فيها بيتحوّل لسطر واحد عند
+     *  الاستيراد، فالتقرير لازم يقول ده بدل «استيراد ناقص» (٢ يناير ٢٠٢٧). */
+    private val KEYED_TABLES = setOf("invoices", "invoice_items", "payments", "products", "customers", "suppliers")
+
     /** إصدار فهرس بحث الأطراف — لو اتغيّر، الفهرس بيتبني من جديد أول بحث. */
         const val PARTY_INDEX_VERSION = "1"
         /** نسخة فهرس بحث الأصناف (اسم · كود · باركود · كود بديل). */
@@ -1221,6 +1225,14 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         var items = 0
         var payments = 0
         val order = ArrayList<String>()
+        // **عدّاد السطور المكرّرة واللي بلا معرّف** (٢ يناير ٢٠٢٧): التقرير كان بيقول «استيراد
+        // ناقص — invoice_items: الملف 54702 · القاعدة 54628» والمستخدم مش عارف السبب. السبب
+        // الحقيقي إن `invoice_items.id` هو PRIMARY KEY والكتابة `INSERT OR REPLACE`، فسطرين
+        // بنفس المعرّف بيبقوا سطر، والسطر اللي بلا `id` بيتخطى. العدّاد ده بيخلي التقرير يقول
+        // السبب بدل ما يرمي رقم على المستخدم.
+        val dupIds = HashMap<String, Int>()
+        val idlessRows = HashMap<String, Int>()
+        val seenIds = HashMap<String, HashSet<String>>()
 
         sql.transaction {
             if (clear) {
@@ -1293,6 +1305,15 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                                 listOf(inv, chunkNo),
                             )
                         }
+                        // **السطور اللي مش هتتكتب كلها**: مكرّرة بنفس المعرّف، أو بلا معرّف.
+                        if (name in KEYED_TABLES) {
+                            val rowId = row.optString("id", "")
+                            if (rowId.isEmpty()) {
+                                idlessRows[name] = (idlessRows[name] ?: 0) + 1
+                            } else if (!seenIds.getOrPut(name) { HashSet() }.add(rowId)) {
+                                dupIds[name] = (dupIds[name] ?: 0) + 1
+                            }
+                        }
                         inChunk++
                         storeRow(name, row)
                         seq++
@@ -1316,6 +1337,18 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 j.endObject()
             }
             putMeta("table_order", JSONArray(order).toString())
+            if (dupIds.isNotEmpty() || idlessRows.isNotEmpty()) {
+                val o = org.json.JSONObject()
+                for ((t, n) in dupIds) {
+                    o.put(t, org.json.JSONObject().put("dup", n).put("idless", idlessRows[t] ?: 0))
+                }
+                for ((t, n) in idlessRows) {
+                    if (!o.has(t)) o.put(t, org.json.JSONObject().put("dup", 0).put("idless", n))
+                }
+                putMeta("import_dups", o.toString())
+            } else {
+                putMeta("import_dups", "")
+            }
             restoreSettings()
             derivedSafe()
             // الأطراف اتغيّرت كلها: الفهرس يتبني من جديد (بيتبني أول بحث).
@@ -1897,7 +1930,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                     val got = countRows(t)
                     if (got != expected) {
                         mismatch = true
-                        parts.add("$t: الملف $expected · القاعدة $got")
+                        parts.add("$t: الملف $expected · القاعدة $got" + whyMissing(t, expected - got))
                     }
                 }
             }
@@ -3724,6 +3757,24 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         if (partyKey == null) {
             sql.exec("UPDATE invoices SET previous = 0, balance_after = COALESCE(party_effect,0) WHERE party_id IS NULL")
         }
+    }
+
+    /**
+     * **ليه في سطور من الملف مش على القاعدة** (٢ يناير ٢٠٢٧): مكرّرة بنفس المعرّف أو بلا معرّف —
+     * من عدّاد الاستيراد نفسه، مش تخمين. بيرجع نص فاضي لو السبب مش واحد من الاتنين.
+     */
+    private fun whyMissing(table: String, missing: Int): String {
+        if (missing <= 0) return ""
+        val raw = meta("import_dups") ?: return ""
+        val o = try { org.json.JSONObject(raw).optJSONObject(table) } catch (e: Exception) { null } ?: return ""
+        val dup = o.optInt("dup", 0)
+        val idless = o.optInt("idless", 0)
+        if (dup + idless == 0) return ""
+        val bits = ArrayList<String>()
+        if (dup > 0) bits.add("$dup سطر مكرّر بنفس المعرّف")
+        if (idless > 0) bits.add("$idless سطر بلا معرّف")
+        val explained = if (dup + idless == missing) "" else " (والفرق الباقي $missing)"
+        return " — الملف نفسه فيه " + bits.joinToString(" و") + explained
     }
 
     private fun countRows(table: String): Int {
