@@ -7426,13 +7426,28 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 listOf(limit, offset),
             )
         } else {
-            // **البحث بالكود أو الرقم البديل** — المندوب بيدوّر باللي مكتوب على العلبة.
-            sql.query(
-                "SELECT id, name, code, alt_code, unit, qty_on_hand, qty, min_qty FROM products " +
-                    "WHERE (name LIKE ? OR code LIKE ? OR alt_code LIKE ? OR barcode LIKE ?) AND " + companyClause() +
-                    stopFilter + " ORDER BY name LIMIT ? OFFSET ?",
-                listOf("%$q%", "%$q%", "%$q%", "%$q%", limit, offset),
-            )
+            // **نفس بحث شاشة المخزون** (عيب ٢٧): الفهرس المطبَّع أول — أ/إ/آ→ا · ى/ئ→ي · ؤ→و ·
+            // ة→ه وبلا تشكيل — فـ«قهوه» بتلاقي «قهوة» و«احمد» بتلاقي «أحمد». قبل كده المسار ده
+            // كان LIKE على النص الخام، فكان بيرجع صفر لنفس الكلمة اللي شاشة المخزون بتلاقيها،
+            // وكان بيمسح الجدول كله بدل ما يستخدم الفهرس.
+            // LIKE بيفضل **fallback** لو FTS5 مش متاح (نفس قاعدة `itemWhere`).
+            val match = itemMatch(q)
+            if (match != null) {
+                sql.query(
+                    "SELECT id, name, code, alt_code, unit, qty_on_hand, qty, min_qty FROM products " +
+                        "WHERE id IN (SELECT item_id FROM item_fts WHERE item_fts MATCH ?) AND " + companyClause() +
+                        stopFilter + " ORDER BY name LIMIT ? OFFSET ?",
+                    listOf(match, limit, offset),
+                )
+            } else {
+                // **الكود أو الرقم البديل** — المندوب بيدوّر باللي مكتوب على العلبة.
+                sql.query(
+                    "SELECT id, name, code, alt_code, unit, qty_on_hand, qty, min_qty FROM products " +
+                        "WHERE (name LIKE ? OR code LIKE ? OR alt_code LIKE ? OR barcode LIKE ?) AND " + companyClause() +
+                        stopFilter + " ORDER BY name LIMIT ? OFFSET ?",
+                    listOf("%$q%", "%$q%", "%$q%", "%$q%", limit, offset),
+                )
+            }
         }
         return rows.map {
             ItemRow(
