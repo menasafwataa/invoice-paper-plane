@@ -4945,7 +4945,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val raw = ArrayList<Triple<String, String, StatementRow>>() // (date, tiebreak, row)
         val invoices = sql.query(
             """SELECT created_at, type, number, total, COALESCE(party_effect,0), id,
-                      COALESCE(refund_cash,0), COALESCE(tax_amount,0)
+                      COALESCE(refund_cash,0), COALESCE(tax_amount,0), COALESCE(cairo_day,'')
                FROM invoices WHERE party_key = ? AND COALESCE(kept,1) = 1""",
             listOf(id),
         )
@@ -4953,7 +4953,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         for (r in invoices) {
             // **الترتيب على يوم القاهرة بصيغة ISO** (`yyyy-MM-dd`)، والعرض بصيغة الورق.
             // الترتيب على `dd-MM-yyyy` كان بيرتّب باليوم في الشهر — كشوف ١٩٧ طرف طلعت مقلوبة.
-            val iso = cairoDay(r[0] as? String)
+            // **العمود المخزّن أول** (ob-109): الحساب لكل صف كان بياخد ٩٦٪ من الزمن.
+            val iso = (r[8] as? String)?.takeIf { it.length == 10 } ?: cairoDay(r[0] as? String)
             val type = r[1] as? String ?: ""
             val number = r[2] as? String ?: ""
             val total = (r[3] as? Number)?.toDouble() ?: 0.0
@@ -4967,7 +4968,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             if (isReturn && cash > 0) {
                 raw.add(
                     Triple(iso, "1", StatementRow(
-                        date = dateText(r[0] as? String),
+                        date = dateTextFromDay(iso),
                         label = docLabel(type),
                         number = number,
                         amount = total,
@@ -4979,7 +4980,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 )
                 raw.add(
                     Triple(iso, "1", StatementRow(
-                        date = dateText(r[0] as? String),
+                        date = dateTextFromDay(iso),
                         label = "ردّ كاش مرتجع",
                         number = number,
                         amount = cash,
@@ -4992,7 +4993,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             } else {
                 raw.add(
                     Triple(iso, "1", StatementRow(
-                        date = dateText(r[0] as? String),
+                        date = dateTextFromDay(iso),
                         label = docLabel(type),
                         number = number,
                         amount = total,
@@ -5005,15 +5006,15 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             }
         }
         val vouchers = sql.query(
-            """SELECT created_at, number, amount, COALESCE(voucher_delta,0), id
+            """SELECT created_at, number, amount, COALESCE(voucher_delta,0), id, COALESCE(cairo_day,'')
                FROM payments WHERE party_key = ? AND id NOT LIKE 'refund-%'""",
             listOf(id),
         )
         for (r in vouchers) {
-            val isoV = cairoDay(r[0] as? String)
+            val isoV = (r[5] as? String)?.takeIf { it.length == 10 } ?: cairoDay(r[0] as? String)
             raw.add(
                 Triple(isoV, "2", StatementRow(
-                    date = dateText(r[0] as? String),
+                    date = dateTextFromDay(isoV),
                     label = "سند",
                     number = r[1] as? String ?: "",
                     amount = (r[2] as? Number)?.toDouble() ?: 0.0,
@@ -8564,6 +8565,16 @@ fun numberTail(number: String?): Long? {
  * **شكل التاريخ اللي على ورق مينا**: يوم-شهر-سنة (١٦-١٢-٢٠٢٦)، من يوم القاهرة نفسه.
  * كل مخرج (الورق · المشاركة · الشاشة · القايمة) بيمر من هنا، فمافيش شكلين لنفس اليوم.
  */
+/**
+ * **نفس شكل `dateText` من يوم ISO جاهز** (ob-109): من غير أي تحليل تاريخ.
+ * الكشف كان بيحسب يوم القاهرة مرتين لكل صف (`cairoDay` + `dateText` اللي بتناديها تاني) —
+ * وده كان ٩٦٪ من زمن كشف ٦٦٦٧ مستند. العمود `cairo_day` موجود، فبنقراه بدل ما نحسبه.
+ */
+fun dateTextFromDay(day: String): String {
+    if (day.length != 10) return day
+    return "\u2066" + day.substring(8, 10) + "-" + day.substring(5, 7) + "-" + day.substring(0, 4) + "\u2069"
+}
+
 fun dateText(value: String?): String {
     val d = cairoDay(value)
     if (d.length != 10) return d
