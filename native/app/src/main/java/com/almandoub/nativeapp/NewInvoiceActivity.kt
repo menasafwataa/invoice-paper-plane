@@ -128,6 +128,8 @@ class NewInvoiceActivity : ChildActivity() {
     private var lastCreditBlock = false
     /** **تاريخ الفاتورة** (`yyyy-MM-dd` في القاهرة) — `null` يعني النهاردة. */
     private var invoiceDate: String? = null
+    /** **تاريخ المستند مقفول؟** — في وضع التعديل بس (تاريخ المستند ما بيتغيّرش بعد الحفظ). */
+    private var invoiceDateLocked = false
     private var dateView: TextView? = null
     private val partFields = LinkedHashMap<String, EditText>()
 
@@ -913,15 +915,21 @@ class NewInvoiceActivity : ChildActivity() {
 
         // **التاريخ** فوق زي الصورة: عنوان + خانة بأيقونة تقويم.
         root.addView(TextView(this).apply { text = "التاريخ"; textSize = 13f; setTextColor(Tokens.textSecondary); setPadding(0, dp(6), 0, dp(2)) })
+        // **تاريخ المستند ثابت بعد الحفظ** (قرار محاسبي، مؤكد ٢ يناير ٢٠٢٧): في وضع التعديل
+        // الخانة **مقفولة** ومكتوب جنبها السبب — بدل ما المستخدم يغيّر التاريخ، والشاشة تقوله
+        // اتغيّر، والمستند يتحفظ بالقديم.
+        val editing = invoiceId != null
         val dateRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             gravity = android.view.Gravity.CENTER_VERTICAL
             background = Tokens.plate(this@NewInvoiceActivity, Tokens.surface, Tokens.border)
             setPadding(dp(10), dp(8), dp(10), dp(8))
-            isClickable = true
-            setOnClickListener { pickInvoiceDate() }
+            isClickable = !editing
+            if (!editing) setOnClickListener { pickInvoiceDate() }
+            if (editing) alpha = 0.65f
         }
+        invoiceDateLocked = editing
         dateView = TextView(this).apply {
             text = dateLabel()
             textSize = 14f
@@ -934,6 +942,14 @@ class NewInvoiceActivity : ChildActivity() {
             contentDescription = "التاريخ"
         }, LinearLayout.LayoutParams(dp(18), dp(18)))
         root.addView(dateRow)
+        if (editing) {
+            root.addView(TextView(this).apply {
+                text = "تاريخ المستند ثابت — امسح الفاتورة واعمل واحدة جديدة لو محتاج تاريخ تاني."
+                textSize = 11.5f
+                setTextColor(Tokens.textMuted)
+                setPadding(dp(4), dp(3), dp(4), dp(2))
+            })
+        }
 
         // الطرف
         partyRowView = LinearLayout(this).apply {
@@ -1298,6 +1314,7 @@ class NewInvoiceActivity : ChildActivity() {
 
     /** منتقي تاريخ الفاتورة — نفس منتقي تاريخ الصلاحية. */
     private fun pickInvoiceDate() {
+        if (invoiceDateLocked) return
         val start = try {
             java.time.LocalDate.parse(currentDay())
         } catch (e: Throwable) {

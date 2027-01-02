@@ -3339,6 +3339,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         sql.transaction {
             // المخزون القديم يرجع مكانه قبل ما الجديد يتحسب
             step("upd.stock.old") { if (stockApplied) applyStock(oldType, oldLines, -1.0) }
+            // **تاريخ المستند ثابت بعد الحفظ** (قرار محاسبي قديم، مؤكد ٢ يناير ٢٠٢٧): التعديل
+            // ما بيغيّرش `created_at` — الحركة تفضل في يومها، والكشف والتقارير ما بيتحركوش.
+            // الشاشة هي اللي بقت تقول ده (الخانة مقفولة في وضع التعديل) بدل ما تكدب على المستخدم.
             val obj = invoiceJson(id, number, draft.copy(createdAt = createdAt), stockApplied = stockApplied, updatedAt = nowIso())
             val invChunk = sql.query("SELECT chunk FROM invoice_raw WHERE id = ? LIMIT 1", listOf(id))
                 .firstOrNull()?.get(0) as? Number
