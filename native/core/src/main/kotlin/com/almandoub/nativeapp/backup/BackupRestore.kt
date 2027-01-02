@@ -26,6 +26,10 @@ class BackupRestore(private val store: BackupStore, private val tmpDir: File) {
         val ms: Long,
         val bytes: Long,
         val appSettings: org.json.JSONObject? = null,
+        /** **تحذيرات مش رفض**: ملف قديم مفيهوش بيان، أو ملف البرنامج القديم قال إنه ناقص. */
+        val warnings: List<String> = emptyList(),
+        /** الملف من نسخة قديمة (مفيش بيان) — البيان اتبنى من محتواه. */
+        val legacyFile: Boolean = false,
     )
 
     /** بوابة ما قبل الاستعادة: الملف مقابل بيانه، ومقابل اللي على الجهاز لو بنسترجع فوق بيانات موجودة. */
@@ -44,10 +48,30 @@ class BackupRestore(private val store: BackupStore, private val tmpDir: File) {
             )
         }
         val problems = ArrayList<String>()
-        val m = read.manifest
-        if (m == null) {
-            problems.add("الملف مش نسخة من المندوب — مفيهوش بيان الأرقام (_meta.manifest)")
-        } else {
+        val warnings = ArrayList<String>()
+        val readManifest = read.manifest
+        // **ملف من البرنامج القديم** (٢ يناير ٢٠٢٧): مفيش `_meta.manifest` — البيان بيتبنى من
+        // جداول الملف نفسه، والاستعادة بتكمّل بنفس التحقق اللي بعدها. مش رفض، بس **بتحذير**.
+        val legacy = readManifest == null
+        val m = readManifest ?: BackupManifest(
+            format = BackupManifest.FORMAT,
+            createdAt = "",
+            appVersion = "",
+            schemaVersion = 0,
+            device = "",
+            bytes = file.length(),
+            exportMs = read.ms,
+            numbers = read.numbers,
+            note = "بيان مبني من محتوى الملف — الملف من نسخة قديمة مفيهوش بيان",
+        )
+        if (legacy) {
+            warnings.add("الملف من نسخة قديمة من البرنامج (مفيهوش بيان الأرقام) — هنستورد اللي فيه.")
+        }
+        if (read.complete == false || read.missing.isNotEmpty()) {
+            val what = if (read.missing.isEmpty()) "بيانات" else read.missing.joinToString(" · ")
+            warnings.add("الملف ناقص: $what — اللي مش موجود فيه هيفضل فاضي على الجهاز.")
+        }
+        if (!legacy) {
             if (m.claimedFingerprint != null && m.claimedFingerprint != m.numbers.fingerprint()) {
                 problems.add("بيان الملف متعدّل — بصمته مش مطابقة لأرقامه")
             }
@@ -72,7 +96,10 @@ class BackupRestore(private val store: BackupStore, private val tmpDir: File) {
             }
         }
         if (read.numbers.totalRows == 0) problems.add("الملف مفيهوش ولا صف")
-        return Inspection(problems.isEmpty(), m, read.numbers, problems, read.ms, file.length(), read.appSettings)
+        return Inspection(
+            problems.isEmpty(), m, read.numbers, problems, read.ms, file.length(), read.appSettings,
+            warnings = warnings, legacyFile = legacy,
+        )
     }
 
     data class Landing(

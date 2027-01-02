@@ -355,20 +355,44 @@ class BackupActivity : ChildActivity() {
                     file.outputStream().use { out -> input.copyBounded(out, BackupLimits.MAX_FILE_BYTES, "الملف") }
                 } ?: throw IllegalStateException("مش قادر أقرا الملف")
 
-                val result = RestoreFlow.run(this, file, db) { line -> runOnUiThread { status.text = line } }
-                db = result.db
-                if (result.wrongPassword) {
-                    // **مكان واحد للسؤال** (ob-111j) — نفس الدالة اللي الشاشة الرئيسية بتنادي عليها.
-                    RestoreFlow.askPassword(this) { restoreNow(uri) }
+                // **تحذير قبل التنفيذ** (٢ يناير ٢٠٢٧): ملف من البرنامج القديم أو ملف قال إنه ناقص
+                // — بنقوله بالنص ونسأله قبل ما نلمس قاعدة. مفيش استيراد صامت لملف ناقص.
+                val warn = RestoreFlow.preflight(this, file, db)
+                if (warn.isNotEmpty()) {
+                    runOnUiThread {
+                        status.text = "مستني موافقتك…"
+                        Tokens.dialog(this)
+                            .setTitle("الملف ناقص أو من نسخة قديمة")
+                            .setMessage(warn.joinToString("\n\n") + "\n\nنكمّل؟")
+                            .setPositiveButton("كمّل") { _, _ -> Thread { executeRestore(file, uri) }.start() }
+                            .setNegativeButton("إلغاء") { _, _ -> status.text = "اتلغت — القاعدة ما اتلمستش" }
+                            .show()
+                    }
                     return@Thread
                 }
-                show(result.headline, result.lines)
+                executeRestore(file, uri)
             } catch (e: Throwable) {
-                show("الاستعادة فشلت — القاعدة القديمة زي ما هي", listOf("${e.javaClass.simpleName}: ${e.message}"))
-            } finally {
-                file.delete()
+                show("الاستعادة فشلت", listOf("${e.javaClass.simpleName}: ${e.message}"))
             }
         }.start()
+    }
+
+    /** التنفيذ الفعلي بعد أي تحذير — نفس اللي كان جوه `restoreNow` بالحرف. */
+    private fun executeRestore(file: File, uri: android.net.Uri) {
+        try {
+            val result = RestoreFlow.run(this, file, db) { line -> runOnUiThread { status.text = line } }
+            db = result.db
+            if (result.wrongPassword) {
+                // **مكان واحد للسؤال** (ob-111j) — والملف بيتاخد من جديد من نفس المصدر.
+                RestoreFlow.askPassword(this) { restoreNow(uri) }
+                return
+            }
+            show(result.headline, result.lines)
+        } catch (e: Throwable) {
+            show("الاستعادة فشلت — القاعدة القديمة زي ما هي", listOf("${e.javaClass.simpleName}: ${e.message}"))
+        } finally {
+            file.delete()
+        }
     }
 
     @Deprecated("Activity result without AndroidX")

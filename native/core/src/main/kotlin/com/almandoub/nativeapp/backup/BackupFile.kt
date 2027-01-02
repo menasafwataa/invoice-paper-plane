@@ -26,6 +26,10 @@ object BackupFile {
         val manifest: BackupManifest?,
         val ms: Long,
         val appSettings: JSONObject? = null,
+        /** `_meta.complete` — البرنامج القديم بيكتب `false` لما الملف يطلع ناقص. */
+        val complete: Boolean? = null,
+        /** `_meta.missing` — الجداول اللي البرنامج القديم قال إنها ناقصة. */
+        val missing: List<String> = emptyList(),
     )
 
     /**
@@ -69,18 +73,27 @@ object BackupFile {
         val started = System.currentTimeMillis()
         var manifest: BackupManifest? = null
         var appSettings: JSONObject? = null
+        var complete: Boolean? = null
+        var missing: List<String> = emptyList()
         val numbers = BackupNumbers.fromStream(input) { name, value ->
             if (value !is JSONObject) return@fromStream
             when (name) {
                 "_meta" -> {
                     manifest = BackupManifest.fromJson(value.optJSONObject(BackupManifest.KEY))
                     appSettings = value.optJSONObject("app_settings")
+                    if (value.has("complete")) complete = value.optBoolean("complete", true)
+                    val miss = value.optJSONArray("missing")
+                    if (miss != null) {
+                        val list = ArrayList<String>()
+                        for (i in 0 until miss.length()) miss.optString(i)?.takeIf { it.isNotBlank() }?.let { list.add(it) }
+                        missing = list
+                    }
                 }
                 // ملفات كتبتها نسخة وسيطة من نفس الشغل: البيان كان مفتاح لوحده.
                 BackupManifest.LEGACY_KEY -> manifest = BackupManifest.fromJson(value)
             }
         }
-        return Read(numbers, manifest, System.currentTimeMillis() - started, appSettings)
+        return Read(numbers, manifest, System.currentTimeMillis() - started, appSettings, complete, missing)
     }
 
     /** ملف مؤقت جنب الملف الأصلي (كاش التطبيق وقت الاستعادة) — بيتمسح دايمًا بعد الاستخدام. */

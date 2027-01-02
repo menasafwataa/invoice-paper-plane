@@ -104,6 +104,17 @@ object RestoreFlow {
         }
     }
 
+    /**
+     * **فحص قبل التنفيذ** (٢ يناير ٢٠٢٧): بيرجّع التحذيرات بس — ملف من نسخة قديمة مفيهوش بيان،
+     * أو ملف البرنامج القديم قال إنه ناقص. الشاشة بتعرضها وتقرر، ومفيش استيراد صامت لملف ناقص.
+     */
+    fun preflight(context: android.content.Context, file: File, db: BackupStore): List<String> = try {
+        val before = withReadOnlySql(context) { sql -> if (sql == null) null else BackupNumbers.fromSql(sql) }
+        BackupRestore(db, context.cacheDir).inspect(file, before).warnings
+    } catch (e: Throwable) {
+        emptyList()
+    }
+
     /** `progress` بيتنادى من الخيط الحالي (خيط خلفي) — الشاشة هي اللي تنقل للنص للواجهة. */
     fun run(context: android.content.Context, file: File, db: BackupStore, progress: (String) -> Unit): Result {
         val cacheDir = context.cacheDir
@@ -131,6 +142,7 @@ object RestoreFlow {
             if (!inspection.ok) {
                 return Result(false, "الاستعادة اترفضت — القاعدة ما اتلمستش", inspection.problems.map { "⚠ $it" }, db)
             }
+            val legacyWarnings = inspection.warnings
             val manifest = inspection.manifest
                 ?: return Result(
                     false,
@@ -181,12 +193,18 @@ object RestoreFlow {
                     )
                 }
                 val lines = ArrayList<String>()
+                // **تحذيرات الملف القديم/الناقص** بتظهر في تقرير النتيجة كمان، مش في الشاشة بس.
+                lines.addAll(legacyWarnings.map { "⚠ $it" })
                 lines.add("الملف: " + BackupReport.summary(landing.expected))
                 lines.add("نزل: " + BackupReport.count(stats.rows) + " صف في " + BackupReport.duration(stats.ms))
                 lines.add("التحقق " + BackupReport.duration(landing.ms))
                 lines.addAll(BackupReport.tableLines(landing.stored))
                 // **الاستعادة نجحت** ⇒ عدّاد محاولات الكلمة يبدأ من الأول.
                 passwordAttempts = 0
+                // **الاستعادة ما بتفصلش الجهاز** (٢ يناير ٢٠٢٧): مندوب عنده نسخة قديمة يعمل استعادة
+                // ومش موجود فيها ⇒ لو فصلناه الجهاز غير المربوط = جهاز المالك، يعني تصعيد ملكية
+                // بأرشيف قديم. الجهاز بيفضل مربوط وحالته `REMOVED` ⇒ الشاشة بتقفل، والمخرج كود
+                // من صاحب الحساب.
                 return Result(true, "✓ الاستعادة تمت — كل الأرقام مطابقة للبيان", lines, fresh)
             }
 
