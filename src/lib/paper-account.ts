@@ -95,7 +95,7 @@ export function statementRowsForPrint<T>(rows: T[], paymentsKnown: boolean): T[]
  *
  * The per-party read is the only one that survives a statement never opened before, and offline it
  * answers with an empty list. An empty list is not "he never paid": it is "we could not read him".
- * That `?? []` is exactly what printed 18,934.76 as «الحساب السابق» for محمود فؤاد while the
+ * That `?? []` is exactly what printed 18,934.76 as «الحساب السابق» for طرف-176 while the
  * database said 1,000.02, because the paper summed invoices and dropped 57 vouchers (14 December 2026).
  *
  * So: his own rows when they answered with something, else the company-wide list the download fills

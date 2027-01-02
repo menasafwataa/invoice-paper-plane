@@ -85,7 +85,7 @@ const ORDER_SORTS: Array<[OrderSort, string]> = [
 
 /**
  * Which warehouse item a line is. A line typed by hand has no product id yet, so it is found by its
- * name - the same loose match the rest of the app uses, so «باميه بسمه» and «بامية بسمة» are one item.
+ * name - the same loose match the rest of the app uses, so «باميه بسمه» and «صنف-65» are one item.
  */
 /** «١» and «1» are the same digit to him, so they are the same item here too. */
 const stockKey = (name: string) =>

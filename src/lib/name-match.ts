@@ -1,7 +1,7 @@
 /**
  * A key for comparing Arabic names the way a person reads them: ة and ه, ي and ى, the hamza
  * forms of alef, diacritics, tatweel, case and extra spaces do not make two names different.
- * «بامية بسمة» and «باميه بسمه» have the same key.
+ * «صنف-65» and «باميه بسمه» have the same key.
  */
 export function nameKey(name: string): string {
   return name

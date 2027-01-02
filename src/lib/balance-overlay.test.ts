@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { paymentDeleteDelta, paymentUpdateDelta } from "./balance-overlay";
 
 /**
- * **تعديل السند بيتحسب مرة واحدة** (٢٨ ديسمبر ٢٠٢٦): السند S-16693 لمحمود عليان اتعدّل من ٢٬٩٣٧٫٢٧
+ * **تعديل السند بيتحسب مرة واحدة** (٢٨ ديسمبر ٢٠٢٦): السند S-16693 لطرف-175 اتعدّل من ٢٬٩٣٧٫٢٧
  * لـ٤٬٠٢١٫٦٣ في الطابور. الرصيد المخزّن ١٢٤٬٤٦٢٫٣٦، والصح **١٢٣٬٣٧٨٫٠٠**.
  */
 const stored = { party_type: "supplier", direction: "out", amount: 2_937.27 };

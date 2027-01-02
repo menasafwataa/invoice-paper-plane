@@ -104,7 +104,7 @@ export function nearPartyMatches(index: PartyIndex, query: string, limit = 3): P
   for (let i = 0; i < index.keys.length; i++) {
     const key = index.keys[i] ?? "";
     let best = key.length - q.length <= maxDistance + 1 && key[0] === q[0] ? editDistance(key, q, maxDistance) : maxDistance + 1;
-    // He often types one word of a long name: «المزروه» for «ابناء ابو المكارم المزالوة». The word is
+    // He often types one word of a long name: «المزروه» for «طرف-4». The word is
     // compared on its own, which is the difference between finding the shop and making a second one.
     if (single && best > maxDistance) {
       for (const word of index.words[i] ?? []) {

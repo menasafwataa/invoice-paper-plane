@@ -3004,7 +3004,7 @@ function NewInvoice() {
         })
       : savedInvs;
     /**
-     * **الورق بياخد اتحاد سندات الطرف وقايمة الشركة** (٢٧ ديسمبر ٢٠٢٦، فاتورة 16720 لمحمود فؤاد).
+     * **الورق بياخد اتحاد سندات الطرف وقايمة الشركة** (٢٧ ديسمبر ٢٠٢٦، فاتورة 16720 لطرف-176).
      *
      * كان: `[...payments, ...devicePayments]` بس — قايمة الشركة، و`savedPays` (سندات الطرف نفسه اللي
      * الشاشة بتقراها فوق) **متجاهلة** (`void savedPays`). قايمة الشركة على جهاز مينا بتوصل مبتورة
@@ -3188,7 +3188,7 @@ function NewInvoice() {
       const stored = nameKey(it.product_name ?? "");
       const sameItem = !!lookupProductId && it.product_id === lookupProductId;
       // Every word he typed appears in the stored name, in any order: a restored line says
-      // «كبد وقوانص البسمة» where his item says «البسمة كبد وقوانص».
+      // «كبد وقوانص البسمة» where his item says «صنف-15».
       const sameName = lookupWords.length > 0 && lookupWords.every((w) => stored.includes(w));
       if (!sameItem && !sameName) continue;
       // التاريخ بتوقيت القاهرة زي كل شاشة وورقة في البرنامج (`cairoDay`)، مش بتوقيت الموبايل:
@@ -3675,7 +3675,7 @@ function NewInvoice() {
       mark("link-lines");
       /**
        * **إجمالي السطر بيتحسب تاني عند الحفظ — كل سطر** (٢٨ ديسمبر ٢٠٢٦، مقاس البوابة: بند
-       * «مايونيز سكويز 400 جم» في PU-10728 — الكمية ٦ × ٤٧٫٥٨ − ٩ = ٢٧٦٫٤٨ والمخزّن ٢٥٩٫٧٩، وهو
+       * «صنف-337» في PU-10728 — الكمية ٦ × ٤٧٫٥٨ − ٩ = ٢٧٦٫٤٨ والمخزّن ٢٥٩٫٧٩، وهو
        * بالحرف ٦ × ٤٤٫٨٠ − ٩: السعر اتغيّر والإجمالي فضل على القديم بـ١٦٫٦٩).
        *
        * الخمس مسارات اللي بتحسب `lineTotal` بتغطي البند اللي المستخدم بيلمسه. الحارس هنا بيغطي

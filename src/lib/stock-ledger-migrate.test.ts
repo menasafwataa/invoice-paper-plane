@@ -48,7 +48,7 @@ beforeEach(() => {
 describe("ترحيل سجل الحركات", () => {
   it("الافتتاحي = المخزّن، والتسوية = سالب الحركة، والمجموع بعد الترحيل = المخزّن", async () => {
     await saveProducts([product("p1", 45), product("p2", 7)]);
-    // p1: شراء ٥٣٦٨ (مش مسجّل عليه بيع) — نفس شكل كفتة بداية على نسخته.
+    // p1: شراء ٥٣٦٨ (مش مسجّل عليه بيع) — نفس شكل صنف-281 على نسخته.
     await appendMovements(UID, movementsForInvoice(invoice("inv-1", "purchase", "p1", 5368)));
 
     const report = await runStockLedgerMigration(UID, "2026-12-29T00:00:00.000Z");

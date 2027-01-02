@@ -4,7 +4,7 @@ import type { Invoice } from "./types";
 import type { QueuedInvoice } from "./offline-queue";
 
 /**
- * Mena's report on 13 December: editing purchase 12770 (supplier هانز جبرة) with 4,000 paid against
+ * Mena's report on 13 December: editing purchase 12770 (supplier طرف-195) with 4,000 paid against
  * a 308.98 total was saved, but the supplier's balance did not move — «بدوس حفظه ما بيخصمش حاجه من
  * الحساب», and he added «تقريبا لما بتكون اوف لاين».
  *
