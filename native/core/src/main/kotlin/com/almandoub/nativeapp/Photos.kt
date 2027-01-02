@@ -35,6 +35,27 @@ class Photos(private val sql: Sql, private val dir: File) {
             ) return "png"
             return null
         }
+
+        /**
+         * **مسار الصورة لازم يفضل جوه مجلد الصور** (٢ يناير ٢٠٢٧).
+         *
+         * المسار ده بييجي من القاعدة، والقاعدة بتترجع من نسخة احتياطية — يعني ملف ممكن حد
+         * يعدّله. مسار زي `../../databases/almandoub.db` كان بيخلّي `File(dir, file)` يطلع بره
+         * مجلد الصور: قراءة أي ملف في التطبيق، و**مسح أي ملف** عند حذف المستند.
+         *
+         * المسموح: نسبي، مفيش `..` ولا شرطة عكسية ولا حرف تحكم، ومفيش جزء فاضي.
+         */
+        fun isSafeRelative(relative: String): Boolean {
+            val p = relative.trim()
+            if (p.isEmpty() || p.length > 200) return false
+            if (p.startsWith("/") || p.startsWith("\\")) return false
+            if (p.contains('\\') || p.contains("..") || p.contains("//")) return false
+            if (p.any { it.code < 0x20 }) return false
+            return p.split('/').all { it.isNotEmpty() && it != "." }
+        }
+
+        /** اسم ملف بديل بيرجع لما المسار مش آمن — ملف مش موجود، فمفيش قراءة ولا مسح. */
+        private const val UNSAFE = ".unsafe-path"
     }
 
     data class Photo(
@@ -90,7 +111,19 @@ class Photos(private val sql: Sql, private val dir: File) {
         )
     }
 
-    fun fileOf(photo: Photo): File = File(dir, photo.file)
+    /**
+     * **ملف الصورة على القرص — مقفول جوه مجلد الصور** (٢ يناير ٢٠٢٧).
+     *
+     * المسار بيتحل بـ`canonicalFile` (بيشيل `..` وبيحل أي لينك)، ولو طلع بره المجلد بيرجع
+     * ملف بديل مش موجود — فمفيش قراءة ولا مسح لحاجة بره. (المسار بييجي من النسخة الاحتياطية.)
+     */
+    fun fileOf(photo: Photo): File {
+        val root = try { dir.canonicalFile } catch (e: Throwable) { dir.absoluteFile }
+        if (!isSafeRelative(photo.file)) return File(root, UNSAFE)
+        val candidate = try { File(root, photo.file).canonicalFile } catch (e: Throwable) { return File(root, UNSAFE) }
+        val rootPath = root.path + File.separator
+        return if (candidate.path.startsWith(rootPath)) candidate else File(root, UNSAFE)
+    }
 
     /**
      * **إضافة صورة**: بترجّع (معرّف الصورة، سبب الرفض). واحدة منهم بس فيها قيمة.
@@ -98,6 +131,8 @@ class Photos(private val sql: Sql, private val dir: File) {
      */
     fun add(docId: String, bytes: ByteArray, by: String = ""): Pair<String?, String?> {
         if (docId.isBlank()) return null to "المستند مش معروف."
+        // **معرّف المستند جزء من المسار** — لو فيه `/` أو `..` المسار بيطلع بره مجلد الصور.
+        if (!isSafeRelative(docId)) return null to "معرّف المستند مش صالح."
         if (bytes.isEmpty()) return null to "الصورة فاضية."
         if (bytes.size > MAX_BYTES) return null to "الصورة أكبر من ${MAX_BYTES / (1024 * 1024)} ميجا — صغّرها الأول."
         val kind = kindOf(bytes) ?: return null to "ده مش ملف صورة (JPEG أو PNG بس)."
@@ -129,14 +164,14 @@ class Photos(private val sql: Sql, private val dir: File) {
         ).firstOrNull() ?: return
         val file = photo[2] as? String ?: ""
         sql.exec("DELETE FROM doc_photos WHERE id = ?", listOf(photoId))
-        if (file.isNotBlank()) File(dir, file).delete()
+        if (file.isNotBlank() && isSafeRelative(file)) File(dir, file).delete()
     }
 
     /** **حذف كل صور مستند** — بيتنادى مع حذف المستند نفسه. */
     fun deleteForDoc(docId: String) {
         for (p in list(docId)) {
             sql.exec("DELETE FROM doc_photos WHERE id = ?", listOf(p.id))
-            if (p.file.isNotBlank()) File(dir, p.file).delete()
+            if (p.file.isNotBlank() && isSafeRelative(p.file)) File(dir, p.file).delete()
         }
         val folder = File(dir, docId)
         if (folder.isDirectory && (folder.list()?.isEmpty() ?: false)) folder.delete()
