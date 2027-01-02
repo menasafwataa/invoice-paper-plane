@@ -2,6 +2,7 @@ package com.almandoub.nativeapp
 
 import android.app.Activity
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -182,50 +183,67 @@ class InvoiceBottomBar(private val activity: Activity) {
         val decor = activity.window.decorView as? ViewGroup ?: return
 
         val overlay = FrameLayout(activity).apply { setBackgroundColor(0x99000000.toInt()) }
+        // **لوحة من تحت (bottom sheet)** بحواف مدوّرة من فوق، وخلفية فاتحة زي الشاشة
+        // مش أبيض فاضي (٢ يناير ٢٠٢٧).
         val panel = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setBackgroundColor(Tokens.surface)
-            setPadding(px(12), px(8), px(12), px(14))
+            background = GradientDrawable().apply {
+                setColor(Tokens.cream1)
+                cornerRadii = floatArrayOf(px(20).toFloat(), px(20).toFloat(), px(20).toFloat(), px(20).toFloat(), 0f, 0f, 0f, 0f)
+            }
+            setPadding(px(14), px(10), px(14), px(18))
         }
 
-        // صف العنوان: «أدوات» يمين و✕ شمال.
+        // **مقبض السحب** — إشارة إن اللوحة بتتقفل/بتتسحب من تحت.
+        panel.addView(View(activity).apply {
+            setBackgroundColor(Tokens.border)
+        }, LinearLayout.LayoutParams(px(44), px(4)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = px(2)
+            bottomMargin = px(10)
+        })
+
+        // **صف العنوان**: «أدوات» يمين و✕ شمال، بمسافة كفاية بينهم.
         val head = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(px(4), px(4), px(4), px(10))
+            setPadding(px(6), 0, px(6), px(14))
         }
         head.addView(TextView(activity).apply {
             text = "أدوات"
-            textSize = 19f
+            textSize = 20f
             setTypeface(Typeface.DEFAULT_BOLD)
             setTextColor(Tokens.textPrimary)
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val close = TextView(activity).apply {
+        head.addView(TextView(activity).apply {
             text = "✕"
-            textSize = 20f
-            setTextColor(Tokens.textPrimary)
-            setPadding(px(10), px(4), px(10), px(4))
+            textSize = 22f
+            setTextColor(Tokens.textSecondary)
+            gravity = Gravity.CENTER
+            setPadding(px(12), px(8), px(12), px(8))
             setOnClickListener { (overlay.parent as? ViewGroup)?.removeView(overlay) }
-        }
-        head.addView(close)
+        })
         panel.addView(head)
 
-        var i = 0
-        while (i < tools.size) {
+        // **شبكة ٣×٢ متساوية**: كل خلية نفس العرض ونفس الارتفاع، أيقونة واحدة المقاس
+        // (٢٦dp) في النص فوق، والاسم تحتها بمسافة ثابتة.
+        val cellH = px(88)
+        var i2 = 0
+        while (i2 < tools.size) {
             val row = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutDirection = View.LAYOUT_DIRECTION_RTL
             }
-            for (j in i until minOf(i + 3, tools.size)) {
+            for (j in i2 until minOf(i2 + 3, tools.size)) {
                 val t = tools[j]
                 val cell = LinearLayout(activity).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
                     isClickable = true
                     isFocusable = true
-                    setPadding(px(4), px(12), px(4), px(12))
+                    setPadding(px(4), px(8), px(4), px(8))
                     setOnClickListener {
                         (overlay.parent as? ViewGroup)?.removeView(overlay)
                         t.onClick()
@@ -234,22 +252,29 @@ class InvoiceBottomBar(private val activity: Activity) {
                         setImageResource(t.iconRes)
                         setColorFilter(Tokens.textPrimary)
                         contentDescription = t.label
-                    }, LinearLayout.LayoutParams(px(24), px(24)))
+                        scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                    }, LinearLayout.LayoutParams(px(26), px(26)))
                     addView(TextView(activity).apply {
                         text = t.label
                         textSize = 13f
                         setTextColor(Tokens.textPrimary)
-                        setPadding(0, px(6), 0, 0)
+                        gravity = Gravity.CENTER
+                        setPadding(0, px(8), 0, 0)
+                        maxLines = 1
                     })
                 }
-                row.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(cell, LinearLayout.LayoutParams(0, cellH, 1f))
             }
-            panel.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            i += 3
+            // **الخلايا الفاضية بتتملي** عشان الشبكة تفضل ٣ أعمدة متساوية حتى لو آخر صف ناقص.
+            for (k in tools.size until i2 + 3) {
+                row.addView(View(activity), LinearLayout.LayoutParams(0, cellH, 1f))
+            }
+            panel.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, cellH))
+            i2 += 3
         }
 
         overlay.setOnClickListener { (overlay.parent as? ViewGroup)?.removeView(overlay) }
-        overlay.addView(panel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+        overlay.addView(panel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         decor.addView(overlay, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 }

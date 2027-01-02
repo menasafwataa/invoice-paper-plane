@@ -40,6 +40,9 @@ class NewInvoiceActivity : ChildActivity() {
     private lateinit var notes: EditText
     private lateinit var footerNote: EditText
 
+    /** **صف المندوب** — بيختفي في المشتريات ومرتجع الشراء (٢ يناير ٢٠٢٧). */
+    private var repRowView: LinearLayout? = null
+
     /** **بنود تتحط في فاتورة جديدة** (`copyLines`) — نفس فكرة `copy` بس للبنود لوحدها. */
     private var copyLinesJson: String? = null
     /** **النسخ من فاتورة** — لازم يفضل متاح لـ`openDb` بعد ما الـcallback طلع بره `onCreate`. */
@@ -613,21 +616,23 @@ class NewInvoiceActivity : ChildActivity() {
             android.widget.Toast.makeText(this, "$what لسه مش متاح في النسخة دي", android.widget.Toast.LENGTH_SHORT).show()
         }
         val tools = ArrayList<InvoiceBottomBar.Tool>()
-        tools.add(InvoiceBottomBar.Tool("PDF", R.drawable.ic_pdf) { sharePdf() })
-        tools.add(InvoiceBottomBar.Tool("طباعة", R.drawable.ic_printer) { printCurrent() })
+        // **الترتيب اللي مينا اختاره** (٢ يناير ٢٠٢٧): حاسبة · طباعة · PDF · ملاحظة · استعلام سعر
+        // · نسخ لفاتورة — والطباعة والـPDF خانتين منفصلتين مش واحدة.
         tools.add(InvoiceBottomBar.Tool("حاسبة", R.drawable.ic_calculator) { openCalculatorStandalone() })
+        tools.add(InvoiceBottomBar.Tool("طباعة", R.drawable.ic_printer) { printCurrent() })
+        tools.add(InvoiceBottomBar.Tool("PDF", R.drawable.ic_pdf) { sharePdf() })
         // **«نسخ لفاتورة» مخفي على المرتجعات** (زي القديم: `copyLines` في new-invoice.tsx) —
         // نسخ بنود مرتجع لفاتورة بيع بيقلب معنى الأرقام.
-        if (!isReturn(type)) {
-            tools.add(InvoiceBottomBar.Tool("نسخ لفاتورة", R.drawable.ic_copy) { copyLines() })
-        }
-        tools.add(InvoiceBottomBar.Tool("استعلام سعر", R.drawable.ic_search_price) { priceQueryPick() })
         tools.add(InvoiceBottomBar.Tool("ملاحظة", R.drawable.ic_note) {
             if (::footerNote.isInitialized) {
                 scrollToView(footerNote)
                 footerNote.requestFocus()
             }
         })
+        tools.add(InvoiceBottomBar.Tool("استعلام سعر", R.drawable.ic_search_price) { priceQueryPick() })
+        if (!isReturn(type)) {
+            tools.add(InvoiceBottomBar.Tool("نسخ لفاتورة", R.drawable.ic_copy) { copyLines() })
+        }
         bottomBar.showTools(tools)
     }
 
@@ -829,15 +834,6 @@ class NewInvoiceActivity : ChildActivity() {
         )
     }
 
-    private fun calculatorButton(field: EditText): TextView = Tokens.action(this, "🧮").apply {
-        textSize = 16f
-        minHeight = 0
-        minimumHeight = 0
-        minWidth = 0
-        setPadding(0, 0, 0, 0)
-        contentDescription = "افتح الآلة الحاسبة"
-        setOnClickListener { openCalculator(field) }
-    }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
@@ -1024,12 +1020,18 @@ class NewInvoiceActivity : ChildActivity() {
 
         // **المندوب** (اختياري): بيتحدد على الفاتورة، وعمولته بتتحسب وتتجمّد وقت الحفظ.
         val repRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        repView = TextView(this).apply { text = "المندوب: —"; textSize = 14f; setTextColor(Tokens.textBody) }
-        repRow.addView(repView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        repRow.addView(Tokens.action(this, "").apply {
-            text = "المندوب"
+        repRowView = repRow
+        // **الزرار اتشال** (٢ يناير ٢٠٢٧، مينا): كان مكرر جنب السطر. السطر نفسه بيفتح المنتقي،
+        // فالاختيار لسه ممكن من غير زرار زيادة على الشاشة.
+        repView = TextView(this).apply {
+            text = "المندوب: —"
+            textSize = 14f
+            setTextColor(Tokens.textBody)
+            setPadding(0, dp(6), 0, dp(6))
+            isClickable = true
             setOnClickListener { pickRep() }
-        })
+        }
+        repRow.addView(repView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(repRow)
 
         // الأصناف — **بعناوين أعمدة**: من غيرها الرقمين (كمية وسعر) بيبانوا رقمين بلا اسم،
@@ -1158,12 +1160,8 @@ class NewInvoiceActivity : ChildActivity() {
             }
         })
         root.addView(footerNote)
-        // **الآلة الحاسبة تحت جنب الملاحظة** (قرار مينا، ١ يناير ٢٠٢٧): مكانها هنا، مش في
-        // الرئيسية. بتفتح حاسبة مستقلة (نتيجتها للقراءة — مفيش خانة تتربط بيها هنا).
-        root.addView(Tokens.action(this, "🧮 آلة حاسبة").apply {
-            textSize = 13f
-            setOnClickListener { openCalculatorStandalone() }
-        })
+        // **الحاسبة مكانها لوحة «أدوات» بس** (قرار مينا، ٢ يناير ٢٠٢٧): كانت أربع مرات في
+        // الشاشة (زرار تحت الملاحظة + جنب الخصم والمدفوع + جنب الكمية والسعر في السطر).
 
         root.addView(Tokens.action(this, "احفظ", primary = true).apply {
             setOnClickListener { save() }
@@ -1226,7 +1224,6 @@ class NewInvoiceActivity : ChildActivity() {
             })
         }
         row.addView(e, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        if (withCalculator) row.addView(calculatorButton(e), LinearLayout.LayoutParams(dp(34), ViewGroup.LayoutParams.WRAP_CONTENT))
         parent.addView(row)
         return e
     }
@@ -1234,6 +1231,18 @@ class NewInvoiceActivity : ChildActivity() {
     /** «كاش رجع» و«الفاتورة الأصلية» بيظهروا على المرتجع بس، **وتاريخ الصلاحية على الشراء بس**. */
     private fun paintTypes() {
         val ret = isReturn(type)
+        // **الألفاظ تتبع نوع الفاتورة** (٢ يناير ٢٠٢٧): «فاتورة باسم عميل» و«بيع سريع بدون عميل»
+        // ملهاش معنى في فاتورة شراء — بتتقلب «مورد» و«شراء» مع أنواع الشراء.
+        val buying = type == "purchase" || type == "purchase_return"
+        if (::quickChip.isInitialized) {
+            quickChip.text = if (buying) "شراء سريع بدون مورد" else "بيع سريع بدون عميل"
+        }
+        if (::namedChip.isInitialized) {
+            namedChip.text = if (buying) "فاتورة باسم مورد" else "فاتورة باسم عميل"
+        }
+        // **المندوب مالوش لازمة في الشراء**: `Commission.counts` بيحسب البيع ومرتجع البيع بس،
+        // و`repCommissions` نفس الحكاية — فعمولة أي مشتريات صفر ومفيش رقم بيتغيّر بإخفاء الصف.
+        repRowView?.visibility = if (buying) View.GONE else View.VISIBLE
         refundRow?.visibility = if (ret) View.VISIBLE else View.GONE
         (refView.parent as? View)?.visibility = if (ret) View.VISIBLE else View.GONE
         for (r in rows) paintExpiry(r)
@@ -1677,7 +1686,6 @@ class NewInvoiceActivity : ChildActivity() {
         field(qty)
         val qtyBox = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
         qtyBox.addView(qty, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        qtyBox.addView(calculatorButton(qty), LinearLayout.LayoutParams(dp(22), ViewGroup.LayoutParams.WRAP_CONTENT))
         row.addView(qtyBox, LinearLayout.LayoutParams(dp(70), ViewGroup.LayoutParams.WRAP_CONTENT))
         val priceView = Tokens.field(this).apply {
             id = View.generateViewId()
@@ -1703,7 +1711,6 @@ class NewInvoiceActivity : ChildActivity() {
         })
         val priceBox = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
         priceBox.addView(priceView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        priceBox.addView(calculatorButton(priceView), LinearLayout.LayoutParams(dp(22), ViewGroup.LayoutParams.WRAP_CONTENT))
         row.addView(priceBox, LinearLayout.LayoutParams(dp(88), ViewGroup.LayoutParams.WRAP_CONTENT))
         // زر الوحدة دايمًا موجود في عموده: «كيس/كرتونة» لو الصنف له وحدة كبيرة، وإلا وحدة القطعة.
         val unitLabel = Tokens.chip(this, unit ?: "قطعة")
