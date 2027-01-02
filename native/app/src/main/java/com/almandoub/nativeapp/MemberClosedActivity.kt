@@ -16,9 +16,10 @@ import android.widget.TextView
  * العضو اللي اتشال أو اتقفل بيفتح البرنامج فيلاقي رسالة واحدة تقول له السبب، وزرار واحد يطلّعه
  * من القفل: **«افصل الجهاز عن العضو»** بكود من صاحب الحساب أو رقمه السري.
  *
- * **مفيش تصدير ولا نسخة** (قرار ٢ يناير ٢٠٢٧): الزرار الأول كان «خد نسخة من بياناتك» وده كان
- * بيطلّع **قاعدة الشركة كلها** (فواتير وأرصدة وعملاء) لعضو اتشال، وبكلمة سر بيعملها هو. بيانات
- * الشركة ملك صاحب الحساب، وهو اللي عنده النسخة.
+ * **نسخة العضو من شغله** (قرار ٢ يناير ٢٠٢٧): الزرار القديم «خد نسخة من بياناتك» كان بيطلّع
+ * **قاعدة الشركة كلها** (فواتير وأرصدة وعملاء) لعضو اتشال. دلوقتي الزرار بيطلّع **مستنداته هو
+ * بس** — فواتيره وسنداته — من غير عملاء ولا أصناف ولا أسعار ولا أرصدة؛ دي ملك صاحب الحساب
+ * والنسخة الكاملة عنده في شاشة النسخ الاحتياطي. **وصاحب الحساب ما بيشوفش الزرار ده** أصلًا.
  *
  * ومفيش حذف: القفل على الواجهة بس، وبيانات العضو زي ما هي على الجهاز.
  */
@@ -85,6 +86,14 @@ class MemberClosedActivity : Activity() {
         val exit = Tokens.action(this, "افصل الجهاز عن العضو")
         exit.setOnClickListener { askOwnerPin() }
         col.addView(exit)
+
+        // **نسخة العضو من شغله** (٢ يناير ٢٠٢٧): مستنداته هو بس — مش بيانات الشركة.
+        // **صاحب الحساب ما بيشوفهاش**: النسخة الكاملة عنده في شاشة النسخ الاحتياطي.
+        if (showsDocsButton()) {
+            val docs = Tokens.action(this, "خد نسخة من شغلك")
+            docs.setOnClickListener { askDocs() }
+            col.addView(docs)
+        }
 
         status = TextView(this).apply {
             textSize = 14f
@@ -182,6 +191,90 @@ class MemberClosedActivity : Activity() {
             }
             showResult(done, error)
         }.start()
+    }
+
+    /**
+     * الزرار بيظهر للعضو اللي ليه شغل على الجهاز — **مش لصاحب الحساب**.
+     *
+     * الجهاز المربوط بمالك (أو جهاز فاضي بلا عضو) مش بياخد الزرار: بيانات الشركة كلها ملكه
+     * وبتطلع من شاشة النسخ الاحتياطي.
+     */
+    private fun showsDocsButton(): Boolean {
+        val me = try { StoreInfo.deviceMemberId(this) } catch (e: Throwable) { null }
+        if (me.isNullOrBlank()) return false
+        return try { StoreInfo.roleOf(this) != Role.OWNER } catch (e: Throwable) { true }
+    }
+
+    /** تأكيد قبل التصدير: بيقول بالحرف إيه اللي بيطلع وإيه اللي ما بيطلعش. */
+    private fun askDocs() {
+        Tokens.dialog(this)
+            .setTitle("خد نسخة من شغلك")
+            .setMessage(
+                "هتطلع نسخة فيها **مستنداتك إنت بس**: فواتيرك وسنداتك وبنودها.\n\n" +
+                    "مش فيها عملاء ولا أصناف ولا أسعار ولا أرصدة — دي بيانات الشركة.\n\n" +
+                    "الملف بيتحفظ بره البرنامج (واتساب أو درايف)، وهو للقراءة مش للاستعادة.",
+            )
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("طلّعها") { _, _ -> shareDocs() }
+            .show()
+    }
+
+    /** بيطلّع الملف في الخلفية، وبعدين يفتح المشاركة. لو مفيش مستندات: رسالة، ومفيش ملف. */
+    private fun shareDocs() {
+        if (busy) return
+        busy = true
+        status.text = "بيجهّز النسخة…"
+        Thread {
+            var file: java.io.File? = null
+            var counts: BackupStore.MemberDocs? = null
+            var error: String? = null
+            try {
+                val db = AndroidDb.get(this)
+                val target = java.io.File(
+                    ShareCache.dir(this),
+                    "member-docs-" + CairoTime.fileNameStamp() + ".json",
+                )
+                target.outputStream().use { out ->
+                    val result = db.exportMemberDocuments(StoreInfo.deviceMemberId(this), out)
+                    counts = result.first
+                    error = result.second
+                }
+                if (error == null) file = target else target.delete()
+            } catch (e: Throwable) {
+                error = "حصل خطأ: ${e.message}"
+            }
+            runOnUiThread {
+                busy = false
+                val ready = file
+                val done = counts
+                if (ready == null || done == null) {
+                    status.text = error ?: "مش قادر أطلّع النسخة."
+                    return@runOnUiThread
+                }
+                status.text = "النسخة جاهزة: ${done.invoices} فاتورة و${done.vouchers} سند."
+                sendFile(ready)
+            }
+        }.start()
+    }
+
+    /** المشاركة من `cache/share/` بس — الـFileProvider مش بيدّي أي ملف تاني في التطبيق. */
+    private fun sendFile(file: java.io.File) {
+        try {
+            val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.files", file)
+            val i = Intent(Intent.ACTION_SEND).apply {
+                type = "application/json"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, "مستنداتي")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(i, "خد نسخة من شغلك"))
+        } catch (e: Throwable) {
+            android.widget.Toast.makeText(
+                this,
+                "المشاركة فشلت: " + (e.message ?: e.javaClass.simpleName),
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
+        }
     }
 
     /** النتيجة على الخيط الرئيسي: نجاح ⇒ الرئيسية، فشل ⇒ رسالة واحدة. */

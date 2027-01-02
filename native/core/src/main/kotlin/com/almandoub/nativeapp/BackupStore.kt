@@ -5582,6 +5582,132 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         return null
     }
 
+    /** خلية رقمية من نتيجة استعلام: صفر لو فاضية، ومقرّبة زي باقي الأرقام. */
+    private fun cellNum(v: Any?): Double = Money.round2((v as? Number)?.toDouble() ?: 0.0)
+
+    /** نتيجة تصدير مستندات العضو: كام فاتورة وكام سند طلعوا في الملف. */
+    data class MemberDocs(val invoices: Int, val vouchers: Int) {
+        val total: Int get() = invoices + vouchers
+    }
+
+    /**
+     * **نسخة العضو من شغله** (٢ يناير ٢٠٢٧): مستنداته هو بس — الفواتير اللي كتبها أو اللي هو مندوبها
+     * (`created_by` أو `rep_id`)، والسندات اللي كتبها، وبنود فواتيره.
+     *
+     * **مش نسخة الشركة**: مفيش عملاء ولا أصناف ولا قوايم أسعار ولا أرصدة ولا إعدادات — دي ملك صاحب
+     * الحساب، والنسخة الكاملة بتطلع من شاشة النسخ الاحتياطي. والملف **مش للاستعادة**: شكله
+     * `_kind = "member-documents"` عشان اللي يفتحه يعرف إنه مستخرج مش نسخة.
+     *
+     * العضو اللي اتشال صفّه من `members` ومستنداته لسه باسم معرّفه، فالتصدير شغال ليه برضه.
+     *
+     * @return (العدد، رسالة الرفض) — واحد منهم بس.
+     */
+    fun exportMemberDocuments(memberId: String?, out: OutputStream): Pair<MemberDocs?, String?> {
+        val me = memberId?.trim()
+        if (me.isNullOrBlank()) return null to "مفيش عضو مربوط على الجهاز ده."
+        val member = members().firstOrNull { it.id == me }
+        if (member != null && member.roleKey == Role.OWNER.key) {
+            return null to "دي مستندات صاحب الحساب — نسخة الشركة بتطلع من شاشة النسخ الاحتياطي."
+        }
+        val invoices = sql.query(
+            "SELECT id, COALESCE(number,''), COALESCE(type,''), COALESCE(party_name,''), COALESCE(created_at,'')," +
+                " COALESCE(subtotal,0), COALESCE(discount,0), COALESCE(extra_charges,0), COALESCE(total,0)," +
+                " COALESCE(tax_amount,0), COALESCE(paid,0), COALESCE(notes,''), COALESCE(rep_name,'')," +
+                " COALESCE(commission_rate,0), COALESCE(commission_amount,0), COALESCE(footer_note,'')" +
+                " FROM invoices WHERE COALESCE(kept,1) = 1 AND (created_by = ? OR rep_id = ?)" +
+                " ORDER BY COALESCE(created_ms,0), id",
+            listOf(me, me),
+        )
+        val vouchers = sql.query(
+            "SELECT p.id, COALESCE(p.number,''), COALESCE(p.created_at,''), COALESCE(p.amount,0)," +
+                " COALESCE(p.method,''), COALESCE(p.direction,''), COALESCE(pt.name,'')" +
+                " FROM payments p LEFT JOIN parties pt ON pt.id = p.party_id WHERE p.created_by = ?" +
+                " ORDER BY COALESCE(p.created_ms,0), p.id",
+            listOf(me),
+        )
+        if (invoices.isEmpty() && vouchers.isEmpty()) {
+            return null to "مفيش مستندات باسمك على الجهاز ده — مفيش حاجة تطلع."
+        }
+        val root = JSONObject()
+        root.put("_kind", "member-documents")
+        root.put("_note", "نسخة من مستندات العضو بس — مش نسخة احتياطية للشركة، وما تتركبش كاستعادة.")
+        root.put("_generated_at", nowIso())
+        root.put(
+            "_member",
+            JSONObject().apply {
+                put("id", me)
+                put("name", member?.name ?: "")
+            },
+        )
+        val invArr = JSONArray()
+        for (r in invoices) {
+            val id = r[0] as String
+            val row = JSONObject()
+            row.put("id", id)
+            row.put("number", r[1] as? String ?: "")
+            row.put("type", r[2] as? String ?: "")
+            row.put("party_name", r[3] as? String ?: "")
+            row.put("created_at", r[4] as? String ?: "")
+            row.put("subtotal", cellNum(r[5]))
+            row.put("discount", cellNum(r[6]))
+            row.put("extra_charges", cellNum(r[7]))
+            row.put("total", cellNum(r[8]))
+            row.put("tax_amount", cellNum(r[9]))
+            row.put("paid", cellNum(r[10]))
+            row.put("notes", r[11] as? String ?: "")
+            row.put("rep_name", r[12] as? String ?: "")
+            row.put("commission_rate", cellNum(r[13]))
+            row.put("commission_amount", cellNum(r[14]))
+            row.put("footer_note", r[15] as? String ?: "")
+            val items = JSONArray()
+            for (it in sql.query(
+                "SELECT COALESCE(product_name,''), COALESCE(unit,''), COALESCE(qty,0), COALESCE(price,0)," +
+                    " COALESCE(total,0), COALESCE(discount_amount,0) FROM invoice_items" +
+                    " WHERE invoice_id = ? ORDER BY id",
+                listOf(id),
+            )) {
+                items.put(
+                    JSONObject().apply {
+                        put("product_name", it[0] as? String ?: "")
+                        put("unit", it[1] as? String ?: "")
+                        put("qty", cellNum(it[2]))
+                        put("price", cellNum(it[3]))
+                        put("total", cellNum(it[4]))
+                        put("discount_amount", cellNum(it[5]))
+                    },
+                )
+            }
+            row.put("items", items)
+            invArr.put(row)
+        }
+        val payArr = JSONArray()
+        for (r in vouchers) {
+            payArr.put(
+                JSONObject().apply {
+                    put("id", r[0] as String)
+                    put("number", r[1] as? String ?: "")
+                    put("created_at", r[2] as? String ?: "")
+                    put("amount", cellNum(r[3]))
+                    put("method", r[4] as? String ?: "")
+                    put("direction", r[5] as? String ?: "")
+                    put("party_name", r[6] as? String ?: "")
+                },
+            )
+        }
+        root.put("invoices", invArr)
+        root.put("vouchers", payArr)
+        root.put(
+            "_counts",
+            JSONObject().apply {
+                put("invoices", invArr.length())
+                put("vouchers", payArr.length())
+            },
+        )
+        out.write(root.toString(2).toByteArray(Charsets.UTF_8))
+        out.flush()
+        return MemberDocs(invArr.length(), payArr.length()) to null
+    }
+
     /** إزالة عضو — المالك بس، وما بيشيلش نفسه. */
     fun removeMember(actor: Role, id: String, isSelf: Boolean): String? {
         if (!canRemoveMember(actor, isSelf)) return "إزالة الأعضاء لصاحب الحساب بس، وما بيشيلش نفسه."
