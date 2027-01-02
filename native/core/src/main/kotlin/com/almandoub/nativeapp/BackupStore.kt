@@ -5130,9 +5130,16 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             val total = (r[3] as? Number)?.toDouble() ?: 0.0
             val effect = (r[4] as? Number)?.toDouble() ?: 0.0
             val cash = (r[6] as? Number)?.toDouble() ?: 0.0
-            // **الضريبة على مستندات الكشف**: مجموع اللي محفوظ على كل مستند، مش محسوب بنسبة النهاردة.
-            taxTotal += (r[7] as? Number)?.toDouble() ?: 0.0
             val isReturn = type == "sale_return" || type == "purchase_return"
+            // **الضريبة على مستندات الكشف** (٢ يناير ٢٠٢٧ — عيب ٤٦ و٤٧): الضريبة المحفوظة على كل
+            // مستند (مش محسوبة بنسبة النهاردة)، **وبس اللي جوه الفترة** — قبل كده كانت بتتجمع من
+            // كل مستندات الطرف، فكشف شهر بيوري ضريبة العمر كله جنب «إجمالي مدين (الفترة)».
+            // **ومرتجع البيع/الشراء بيقلّل الضريبة** زي ما `totals()` بيعمل (`tax = بيع − مرتجع`).
+            val insidePeriod = (from == null || iso >= from) && (to == null || iso <= to)
+            if (insidePeriod) {
+                val t = (r[7] as? Number)?.toDouble() ?: 0.0
+                taxTotal += if (isReturn) -t else t
+            }
             // **مرتجع بكاش: سطرين زي الويب بالحرف** — المستند بقيمته، و«ردّ كاش مرتجع» بالكاش.
             // مجموعهما نفس أثر المستند، فمافيش رقم بيتغيّر؛ بس صاحب المحل بيشوف بعينه إنه رجّع كاش.
             if (isReturn && cash > 0) {
@@ -5614,6 +5621,11 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             val rowCompany = row.optString("company_id", "").ifBlank { DEFAULT_COMPANY_ID }
             if (rowCompany != companyId()) { other++; continue }
             if (!SyncMerge.take(SyncMerge.stampOf(row), localStampOf(local, id))) { skipped++; continue }
+            // **الصف بيتكتب في الشرائح زي أي حفظ عادي** (عيب ٥٧): `storeRow` بتكتب في جدول
+            // القراءة بس، والشرائح هي مصدر النسخة الاحتياطية وإعادة البناء. من غير السطر ده
+            // الصف المدمج كان بيضيع من أول ملف نسخة يطلع من الجهاز، وأي إعادة بناء من الشرائح
+            // بتمسحه هو ورصيده. نفس ترتيب `saveParty`: الشرائح الأول، وبعدها الجدول.
+            putFileRow(exportTable, row, id)
             storeRow(exportTable, row)
             applied++
             if (local == "parties") touchedParties.add(id) else touchedItems.add(id)
@@ -5629,6 +5641,19 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         }
         if (touchedItems.isNotEmpty()) recomputeStock(touchedItems)
         return MergeStats(exportTable, applied, skipped, other)
+    }
+
+    /**
+     * **صف في شرائح الملف**: يستبدل صف بنفس المعرّف لو موجود، وإلا بيضيفه في آخر الجدول.
+     * الشرائح هي اللي بتتصدّر مع النسخة وبيتبنى منها الجدول — فأي كتابة في الجدول لازم تعدّي منها.
+     */
+    private fun putFileRow(table: String, row: JSONObject, id: String) {
+        val seq = chunkOf(table, id)
+        if (seq != null) {
+            rewriteRows(table, { it.optString("id") == id }, listOf(row), setOf(seq))
+        } else {
+            appendRow(table, row)
+        }
     }
 
     /** ختم الصف المحلي، أو صفر لو مش موجود (يعني أي صف جاي أحدث منه). */
