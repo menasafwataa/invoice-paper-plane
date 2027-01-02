@@ -30,6 +30,9 @@ class ChequesActivity : ChildActivity() {
     private val ids = ArrayList<String>()
     private val kinds = ArrayList<String>()
     private var filter: String? = null
+
+    /** صف تابات الحالة — بنعيد بناءه عشان المختار يبان. */
+    private var chipsRow: LinearLayout? = null
     private val pageSize = 50
     private var loading = false
     private var exhausted = false
@@ -41,10 +44,9 @@ class ChequesActivity : ChildActivity() {
         super.onCreate(savedInstanceState)
         // **البوابة الأول** (قرار مينا، ١ يناير ٢٠٢٧): «الشيكات» مدفوعة + صلاحية «الشيكات»، زي
         // البرنامج القديم بالحرف. قبل أي قراءة من القاعدة، فالشاشة ما بتلمسش بيانات لغير المدفوع.
-        if (!PaidGate.check(this, PaidFeature.CHEQUES)) {
-            finish()
-            return
-        }
+        // **بعد ما يقفل الرسالة** — قبل كده كانت `finish()` بتقفل النافذة معاها فيبان كأن
+        // الزرار مابيفتحش حاجة خالص.
+        if (!PaidGate.check(this, PaidFeature.CHEQUES) { finish() }) return
         // **بوابة الدور**: الشاشة دي للي معاه المفتاح بس.
         if (StoreInfo.blocked(this, "cheques", "الشيكات")) return
         try {
@@ -99,16 +101,8 @@ class ChequesActivity : ChildActivity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setPadding(dp(8), dp(4), dp(8), dp(4))
         }
-        for ((key, label) in listOf(
-            null to "الكل", ChequeStore.PENDING to "معلّق", ChequeStore.COLLECTED to "محصّل",
-            ChequeStore.RETURNED to "مرتجع", ChequeStore.CANCELLED to "ملغي",
-        )) {
-            val b = Tokens.action(this, label, primary = false).apply {
-                textSize = Tokens.small
-                setOnClickListener { filter = key; reset() }
-            }
-            chips.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(2); marginEnd = dp(2) })
-        }
+        chipsRow = chips
+        paintChips()
         root.addView(chips)
 
         list = ListView(this).apply { setBackgroundColor(android.graphics.Color.TRANSPARENT); divider = null; dividerHeight = 0 }
@@ -222,6 +216,28 @@ class ChequesActivity : ChildActivity() {
                 }
             }
         }.start()
+    }
+
+    /** **التاب المختار بيبان** (٢ يناير ٢٠٢٧): كل الأزرار كانت بنفس الشكل، فالمستخدم ما يعرفش
+     *  هو بيفلتر على إيه. المختار بقى تركواز مليان، والباقي إطار. */
+    private fun paintChips() {
+        val row = chipsRow ?: return
+        row.removeAllViews()
+        for ((key, label) in listOf(
+            null to "الكل", ChequeStore.PENDING to "معلّق", ChequeStore.COLLECTED to "محصّل",
+            ChequeStore.RETURNED to "مرتجع", ChequeStore.CANCELLED to "ملغي",
+        )) {
+            val b = Tokens.action(this, label, primary = key == filter).apply {
+                textSize = Tokens.small
+                setOnClickListener {
+                    if (filter == key) return@setOnClickListener
+                    filter = key
+                    paintChips()
+                    reset()
+                }
+            }
+            row.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(2); marginEnd = dp(2) })
+        }
     }
 
     private fun statusColor(status: String): Int = when (status) {

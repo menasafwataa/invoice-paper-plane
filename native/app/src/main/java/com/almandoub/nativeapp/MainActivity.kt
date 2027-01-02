@@ -623,9 +623,8 @@ class MainActivity : Activity() {
         })
         // **زيارات اليوم**: نفس شاشة الزيارات بفلتر «النهاردة» (today=true).
         if (StoreInfo.can(this, "visits")) {
-            barViews.add(actionTile("زيارات اليوم", R.drawable.ic_calendar, Tokens.info, Tokens.skyDark) {
-                startActivity(Intent(this, VisitsActivity::class.java).putExtra("today", true))
-            })
+            // **«زيارات اليوم» اتشالت** (٢ يناير ٢٠٢٧): شاشة «الزيارات» نفسها فيها فلتر
+            // باليوم/الأسبوع/الشهر، فالبلاطة التانية كانت تكرار لنفس الشاشة.
         }
         if (StoreInfo.can(this, "settings")) {
             barViews.add(actionTile("الإعدادات", R.drawable.ic_settings, Tokens.accentDark, Tokens.navy1) {

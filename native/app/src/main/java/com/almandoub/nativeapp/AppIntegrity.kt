@@ -20,7 +20,11 @@ object AppIntegrity {
         cached?.let { return it }
         val actual = signatures(ctx)
         val expected = try {
-            BuildConfig.CERT_SHA256
+            // **بيلد اختبار**: البصمة الرسمية + بصمة توقيع البيلدات التجريبية (من متغيّر البناء).
+            // في بيلد الإصدار `TEST_BUILD` = false فالحقل التاني بيتجاهل والتوقيع يفضل صارم.
+            val official = BuildConfig.CERT_SHA256
+            val test = if (BuildConfig.TEST_BUILD) BuildConfig.TEST_CERT_SHA256 else ""
+            listOf(official, test).filter { it.isNotBlank() }.joinToString(",")
         } catch (e: Throwable) {
             ""
         }

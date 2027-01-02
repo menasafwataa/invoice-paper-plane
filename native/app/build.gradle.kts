@@ -100,6 +100,13 @@ android {
     }
     defaultConfig {
         buildConfigField("String", "CERT_SHA256", "\"" + certSha256() + "\"")
+        // **بيلد اختبار بس**: بيقبل بصمة إضافية (توقيع البيلدات اللي بتوصل لمينا) — والشرط
+        // مربوط بمتغيّر بناء، مش بعلامة في الكود. بيلد الإصدار ما بيتمررش له المتغيّر ده،
+        // فالتوقيع الرسمي يفضل صارم زي ما هو. (٢ يناير ٢٠٢٧)
+        val testBuild = (project.findProperty("almandoub.testBuild") as String?)?.toBoolean() ?: false
+        val testCert = (project.findProperty("almandoub.testCertSha256") as String?)?.trim().orEmpty()
+        buildConfigField("boolean", "TEST_BUILD", testBuild.toString())
+        buildConfigField("String", "TEST_CERT_SHA256", "\"" + testCert + "\"")
     }
 
     testOptions {

@@ -10,7 +10,7 @@ import android.content.Intent
 object PaidGate {
 
     /** `true` = مكمّل. `false` = اتعرض السبب والتنفيذ بيقف هنا. */
-    fun check(activity: Activity, feature: PaidFeature): Boolean {
+    fun check(activity: Activity, feature: PaidFeature, onDenied: (() -> Unit)? = null): Boolean {
         // **النسخة الأصلية الأول**: نسخة معاد بناؤها ما بتفتحش ميزة مدفوعة حتى لو الترخيص سليم.
         val integrity = AppIntegrity.state(activity)
         if (!Integrity.allowsPaid(integrity)) {
@@ -18,6 +18,7 @@ object PaidGate {
                 .setTitle("النسخة مش أصلية")
                 .setMessage(AppIntegrity.message(integrity) ?: "النسخة دي مش موقّعة بمفتاح المندوب.")
                 .setNegativeButton("تمام", null)
+                .setOnDismissListener { onDenied?.invoke() }
                 .show()
             return false
         }
@@ -34,6 +35,9 @@ object PaidGate {
                 activity.startActivity(Intent(activity, SettingsActivity::class.java))
             }
         }
+        // **ممنوع القفل الساكت** (٢ يناير ٢٠٢٧): الشاشات اللي بتقفل نفسها بعد الرفض كانت بتقفل
+        // النافذة معاها، فالمستخدم يدوس ومالوش أي تفسير. `onDenied` بيتنادى بعد ما يقفل الرسالة.
+        builder.setOnDismissListener { onDenied?.invoke() }
         builder.show()
         return false
     }
