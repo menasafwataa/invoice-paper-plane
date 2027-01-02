@@ -17,7 +17,8 @@
     "privacy:build": "node scripts/privacy-html.mjs",
     "privacy:check": "node scripts/privacy-html.mjs --check",
     "permissions:build": "node scripts/permission-catalog.mjs",
-    "permissions:check": "node scripts/permission-catalog.mjs --check"
+    "permissions:check": "node scripts/permission-catalog.mjs --check",
+    "privacy:guard": "node scripts/privacy-guard.mjs"
   },
   "overrides": {
     "rolldown": "1.2.1"
