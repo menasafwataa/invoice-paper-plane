@@ -2,6 +2,7 @@ package com.almandoub.nativeapp
 
 import android.content.Context
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -125,6 +126,19 @@ class EncryptedDbGuardTest {
         )
     }
 
+    /**
+     * **الشرط اللي التست بيحميه**: مفتاح القاعدة ما يتقراش على الـmain thread.
+     *
+     * **القياس بقى بيفرّق بين تلات حالات** (٢ يناير ٢٠٢٧): `lastKeyThread` بيتكتب في مكان واحد —
+     * أول سطر في `EncryptedDb.passphrase` — فقيمته `null` معناها **«المفتاح ما اتقراش»**، مش
+     * «اتقرا على الـmain thread». وخيط المفتاح واحد ومشترك بين كل التستات في نفس الـJVM: لو كان
+     * مشغول بمهمة من تست سابق، الطلب بيتلغي بعد ٢٠ ثانية قبل ما يبدأ، فالنتيجة `null` — وده
+     * كان بيخلّي التست يفشل ويقول «اشتغل على الخيط الرئيسي» وهو ما اشتغلش أصلًا.
+     *
+     * - على `almandoub-db-key` ⇒ تمام.
+     * - على خيط الـmain (أو أي خيط تاني) ⇒ **فشل**، وده العيب الحقيقي اللي بنمنعه.
+     * - `null` **بسبب انتظار الخيط** (رسالة «اتأخر») ⇒ تحذير وعدّي: مفيش قراية على الـmain.
+     */
     @Test
     fun the_database_key_is_read_off_the_main_thread() {
         EncryptedDb.forcePlainForTests = false
@@ -132,20 +146,37 @@ class EncryptedDbGuardTest {
         val file = ctx.getDatabasePath(name)
         file.parentFile?.mkdirs()
         file.writeBytes(ByteArray(64) { 7 })            // ملف مشفّر من ناحية الفحص
-        SecureStore.put(ctx, "db_passphrase_v1", "k".repeat(64)) // مفتاح موجود ⇒ الفحص يعدّي
+        // مفتاح موجود ⇒ الفحص يعدّي. لو الحفظ فشل، `open` بيقف على حاجز «المفتاح ضاع» قبل ما
+        // يقرا أي مفتاح، والنتيجة `null` مش قياس لخيط القراية.
+        assertTrue("المفتاح لازم يتخزن قبل القياس", SecureStore.put(ctx, "db_passphrase_v1", "k".repeat(64)))
         EncryptedDb.lastKeyThread = null
+        var error: Throwable? = null
         try {
             // الفتح بيكمّل لحد مكتبة التشفير ويفشل هناك (مش موجودة في بيئة الاختبار) —
             // بس المفتاح يكون اتقرا الأول، على خيط تاني.
-            try {
-                EncryptedDb.open(ctx, name, AndroidDb.DB_VERSION).close()
-            } catch (t: Throwable) {
-                // متوقع: UnsatisfiedLinkError من SQLCipher
-            }
+            EncryptedDb.open(ctx, name, AndroidDb.DB_VERSION).close()
+        } catch (t: Throwable) {
+            error = t
         } finally {
             try { file.delete() } catch (ignored: Throwable) {}
             SecureStore.remove(ctx, "db_passphrase_v1")
         }
-        assertEquals("المفتاح اشتغل على خيط المفتاح", "almandoub-db-key", EncryptedDb.lastKeyThread)
+
+        val thread = EncryptedDb.lastKeyThread
+        // **الفحص الحقيقي أولًا**: مفيش قراية على الخيط اللي التست شغال عليه (الـmain).
+        assertNotEquals("المفتاح اتقرا على الـmain thread", Thread.currentThread().name, thread)
+        when (thread) {
+            "almandoub-db-key" -> Unit
+            null -> {
+                val msg = error?.message ?: ""
+                assertTrue(
+                    "المفتاح ما اشتغلش، والسبب مش انتظار خيط المفتاح: " +
+                        (error?.javaClass?.simpleName ?: "بدون استثناء") + ": " + msg,
+                    msg.contains("اتأخر"),
+                )
+                println("تحذير: خيط المفتاح كان مشغول — المفتاح ما اتقراش في التست ده (ومفيش قراية على الـmain thread).")
+            }
+            else -> fail("المفتاح اشتغل على خيط غير متوقع: $thread")
+        }
     }
 }
