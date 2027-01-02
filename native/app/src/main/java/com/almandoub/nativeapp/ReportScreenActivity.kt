@@ -69,6 +69,16 @@ class ReportScreenActivity : ChildActivity() {
             finish()
             return
         }
+        // **`profits`**: التقرير مجاني، بس «صافي الربح» بيتقفل بمفتاح الأرباح — مش بـ`reports`.
+        if (kind == Reports.Kind.PROFIT && !StoreInfo.can(this, "profits")) {
+            Tokens.dialog(this)
+                .setTitle("مقفولة لدورك")
+                .setMessage("الأرباح مقفولة لدورك — صاحب الحساب اللي يفتحها من الفريق والصلاحيات.")
+                .setNegativeButton("تمام", null)
+                .show()
+            finish()
+            return
+        }
         try {
             buildUi()
         } catch (e: Throwable) {

@@ -64,7 +64,8 @@ class CustodyActivity : ChildActivity() {
             textSize = Tokens.caption
             setTextColor(Tokens.textMuted)
         })
-        root.addView(Tokens.action(this, "+ تسليم / تسوية", primary = true).apply {
+        // **`cashbox_move`**: الصرف والإيداع في الخزنة مفتاح لوحده — الشاشة تفتح، والحركة لأ.
+        if (StoreInfo.can(this, "cashbox_move")) root.addView(Tokens.action(this, "+ تسليم / تسوية", primary = true).apply {
             setOnClickListener { editMovement(null) }
         })
         // **بحث العهدة**: اسم المندوب · المبلغ · الملاحظة · التاريخ.

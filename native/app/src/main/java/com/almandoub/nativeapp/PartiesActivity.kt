@@ -41,6 +41,8 @@ class PartiesActivity : ChildActivity() {
     private var partyFilter = BackupStore.PartyFilter(hideZero = true)
     private var filterChip: TextView? = null
     private var filterRestored = false
+    /** **`party_balances`**: الأرصدة في القايمة وفي الكشف بتظهر بس للي مسموح له. */
+    private var showBalances = true
     private val pageSize = 50
     private val t0 = SystemClock.uptimeMillis()
 
@@ -49,12 +51,18 @@ class PartiesActivity : ChildActivity() {
         // **نوع الطرف من النداء**: بلاطة «العملاء» وبلاطة «الموردين» بيفتحوا نفس الشاشة
         // على نوعها — شاشة واحدة ومنطق واحد، والفرق في الفلتر بس.
         intent.getStringExtra("kind")?.let { k -> if (k == "customer" || k == "supplier") kind = k }
+        // **فتح على الموردين بمفتاحهم**: الشاشة بتقفل برسالة بدل ما تفتح فاضية.
+        if (kind == "supplier" && StoreInfo.blocked(this, "suppliers", "الموردين")) return
         try { buildUi() } catch (e: Throwable) {
             setContentView(TextView(this).apply { text = "خطأ: ${e.message}"; setPadding(24, 48, 24, 24) })
         }
     }
 
     private fun buildUi() {
+        showBalances = StoreInfo.can(this, "party_balances")
+        // **`suppliers`**: تبويب الموردين مقفول على اللي مش مسموح له، والفتح المباشر على
+        // نوع «مورد» بيقفل الشاشة برسالة — مش يفتح بقايمة فاضية.
+        val maySuppliers = StoreInfo.can(this, "suppliers")
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -73,7 +81,7 @@ class PartiesActivity : ChildActivity() {
         suppliersBtn.setOnClickListener { switchKind("supplier") }
         fun weight(v: View) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(4, 0, 4, 0) }
         tabs.addView(customersBtn, weight(customersBtn))
-        tabs.addView(suppliersBtn, weight(suppliersBtn))
+        if (maySuppliers) tabs.addView(suppliersBtn, weight(suppliersBtn))
         tabs.addView(Tokens.action(this, "+ جديد").apply {
             text = "+ جديد"
             setOnClickListener { addParty() }
@@ -103,7 +111,8 @@ class PartiesActivity : ChildActivity() {
         shareSheet.setOnClickListener { outputSummary(share = true) }
         sheetRow.addView(printSheet, half(printSheet))
         sheetRow.addView(shareSheet, half(shareSheet))
-        root.addView(sheetRow)
+        // **كشف الحسابات** ورقة أرصدة — بتختفي مع المفتاح، والطباعة ما بتطبعش أرقام مخفية.
+        if (showBalances) root.addView(sheetRow)
 
         // **زرار الفلتر**: بيكتب الفلتر الشغّال، ودوسه بيفتح الاختيارات. الفلترة والترتيب في SQL.
         val chip = TextView(this).apply {
@@ -144,7 +153,7 @@ class PartiesActivity : ChildActivity() {
                 }
                 val parts = lines[position].split("\u0001")
                 val name = parts.getOrNull(0).orEmpty()
-                val money = parts.getOrNull(1).orEmpty()
+                val money = if (showBalances) parts.getOrNull(1).orEmpty() else "—"
                 val nameView = TextView(this@PartiesActivity).apply {
                     text = name
                     textSize = Tokens.body
@@ -412,7 +421,11 @@ class PartiesActivity : ChildActivity() {
                 }
                 updateFilterChip()
                 val label = if (k == "customer") "عملاء" else "موردين"
-                stats.text = "$label: ${totals.second} · إجمالي الأرصدة ${Tokens.money(totals.first)}"
+                stats.text = if (showBalances) {
+                    "$label: ${totals.second} · إجمالي الأرصدة ${Tokens.money(totals.first)}"
+                } else {
+                    "$label: ${totals.second} · الأرصدة مقفولة لدورك"
+                }
                 if (lines.isEmpty()) {
                     // **الفرق بين «مفيش ولا واحد» و«الفلتر مخفي اللي رصيدهم صفر»** (٢ يناير ٢٠٢٧):
                     // الشاشة الفاضية كانت بتقول «مفيش نتايج للفلتر» في الحالتين، فالمستخدم ما

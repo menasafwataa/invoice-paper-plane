@@ -27,6 +27,8 @@ class WarehousesActivity : ChildActivity() {
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
+        // **`warehouses`**: شاشة المخازن مفتاحها لوحدها — «المخزون» مش معناها «المخازن».
+        if (StoreInfo.blocked(this, "warehouses", "المخازن")) return
         try {
             buildUi()
         } catch (e: Throwable) {
@@ -203,6 +205,8 @@ class WarehousesActivity : ChildActivity() {
                 orientation = LinearLayout.HORIZONTAL
                 layoutDirection = View.LAYOUT_DIRECTION_RTL
             }
+            // **`stock_transfer`**: تنفيذ التحويل هو اللي بينقل رصيد — مش مجرد إنشاء طلب.
+            if (StoreInfo.can(this@WarehousesActivity, "stock_transfer")) {
             actions.addView(Tokens.action(this@WarehousesActivity, "نفّذ", primary = true).apply {
                 setOnClickListener {
                     val err = store.executeTransfer(t.id)
@@ -210,6 +214,7 @@ class WarehousesActivity : ChildActivity() {
                     refresh()
                 }
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
+            }
             actions.addView(Tokens.action(this@WarehousesActivity, "إلغاء").apply {
                 setOnClickListener {
                     toast(store.cancelTransfer(t.id) ?: "اتلغى الطلب")

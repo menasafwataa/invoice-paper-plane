@@ -288,6 +288,17 @@ class NewInvoiceActivity : ChildActivity() {
                 if (t in setOf("cash_sale", "credit_sale", "purchase", "purchase_return", "sale_return")) type = t
             }
         }
+        // **بوابة النوع**: عمل فاتورة بيع · مرتجع بيع · فاتورة شراء · مرتجع شراء — كل واحد بمفتاحه.
+        // الفتح من بلاطة أو من أي مكان بيعدي من هنا، مش من البلاطة بس.
+        if (invoiceId == null) {
+            val (typeKey, typeLabel) = when (type) {
+                "purchase" -> "purchase_invoices" to "فاتورة شراء"
+                "purchase_return" -> "purchase_returns" to "مرتجع شراء"
+                "sale_return" -> "sale_returns" to "مرتجع بيع"
+                else -> "invoice_create" to "فاتورة بيع"
+            }
+            if (StoreInfo.blocked(this, typeKey, typeLabel)) return
+        }
         // **بيع سريع**: نقدي + منتقي الصنف بيفتح لوحده بعد ما القاعدة تجهز — من غير دوسة زيادة.
         quickSale = invoiceId == null && intent.getBooleanExtra("quick", false)
         // **نسخ فاتورة**: نفس البنود والطرف، بس مستند جديد — من غير رقم ولا إجمالي ولا تاريخ محفوظ.
@@ -631,7 +642,10 @@ class NewInvoiceActivity : ChildActivity() {
                 footerNote.requestFocus()
             }
         })
-        tools.add(InvoiceBottomBar.Tool("استعلام سعر", R.drawable.ic_search_price) { priceQueryPick() })
+        // **`purchase_cost`**: استعلام السعر بيكشف أسعار الشراء والتكلفة.
+        if (StoreInfo.can(this, "purchase_cost")) {
+            tools.add(InvoiceBottomBar.Tool("استعلام سعر", R.drawable.ic_search_price) { priceQueryPick() })
+        }
         if (!isReturn(type)) {
             tools.add(InvoiceBottomBar.Tool("نسخ لفاتورة", R.drawable.ic_copy) { copyLines() })
         }
@@ -1706,6 +1720,11 @@ class NewInvoiceActivity : ChildActivity() {
         row.addView(qtyBox, LinearLayout.LayoutParams(dp(70), ViewGroup.LayoutParams.WRAP_CONTENT))
         val priceView = Tokens.field(this).apply {
             id = View.generateViewId()
+            // **`price_edit`**: اللي مش مسموح له بتعديل سعر البيع ياخد سعر القايمة وما يغيّرش فيه.
+            if (!StoreInfo.can(this@NewInvoiceActivity, "price_edit")) {
+                isEnabled = false
+                setTextColor(Tokens.textMuted)
+            }
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             // **صيغة واحدة للأرقام في البرنامج**: 6,240.00 مش 6240.0.
             setText(if (price == 0.0) "" else Paper.amount(price))
@@ -1791,6 +1810,8 @@ class NewInvoiceActivity : ChildActivity() {
         // **استعلام السطر**: دوسة تظهر التكلفة والمكسب (بيع) أو آخر سعر من المورد (شراء)،
         // ودوسة تانية تخفيها وترجّع السطر نضيف.
         val costBtn = Tokens.chip(this, "استعلام", tappable = true).apply {
+            // **`purchase_cost`**: التكلفة والمكسب على السطر بيتقفلوا مع المفتاح.
+            if (!StoreInfo.can(this@NewInvoiceActivity, "purchase_cost")) visibility = View.GONE
             setOnClickListener {
                 val r = holder ?: return@setOnClickListener
                 r.costShown = !r.costShown

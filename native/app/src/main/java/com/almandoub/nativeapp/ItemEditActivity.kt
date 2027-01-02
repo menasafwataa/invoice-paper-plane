@@ -178,6 +178,17 @@ class ItemEditActivity : ChildActivity() {
 
         salePrice = field(root, "سعر البيع")
         costPrice = field(root, "سعر التكلفة")
+        // **`price_edit`**: اللي مش مسموح له بتعديل سعر البيع يشوفه ومش يغيّره.
+        if (!StoreInfo.can(this, "price_edit")) {
+            salePrice.isEnabled = false
+            salePrice.setTextColor(Tokens.textMuted)
+        }
+        // **`purchase_cost`**: سعر التكلفة يتخبى على اللي مش مسموح له — والقيمة زي ما هي،
+        // فالحفظ ما بيصفّرش التكلفة (الخانة مقفولة مش فاضية).
+        if (!StoreInfo.can(this, "purchase_cost")) {
+            costPrice.isEnabled = false
+            costPrice.setTextColor(Tokens.textMuted)
+        }
         minQty = field(root, "حد الطلب")
         // **الرصيد للقراءة بس** (قرار مينا ١٧ ديسمبر): أي تغيير في المخزون يمر على «جرد»
         // ويسجّل حركة، عشان الرقم يبقى من مصدر واحد. الخانة بتعرض المخزّن ومش بتتعدّل.
@@ -203,7 +214,8 @@ class ItemEditActivity : ChildActivity() {
             root.addView(stopBtn)
             paintStop()
         }
-        if (itemId != null && StoreInfo.canDelete(this)) {
+        // **`products`**: حذف الصنف تابع لمفتاح الأصناف، مش مفتاح الفواتير.
+        if (itemId != null && StoreInfo.can(this, "products")) {
             root.addView(Tokens.action(this, "").apply {
                 text = "احذف الصنف"
                 setOnClickListener {

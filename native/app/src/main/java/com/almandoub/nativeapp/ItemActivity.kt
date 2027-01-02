@@ -191,12 +191,17 @@ class ItemActivity : ChildActivity() {
             }
         })
         // **استعلام السعر**: كل مرة اشترينا فيها الصنف من فواتير الشراء الفعلية، بأسعارها.
-        col.addView(Tokens.action(this, "").apply {
-            text = "استعلام السعر"
-            setOnClickListener { showPriceQuery(detail.id, detail.name) }
-        })
+        // **`purchase_cost`**: دي أسعار شراء وتكلفة — بتتقفل على اللي مش مسموح له.
+        if (StoreInfo.can(this, "purchase_cost")) {
+            col.addView(Tokens.action(this, "").apply {
+                text = "استعلام السعر"
+                setOnClickListener { showPriceQuery(detail.id, detail.name) }
+            })
+        }
 
         // **الجرد**: اكتب اللي عدّيته واعتمده، والكمية المخزّنة تبقى هي، مع حركة مسجّلة.
+        // **`stock_adjust`**: اعتماد الجرد بيكتب رصيد جديد — مفتاح لوحده، مش «المخزون».
+        if (StoreInfo.can(this, "stock_adjust")) {
         val countBox = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         countBox.addView(TextView(this).apply { text = "الكمية المعدودة"; textSize = 14f })
         val field = Tokens.field(this).apply {
@@ -229,6 +234,7 @@ class ItemActivity : ChildActivity() {
             }
         })
         col.addView(countBox)
+        }
 
         col.addView(title("الرصيد"))
         // **الرقم بشكل واحد**: نفس تفكيك الوحدات اللي في القايمة وسطر «المتاح» (`Paper.qtyWithUnits`)،

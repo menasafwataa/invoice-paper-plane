@@ -56,6 +56,8 @@ class ActivityLogActivity : ChildActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // **`audit`**: سجل النشاط بيوري كل حركة وكل مبلغ في البرنامج.
+        if (StoreInfo.blocked(this, "audit", "سجل النشاط")) return
         try {
             db = AndroidDb.get(this)
             buildUi()

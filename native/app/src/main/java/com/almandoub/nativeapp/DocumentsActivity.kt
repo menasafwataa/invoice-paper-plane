@@ -42,6 +42,10 @@ class DocumentsActivity : ChildActivity() {
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
+        // **بوابة الشاشة بنوعها**: الطلبات بـ`orders`، وعروض الأسعار بـ`price_lists` —
+        // نفس مفاتيح البلاطات، بس الشاشة نفسها مقفولة كمان (مش البلاطة بس).
+        val gateKey = if (kind == DocKind.ORDER) "orders" else "price_lists"
+        if (StoreInfo.blocked(this, gateKey, kind.label)) return
         try {
             buildUi()
         } catch (e: Throwable) {

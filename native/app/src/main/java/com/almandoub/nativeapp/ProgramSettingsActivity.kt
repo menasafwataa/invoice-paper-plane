@@ -256,7 +256,10 @@ class ProgramSettingsActivity : ChildActivity() {
 
         // **اطلب تفعيل بدوسة**: الرسالة جاهزة بالبصمة واسم المحل والرقم — من غير كتابة.
         val requestLine = TextView(this).apply { textSize = 14f; setPadding(8, 4, 8, 8) }
-        val request = Tokens.action(this, "اطلب تفعيل")
+        // **`activations`**: طلبات التفعيل مفتاح لوحدها.
+        val request = Tokens.action(this, "اطلب تفعيل").apply {
+            if (!StoreInfo.can(this@ProgramSettingsActivity, "activations")) visibility = View.GONE
+        }
         request.setOnClickListener {
             when (ActivationRequest.send(this, StoreInfo.name(this), StoreInfo.phone(this), fp)) {
                 ActivationRequest.Outcome.WhatsApp -> {
