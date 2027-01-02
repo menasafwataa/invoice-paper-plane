@@ -66,11 +66,7 @@ class BackupRestore(private val store: BackupStore, private val tmpDir: File) {
             // الصفوف اللي في `settings`/`roles`/`members` البرنامج بيولّدها بنفسه، وكانت
             // بترفض أي نسخة من برنامج تاني على جهاز جديد. لو على الجهاز فواتير، المقارنة
             // الكاملة بترجع زي ما هي (ما نفتحش باب استبدال شغل موجود بنسخة ناقصة).
-            val lost = if (device.count("invoices") == 0) {
-                BackupNumbers.lostFromBusiness(read.numbers, device)
-            } else {
-                BackupNumbers.lostFrom(read.numbers, device)
-            }
+            val lost = BackupNumbers.lostOnRestore(read.numbers, device)
             if (lost.isNotEmpty()) {
                 problems.add("الملف مش شايل جداول موجودة على الجهاز: " + lost.joinToString(" · "))
             }
