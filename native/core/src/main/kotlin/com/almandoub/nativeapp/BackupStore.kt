@@ -5439,7 +5439,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         if (!capabilities(actor).manageTeam) return "تغيير وظيفة العضو لصاحب الحساب بس."
         val m = members().firstOrNull { it.id == memberId } ?: return "العضو مش موجود."
         if (m.roleKey == "owner") return "صاحب الحساب ما بيتغيّرش."
-        if (nextKey == "owner") return "الملكية بتتنقل من زر «نقل الملكية»، مش بتغيير الوظيفة."
+        if (nextKey == "owner") {
+            return "الملكية بتتنقل من شاشة المستخدمين ← «نقل الملكية»، مش بتغيير الوظيفة."
+        }
         val target = roles().firstOrNull { it.key == nextKey } ?: return "الوظيفة مش موجودة."
         sql.exec("UPDATE members SET role = ? WHERE id = ?", listOf(nextKey, memberId))
         logAdd("member-$memberId", "member", "تغيير وظيفة", "الوظيفة", m.roleName, target.name)
@@ -5517,14 +5519,14 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
 
     /**
      * تغيير الوظيفة — **المالك بس**. المفتاح لازم يكون في جدول `roles`، وصاحب الحساب محمي،
-     * والملكية بتتنقل من زر «نقل الملكية» مش من هنا.
+     * والملكية بتتنقل من شاشة المستخدمين ← «نقل الملكية» مش من هنا.
      */
     fun setMemberRole(actor: Role, id: String, nextKey: String): String? {
         val m = members().firstOrNull { it.id == id } ?: return "العضو مش موجود."
         if (roles().none { it.key == nextKey }) return "الوظيفة مش موجودة."
         if (actor != Role.OWNER) return "تغيير الأدوار لصاحب الحساب بس."
         if (m.roleKey == Role.OWNER.key || nextKey == Role.OWNER.key) {
-            return "الملكية بتتنقل من زر «نقل الملكية»، مش بتغيير الدور."
+            return "الملكية بتتنقل من شاشة المستخدمين ← «نقل الملكية»، مش بتغيير الدور."
         }
         sql.exec("UPDATE members SET role = ? WHERE id = ?", listOf(nextKey, id))
         // **دي اللي الشاشة بتناديها فعلًا** — كانت بلا سجل وبلا تصفير كاش.
@@ -5540,6 +5542,42 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         sql.exec("UPDATE members SET locked = ? WHERE id = ?", listOf(if (locked) 1 else 0, id))
         // **القفل بيمنع الدخول بالكود** — أثر في السجل وختم يتفضّي الكاش.
         logAdd("member-$id", "member", if (locked) "قفل" else "فتح", "عضو", target.name, null)
+        bumpPermissionStamp()
+        return null
+    }
+
+    /**
+     * **نقل الملكية** (٢ يناير ٢٠٢٧): من عضو مالك لعضو تاني، وبرقم صاحب الحساب.
+     *
+     * الرسايل في الكود كانت بتقول «الملكية بتتنقل من زر نقل الملكية» **والزر مكانش موجود** —
+     * دي الدالة اللي بقت وراه.
+     *
+     * القواعد:
+     * - صاحب الحساب بس، **وبرقمه السري** (`pinOk` بيتحسب في [StoreInfo.checkRolePin]).
+     * - **من عضو لعضو**: الجهاز لازم يكون مربوط بعضو **مالك** — الملكية مش صفة جهاز، صفة عضو.
+     * - اللي بياخد الملكية لازم يكون عضو موجود **ومش مقفول**.
+     * - **اللي ينزل مدير مش يتشال** — تاريخه ومستنداته بتفضل على اسمه.
+     */
+    fun transferOwnership(actor: Role, deviceMemberId: String?, targetMemberId: String, pinOk: Boolean): String? {
+        if (actor != Role.OWNER) return "نقل الملكية لصاحب الحساب بس."
+        if (!pinOk) return "الرقم السري غلط — الملكية ما اتنقلتش."
+        val me = deviceMemberId?.trim()
+        if (me.isNullOrBlank()) {
+            return "اربط جهازك بعضو من نوع «مالك» الأول — الملكية بتتنقل من عضو لعضو."
+        }
+        val current = members().firstOrNull { it.id == me } ?: return "العضو المربوط على الجهاز مش موجود."
+        if (current.roleKey != Role.OWNER.key) {
+            return "العضو المربوط على الجهاز مش مالك — الملكية بتتنقل من المالك الحالي."
+        }
+        if (targetMemberId == current.id) return "ما ينفعش تنقل الملكية لنفسك."
+        val target = members().firstOrNull { it.id == targetMemberId } ?: return "العضو مش موجود."
+        if (target.locked) return "العضو مقفول — افتحه الأول وبعدها انقل له الملكية."
+        sql.transaction {
+            sql.exec("UPDATE members SET role = ? WHERE id = ?", listOf(Role.MANAGER.key, current.id))
+            sql.exec("UPDATE members SET role = ? WHERE id = ?", listOf(Role.OWNER.key, target.id))
+        }
+        logAdd("member-${current.id}", "member", "نقل الملكية", "الوظيفة", current.roleName, Role.MANAGER.label)
+        logAdd("member-${target.id}", "member", "نقل الملكية", "الوظيفة", target.roleName, Role.OWNER.label)
         bumpPermissionStamp()
         return null
     }

@@ -132,6 +132,82 @@ class TeamActivity : ChildActivity() {
         return card
     }
 
+    /**
+     * **نقل الملكية** (٢ يناير ٢٠٢٧): صاحب الحساب بينقلها لعضو تاني برقمه السري، وهو ينزل مدير.
+     *
+     * الرسايل في الكود كانت بتقول «الملكية بتتنقل من زر نقل الملكية» والزر مكانش موجود — الكارت
+     * ده هو المكان اللي الرسايل بتشاور عليه. وشرط: الجهاز مربوط بعضو **مالك**، لأن الملكية صفة
+     * عضو مش صفة جهاز.
+     */
+    private fun transferCard(me: Role): LinearLayout? {
+        if (me != Role.OWNER) return null
+        val card = Tokens.card(this)
+        card.addView(title("نقل الملكية"))
+        val currentId = StoreInfo.deviceMemberId(this)
+        val members = db.members()
+        val mine = members.firstOrNull { it.id == currentId }
+        when {
+            currentId == null || mine == null -> {
+                card.addView(
+                    small(
+                        "اربط جهازك بعضو من نوع «مالك» الأول — من كارت «مين ماسك الجهاز ده؟» فوق. " +
+                            "الملكية بتتنقل من عضو لعضو، مش من جهاز.",
+                    ),
+                )
+            }
+            mine.roleKey != Role.OWNER.key -> {
+                card.addView(small("العضو المربوط على الجهاز مش مالك — الملكية بتتنقل من المالك الحالي."))
+            }
+            else -> {
+                card.addView(
+                    small("الملكية تتنقل لعضو تاني، وإنت تنزل مدير (مش هتتشال). محتاج رقم صاحب الحساب."),
+                )
+                for (m in members) {
+                    if (m.id == currentId) continue
+                    card.addView(Tokens.action(this, "خلّي ${m.name} مالك").apply {
+                        setOnClickListener { askPinThenTransfer(m) }
+                    })
+                }
+            }
+        }
+        return card
+    }
+
+    /** رقم صاحب الحساب قبل النقل — ولو غلط ما بيتغيّرش حاجة. */
+    private fun askPinThenTransfer(target: BackupStore.Member) {
+        if (!StoreInfo.hasRolePin(this)) {
+            say("اعمل رقم سري الأول — من غيره مفيش نقل ملكية.")
+            return
+        }
+        val field = Tokens.field(this, "الرقم السري").apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        }
+        Tokens.dialog(this)
+            .setTitle("نقل الملكية لـ${target.name}")
+            .setMessage("هتبقى هي/هو مالك الشركة، وإنت تنزل مدير. محتاج رقم صاحب الحساب.")
+            .setView(field)
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("انقل") { _, _ ->
+                val pinOk = StoreInfo.checkRolePin(this, field.text.toString())
+                val error = db.transferOwnership(
+                    actor = StoreInfo.roleOf(this),
+                    deviceMemberId = StoreInfo.deviceMemberId(this),
+                    targetMemberId = target.id,
+                    pinOk = pinOk,
+                )
+                // **الدور اتغيّر على الجهاز**: الكاش والنطاق يتظبطوا قبل ما الشاشة ترسم تاني.
+                StoreInfo.invalidateRole()
+                StoreInfo.syncRepScope(this)
+                if (error == null) {
+                    say("الملكية بقت لـ${target.name}، وإنت بقيت مدير.")
+                } else {
+                    say(error)
+                }
+                render()
+            }
+            .show()
+    }
+
     /** رقم سري جديد: مرتين، والرقم ما بيتخزنش نص — بيتخزن هشّه بملح. */
     private fun askNewPin() {
         val box = LinearLayout(this).apply {
@@ -219,6 +295,9 @@ class TeamActivity : ChildActivity() {
 
         // ——— مين ماسك الجهاز ده: بيقفل فلتر المستندات على شغله هو ———
         deviceMemberCard(me)?.let { col.addView(it) }
+
+        // ——— نقل الملكية: من عضو مالك لعضو تاني، برقم صاحب الحساب ———
+        transferCard(me)?.let { col.addView(it) }
 
         val members = db.members()
         if (members.isEmpty()) col.addView(small("مفيش أعضاء لسه — التطبيق شغال بمستخدم واحد."))

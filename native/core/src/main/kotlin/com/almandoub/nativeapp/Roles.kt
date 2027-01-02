@@ -159,7 +159,9 @@ fun teamRefusal(actor: Role, action: TeamAction, targetRole: Role? = null): Stri
 fun roleChangeRefusal(actor: Role, target: Role, next: Role): String? {
     if (canChangeRole(actor, target, next)) return null
     if (actor != Role.OWNER) return "تغيير الأدوار لصاحب الحساب بس."
-    if (target == Role.OWNER || next == Role.OWNER) return "الملكية بتتنقل من زر «نقل الملكية»، مش بتغيير الدور."
+    if (target == Role.OWNER || next == Role.OWNER) {
+        return "الملكية بتتنقل من شاشة المستخدمين ← «نقل الملكية»، مش بتغيير الدور."
+    }
     return "الدور المطلوب مش من الأدوار المتاحة."
 }
 
