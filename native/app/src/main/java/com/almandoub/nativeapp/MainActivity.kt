@@ -1190,6 +1190,9 @@ class MainActivity : Activity() {
                 val mb = String.format(java.util.Locale.US, "%.1f", written.bytes / 1024.0 / 1024.0)
                 runOnUiThread { stats.text = "النسخة اتكتبت — $mb ميجا مشفّرة" }
             } catch (e: Throwable) {
+                // **أثر في اللوج** (٢ يناير ٢٠٢٧): رسالة «جرّب تاني» من غير أثر بتخلي أي بلاغ أعمى.
+                android.util.Log.e("AlMandoub", "التصدير فشل", e)
+                CrashLog.record(this, "error", "التصدير فشل: " + e.message, e.stackTraceToString())
                 runOnUiThread { stats.text = "التصدير فشل — جرّب تاني، ولو فضل يفشل كلّم الدعم." }
             }
         }.start()
@@ -1577,6 +1580,8 @@ class MainActivity : Activity() {
                 }
             } catch (e: Throwable) {
                 // **فشل بصوت عالي، والقديم زي ما هو**: قاعدة المرحلة بتتمسح ومفيش حالة نص-نص.
+                android.util.Log.e("AlMandoub", "الاستيراد فشل", e)
+                CrashLog.record(this, "error", "الاستيراد فشل: " + e.message, e.stackTraceToString())
                 reopen()
                 runOnUiThread {
                     cancelImport?.visibility = View.GONE

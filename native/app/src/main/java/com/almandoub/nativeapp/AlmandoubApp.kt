@@ -19,6 +19,12 @@ class AlmandoubApp : App() {
     override fun onCreate() {
         super.onCreate()
 
+        // **إخفاء المبالغ**: القيمة بتتحمّل مرة واحدة هنا، و[Tokens.money] هي اللي بتقراها.
+        try {
+            Amounts.load(this)
+        } catch (ignored: Throwable) {
+        }
+
         try {
             registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
                 override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
