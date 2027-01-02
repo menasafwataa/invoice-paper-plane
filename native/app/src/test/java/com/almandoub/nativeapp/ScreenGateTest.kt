@@ -54,6 +54,17 @@ class ScreenGateTest {
         assertTrue("ExcelExportActivity", closes(ExcelExportActivity::class.java))
     }
 
+    /** **عيب ٤٠**: الكاشير ما يفتحش عرض سعر — ولا من البلاطة ولا بـ`Intent` مباشر. */
+    @Test
+    fun a_cashier_cannot_open_a_quote_document() {
+        StoreInfo.adoptMember(ctx, "member-cashier", Role.CASHIER.key)
+        val quote = Intent(ctx, NewDocumentActivity::class.java).putExtra("kind", DocKind.QUOTE.table)
+        assertTrue("عرض سعر للكاشير", closes(NewDocumentActivity::class.java, quote))
+        // والطلبية كمان: الكاشير مالوش `orders`.
+        val order = Intent(ctx, NewDocumentActivity::class.java).putExtra("kind", DocKind.ORDER.table)
+        assertTrue("طلبية للكاشير", closes(NewDocumentActivity::class.java, order))
+    }
+
     @Test
     fun importing_invoice_lines_is_not_a_backup_restore() {
         asRep()

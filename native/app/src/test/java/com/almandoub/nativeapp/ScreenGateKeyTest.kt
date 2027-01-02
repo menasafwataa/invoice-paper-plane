@@ -80,6 +80,24 @@ class ScreenGateKeyTest {
         for (file in ALLOWED.keys) assertTrue("$file مكتوب في ALLOWED بس مفيش مفتاح بيفتح للمندوب", g[file]!!.any { repPasses(it) })
     }
 
+    /**
+     * **عيب ٤٠**: بلاطة «عرض سعر» كانت بتتضاف من غير بوابة، والشاشة اللي بتفتحها بلا بوابة —
+     * فالكاشير وأمين المخزن بيعملوا مستند ما يقدروش يفتحوه بعد كده.
+     */
+    @Test
+    fun the_quote_tile_and_its_screen_are_behind_price_lists() {
+        val main = java.io.File(sourcesDir(), "MainActivity.kt").readText()
+        val at = main.indexOf("actionTile(\"عرض سعر\"")
+        assertTrue("بلاطة عرض سعر مش موجودة", at > 0)
+        val before = main.substring(maxOf(0, at - 500), at)
+        assertTrue("بلاطة عرض السعر بلا بوابة price_lists", before.contains("can(this, \"price_lists\")"))
+
+        val screen = java.io.File(sourcesDir(), "NewDocumentActivity.kt").readText()
+        assertTrue("شاشة المستند بلا بوابة", screen.contains("StoreInfo.blocked(this, gateKey"))
+        assertTrue("عرض السعر مش على price_lists", screen.contains("\"price_lists\""))
+        assertTrue("الطلبية مش على orders", screen.contains("\"orders\""))
+    }
+
     /** الشاشات اللي القرار إنها تتقفل على المندوب — عيّنة ثابتة، لو رجعت مفتوحة التست بتحمر. */
     @Test
     fun the_screens_we_closed_stay_closed() {

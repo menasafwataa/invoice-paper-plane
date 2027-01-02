@@ -58,6 +58,10 @@ class NewDocumentActivity : ChildActivity() {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
         kind = DocKind.of(intent.getStringExtra("kind"))
+        // **بوابة الشاشة بنوعها** (عيب ٤٠): نفس مفاتيح `DocumentsActivity` — الطلبية بـ`orders`
+        // وعرض السعر بـ`price_lists`. أي Intent مباشر بيتقفل، مش البلاطة بس.
+        val gateKey = if (kind == DocKind.ORDER) "orders" else "price_lists"
+        if (StoreInfo.blocked(this, gateKey, kind.label)) return
         docId = intent.getStringExtra("id")
         try {
             db = AndroidDb.get(this)

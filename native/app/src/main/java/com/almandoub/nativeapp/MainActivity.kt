@@ -589,7 +589,9 @@ class MainActivity : Activity() {
         })
         // **عرض سعر**: مستند عرض سعر (`NewDocumentActivity`) — **مش فاتورة**، فمش بيمس مخزون
         // ولا رصيد ولا أرباح. الحساب كله في مسار المستندات، مش مسار الفواتير.
-        barViews.add(actionTile("عرض سعر", R.drawable.ic_quote, Tokens.docQuote, Tokens.docQuoteDark) {
+        // **البوابة على البلاطة** (عيب ٤٠): قايمة العروض نفسها متبوّبة بـ`price_lists`، فبلاطة
+        // تعمل مستند ما يقدرش صاحبه يفتحه = مستند بيضيع. نفس مفتاح الشاشة بالحرف.
+        if (StoreInfo.can(this, "price_lists")) barViews.add(actionTile("عرض سعر", R.drawable.ic_quote, Tokens.docQuote, Tokens.docQuoteDark) {
             startActivity(Intent(this, NewDocumentActivity::class.java).putExtra("kind", DocKind.QUOTE.table))
         })
         // **مرتجع شراء**: نفس شاشة الفاتورة على نوع «مرتجع شراء» — بيرجّع للمورد ويخصم من المخزون
