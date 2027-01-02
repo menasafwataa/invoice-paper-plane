@@ -250,10 +250,15 @@ class MainActivity : Activity() {
             textSize = 14f
             setTextColor(Tokens.textMuted)
             gravity = Gravity.CENTER
-            setPadding(dp(24), dp(48), dp(24), dp(24))
+            setPadding(dp(24), dp(20), dp(24), dp(24))
             visibility = View.GONE
         }
-        root.addView(empty, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        // **الرسالة جوّه الهيدر، مش واخدة نص الشاشة** (٢ يناير ٢٠٢٧): كانت بتتضاف لـ`root`
+        // بارتفاع 0 ووزن 1، فبتاخد نص الشاشة وتحزق الجريد (٢٢ بلاطة = الهيدر) تحت الأوضة —
+        // على حساب فاضي المستخدم ما كانش بيشوف البلاطات خالص.
+        // ومش `list.emptyView` كمان: القايمة عندها هيدر، فعدّادها مش بيبقى صفر أبدًا والـ
+        // `emptyView` ما بيظهرش — بنتحكم في الظهور من العدّاد في `loadPage`.
+        header.addView(empty, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         list = ListView(this)
         list.layoutParams = LinearLayout.LayoutParams(
@@ -372,7 +377,6 @@ class MainActivity : Activity() {
             }
         }
         list.adapter = adapter
-        list.emptyView = empty
         list.setOnItemClickListener { _, _, position, _ ->
             val id = ids.getOrNull(position) ?: return@setOnItemClickListener
             startActivity(Intent(this, InvoiceActivity::class.java).putExtra("id", id))
@@ -1088,9 +1092,14 @@ class MainActivity : Activity() {
                     firstPageMs = SystemClock.uptimeMillis() - t0
                     showStats(ms, page.size)
                 }
+                // **الرسالة بتظهر وتختفي من العدّاد** (٢ يناير ٢٠٢٧): القايمة عندها هيدر فمش
+                // بتعتمد على `emptyView`. الجريد فوقها دايمًا — فاضي أو مليان.
                 if (items.isEmpty()) {
                     val filtered = q != null || filter != BackupStore.InvoiceFilter()
                     empty.text = if (count == 0) "مفيش فواتير لسه — «استورد نسخة» أول زرار فوق" else if (filtered) "مفيش نتايج للفلتر أو البحث ده" else "مفيش فواتير"
+                    empty.visibility = View.VISIBLE
+                } else {
+                    empty.visibility = View.GONE
                 }
             }
         }.start()
