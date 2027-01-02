@@ -498,7 +498,7 @@ class ScreensFixesTest {
             assertFalse("النسخة الاحتياطية مقفولة", t.any { it.trim() == "نسخة احتياطية" })
             assertFalse("استورد نسخة مقفولة", t.any { it.trim() == "استورد نسخة" })
             assertFalse("الشيكات مقفولة بالتخصيص", t.any { it.trim() == "الشيكات" })
-            assertTrue("باقي البلاطات ظاهرة", t.any { it.trim() == "فاتورة جديدة" })
+            assertTrue("باقي البلاطات ظاهرة", t.any { it.trim() == "فاتورة بيع" || it.trim() == "فاتورة شراء" })
         } finally {
             TestState.resetRole(ctx)
             ctx.getSharedPreferences("almandoub-native-prefs", Context.MODE_PRIVATE)
