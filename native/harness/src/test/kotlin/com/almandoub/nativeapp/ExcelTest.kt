@@ -31,12 +31,38 @@ class ExcelTest {
     private fun grant(feature: PaidFeature = PaidFeature.EXCEL): PaidEntitlement =
         PaidEntitlement.grant(feature, Entitlement.Paid("2027-06-30", "ABCDE-FGHIJ", 100))!!
 
+    /**
+     * **`party_balances` على التصدير** (عيب ٢٦): «كشف حساب» و«العملاء اللي عليهم فلوس» بيخرّجوا
+     * أرصدة — تصريح Excel المدفوع لوحده مش إذن بعرض أرصدة العملاء.
+     */
+    @Test
+    fun statement_and_debtors_need_the_balances_permission() {
+        val s = store()
+        for (kind in listOf(Excel.Kind.STATEMENT, Excel.Kind.DEBTORS)) {
+            val refused = try {
+                Excel.file(s, kind, "2026-12-01", "2026-12-31", "c1", grant = grant())
+                null
+            } catch (e: IllegalArgumentException) {
+                e.message
+            }
+            assertTrue("$kind لازم يترفض من غير مفتاح الأرصدة", refused != null && refused.contains("مقفولة"))
+            // **وبالمفتاح بيمشي** — البوابة مش بتقفل الحاجة الصح.
+            val ok = Excel.file(
+                s, kind, "2026-12-01", "2026-12-31", "c1",
+                grant = grant(), balancesGrant = true,
+            )
+            assertTrue("$kind لازم يطلع ملف لما المفتاح مفتوح", ok.bytes.isNotEmpty())
+        }
+    }
+
     /** ملف الأرباح محتاج تصريحين: التصدير + الأرباح. */
     private fun file(kind: Excel.Kind, s: BackupStore): Excel.File =
         Excel.file(
             s, kind, "2026-12-01", "2026-12-31",
             grant = grant(PaidFeature.EXCEL),
             profitGrant = if (kind == Excel.Kind.PROFIT) grant(PaidFeature.PROFIT) else null,
+            // **الاختبار بيدي كل التصاريح** زي ما بيدي تصريح الدفع — البوابة نفسها ليها تست لوحدها.
+            balancesGrant = true,
         )
 
     private fun parts(bytes: ByteArray): Map<String, String> {

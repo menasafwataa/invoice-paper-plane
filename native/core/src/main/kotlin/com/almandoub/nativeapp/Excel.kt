@@ -36,8 +36,16 @@ object Excel {
          * فما ينفعش تصريح Excel لوحده يفتحها.
          */
         profitGrant: PaidEntitlement? = null,
+        /**
+         * **`party_balances`** (عيب ٢٦): «كشف حساب» و«العملاء اللي عليهم فلوس» بيخرّجوا أرصدة.
+         * تصريح Excel المدفوع مش إذن بعرض أرصدة حد — المفتاح لازم كمان.
+         */
+        balancesGrant: Boolean = false,
     ): File {
         require(grant.covers(PaidFeature.EXCEL)) { "تصدير Excel محتاج تصريح مدفوع للميزة دي." }
+        if (kind == Kind.STATEMENT || kind == Kind.DEBTORS) {
+            require(balancesGrant) { "أرصدة العملاء مقفولة لدورك — صاحب الحساب يفتحها من شاشة الصلاحيات." }
+        }
         val sheets = when (kind) {
             Kind.SALES -> listOf(salesSheet(db, from, to, "المبيعات", listOf("cash_sale", "credit_sale", "sale_return")))
             Kind.PURCHASES -> listOf(salesSheet(db, from, to, "المشتريات", listOf("purchase", "purchase_return")))

@@ -70,9 +70,24 @@ class ExcelExportActivity : ChildActivity() {
             col.addView(Tokens.captionView(this, blocked).apply { setPadding(0, 0, 0, 12) })
         }
 
+        // **`party_balances`** (عيب ٢٦): كشف الحساب وقايمة اللي عليهم فلوس بيخرّجوا أرصدة —
+        // تصريح Excel المدفوع مش إذن بعرض أرصدة العملاء.
+        val mayBalances = StoreInfo.can(this, "party_balances")
         for (kind in Excel.Kind.values()) {
-            val b = Tokens.action(this, kind.title + " — " + kind.note)
-            b.setOnClickListener { export(kind) }
+            val needsBalances = kind == Excel.Kind.STATEMENT || kind == Excel.Kind.DEBTORS
+            val locked = needsBalances && !mayBalances
+            val b = Tokens.action(this, kind.title + " — " + kind.note + (if (locked) " · مقفول لدورك" else ""))
+            b.setOnClickListener {
+                if (locked) {
+                    Tokens.dialog(this)
+                        .setTitle("مقفولة لدورك")
+                        .setMessage("أرصدة العملاء مقفولة لدورك — صاحب الحساب يفتحها من شاشة الصلاحيات.")
+                        .setNegativeButton("تمام", null)
+                        .show()
+                    return@setOnClickListener
+                }
+                export(kind)
+            }
             col.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 setMargins(0, dp(4), 0, dp(4))
             })
@@ -113,7 +128,11 @@ class ExcelExportActivity : ChildActivity() {
         Thread {
             val result = try {
                 val db = AndroidDb.get(this)
-                val file = Excel.file(db, kind, from, to, partyId, grant = grant, profitGrant = profitGrant)
+                val file = Excel.file(
+                    db, kind, from, to, partyId,
+                    grant = grant, profitGrant = profitGrant,
+                    balancesGrant = StoreInfo.can(this, "party_balances"),
+                )
                 val dir = File(cacheDir, "excel")
                 dir.mkdirs()
                 val out = File(dir, file.name)
