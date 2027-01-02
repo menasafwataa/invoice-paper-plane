@@ -337,93 +337,24 @@ class BackupActivity : ChildActivity() {
         }
     }
 
+    /**
+     * **الاستعادة من شاشة «نسخة احتياطية»** — بتفوض الخمس بوابات لـ[RestoreFlow] (ob-111g) عشان
+     * المسار يبقى واحد مع زر «استورد نسخة» في الشاشة الرئيسية. اللي هنا: قراءة الملف من المنتقي،
+     * سؤال كلمة السر لو مقفول بغيرها، وعرض النتيجة.
+     */
     private fun restoreNow(uri: android.net.Uri, localFile: File? = null) {
         status.text = "بيقرا الملف…"
         Thread {
             val file = File(cacheDir, "almandoub-restore-in-${System.nanoTime()}.json.gz")
-            var safety: File? = null
             try {
                 // **مصدر الملف**: من المنتقي (Uri) أو من مجلد النسخ التلقائية (ملف على القرص).
                 (localFile?.inputStream() ?: contentResolver.openInputStream(uri))?.use { input ->
                     file.outputStream().use { out -> input.copyBounded(out, BackupLimits.MAX_FILE_BYTES, "الملف") }
                 } ?: throw IllegalStateException("مش قادر أقرا الملف")
 
-                // ١) البوابة: الملف مقابل بيانه، ومقابل اللي على الجهاز. مفيش كتابة قبل كده.
-                val before = deviceNumbers()
-                val restore = BackupRestore(db, cacheDir)
-                val inspection = restore.inspect(file, before)
-                if (!inspection.ok) {
-                    show("الاستعادة اترفضت — القاعدة ما اتلمستش", inspection.problems.map { "⚠ $it" })
-                    return@Thread
-                }
-                val manifest = inspection.manifest
-                if (manifest == null) {
-                    show("الاستعادة اترفضت — الملف مفيهوش بيان أرقام", listOf("الملف مش نسخة من المندوب"))
-                    return@Thread
-                }
-                inspection.appSettings?.let { BackupAppSettings.decode(it) }
-                val appSettingsBefore = AppSettingsBackup.capture(this)
-                db.setBackupAppSettings(appSettingsBefore)
-                runOnUiThread { status.text = "بيسترجع…" }
-
-                // ٢) نسخة أمان من اللي على الجهاز، عشان الرجوع يبقى ممكن لو الأرقام ما طابقتش.
-                safety = restore.safetyCopy()
-
-                // ٣) الاستعادة على قاعدة مرحلة والتبديل مرة واحدة (مسار AndroidDb المُختبر).
-                // **الملف مشفّر**: بنفكّه الأول (أو بنقراه زي ما هو لو نسخة قديمة غير مشفّرة).
-                val stats = BackupOpen.withPlain(file) { plain ->
-                    AndroidDb.importStaged(
-                        this,
-                        plain.inputStream(),
-                        onProgress = { p ->
-                            runOnUiThread { status.text = "بيسترجع… " + p.table + ": " + BackupReport.count(p.rows) }
-                        },
-                    )
-                }
-                db = AndroidDb.get(this)
-
-                // ٤) التحقق بعد الاستعادة: كل جدول وكل مجموع فلوس.
-                val landing = withReadOnlySql { sql -> BackupRestore(db, cacheDir).verifyLanded(manifest, sql) }
-                if (landing.ok) {
-                    try {
-                        val settings = inspection.appSettings
-                        if (settings != null) AppSettingsBackup.restore(this, settings)
-                    } catch (settingsError: Throwable) {
-                        val back = safety
-                        if (back != null) {
-                            db = BackupOpen.rollback(this, back)
-                        }
-                        try { AppSettingsBackup.restore(this, appSettingsBefore) } catch (ignored: Throwable) {}
-                        show(
-                            "الاستعادة فشلت أثناء إعدادات المحل — رجّعت النسخة السابقة",
-                            listOf("${settingsError.javaClass.simpleName}: ${settingsError.message}"),
-                        )
-                        return@Thread
-                    }
-                    val lines = ArrayList<String>()
-                    lines.add("الملف: " + BackupReport.summary(landing.expected))
-                    lines.add("نزل: " + BackupReport.count(stats.rows) + " صف في " + BackupReport.duration(stats.ms))
-                    lines.add("التحقق " + BackupReport.duration(landing.ms))
-                    lines.addAll(BackupReport.tableLines(landing.stored))
-                    show("✓ الاستعادة تمت — كل الأرقام مطابقة للبيان", lines)
-                } else {
-                    // ٥) الأرقام مش مطابقة: بترجع النسخة اللي كانت قبل الاستعادة.
-                    runOnUiThread { status.text = "الأرقام مش مطابقة — بيرجّع النسخة القديمة…" }
-                    val back = safety
-                    if (back != null) {
-                        db = BackupOpen.rollback(this, back)
-                    }
-                    try { AppSettingsBackup.restore(this, appSettingsBefore) } catch (ignored: Throwable) {}
-                    show(
-                        if (back != null) "⚠ الأرقام ما طابقتش — رجّعت البيانات اللي كانت على الجهاز"
-                        else "⚠ الأرقام ما طابقتش — والجهاز كان فاضي قبلها",
-                        landing.problems.map { "⚠ $it" },
-                    )
-                }
-            } catch (e: Throwable) {
-                // **كلمة السر مش مظبوطة** (١ يناير ٢٠٢٧): الملف اتعمل على تليفون تاني بكلمة تانية.
-                // قبل كده كنا بنقول «الاستعادة وقفت» وخلاص — والملف ما كانش بيتفتح أبدًا.
-                if (e is BackupCrypto.WrongPassword || e is BackupFile.PasswordRequired) {
+                val result = RestoreFlow.run(this, file, db) { line -> runOnUiThread { status.text = line } }
+                db = result.db
+                if (result.wrongPassword) {
                     com.almandoub.nativeapp.backup.BackupPassword.clear()
                     runOnUiThread {
                         BackupPasswordPrompt.askPassword(
@@ -438,10 +369,11 @@ class BackupActivity : ChildActivity() {
                     }
                     return@Thread
                 }
+                show(result.headline, result.lines)
+            } catch (e: Throwable) {
                 show("الاستعادة فشلت — القاعدة القديمة زي ما هي", listOf("${e.javaClass.simpleName}: ${e.message}"))
             } finally {
                 file.delete()
-                safety?.delete()
             }
         }.start()
     }

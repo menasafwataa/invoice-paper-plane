@@ -304,7 +304,35 @@ object Hafez {
                 if (!first) gz.write(","); first = false
                 gz.write(p.toString())
             }
-            gz.write("]}")
+            gz.write("]")
+            // **بيان الأرقام في الملف** (ob-111h): من غيره `writeImportCheck` بيدور على
+            // `_meta.rows_per_table` فما يلاقيهوش، الحلقة كلها بتتخطى، والختم بيطلع
+            // «✓ مطابق للملف» **من غير أي مقارنة**. العدّادات دي هي اللي الملف بيقولها،
+            // والقاعدة بتتقارن بيها بعد الاستيراد.
+            gz.write(",\"_meta\":")
+            gz.write(
+                JSONObject()
+                    .put(
+                        "rows_per_table",
+                        JSONObject()
+                            .put("invoices", invoices)
+                            .put("invoice_items", lineSeq)
+                            .put("payments", payments)
+                            .put("products", products.size)
+                            .put("customers", parties.count { it.optString("kind") == "customer" })
+                            .put("suppliers", parties.count { it.optString("kind") == "supplier" }),
+                    )
+                    .put(
+                        "sums",
+                        JSONObject()
+                            .put("invoices_total", Money.round2(fileTotal))
+                            .put("invoices_paid", Money.round2(filePaid)),
+                    )
+                    .put("exported_at", iso(System.currentTimeMillis()))
+                    .put("source", "hafez")
+                    .toString(),
+            )
+            gz.write("}")
         } finally {
             gz.flush()
             gz.close()

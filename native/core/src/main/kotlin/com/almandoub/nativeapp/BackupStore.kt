@@ -1851,6 +1851,13 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         try {
             val m = org.json.JSONObject(metaRaw ?: "{}")
             val per = m.optJSONObject("rows_per_table")
+            if (per == null) {
+                // **مفيش بيان = مفيش تحقق** (ob-111h): قبل كده الحلقة كلها كانت بتتخطى والختم
+                // بيطلع «✓ مطابق للملف» — وهو ما قارنش حاجة. الملف اللي مش من المندوب أو اللي
+                // اتولّد من غير بيان بيتقال عليه الحقيقة.
+                putMeta("import_check", "⚠ الملف مفيهوش بيان أرقام — الاستيراد مش متحقق")
+                return
+            }
             if (per != null) {
                 for (t in listOf(
                     "invoices", "invoice_items", "payments", "products", "customers", "suppliers",
@@ -1867,6 +1874,23 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                         mismatch = true
                         parts.add("$t: الملف $expected · القاعدة $got")
                     }
+                }
+            }
+            // **مجموع الفلوس برضه** (ob-111h): العدّاد لوحده مش كفاية — ملف فيه نفس عدد الصفوف
+            // بأرقام مختلفة كان بيعدّي «مطابق». الفرق المسموح قرش واحد للتقرير.
+            val sums = m.optJSONObject("sums")
+            if (sums != null && sums.has("invoices_total")) {
+                val expectedTotal = sums.optDouble("invoices_total", 0.0)
+                val expectedPaid = sums.optDouble("invoices_paid", 0.0)
+                val gotTotal = (sql.query("SELECT COALESCE(SUM(total),0) FROM invoices").firstOrNull()?.get(0) as? Number)?.toDouble() ?: 0.0
+                val gotPaid = (sql.query("SELECT COALESCE(SUM(paid),0) FROM invoices").firstOrNull()?.get(0) as? Number)?.toDouble() ?: 0.0
+                if (Math.abs(gotTotal - expectedTotal) > 0.01) {
+                    mismatch = true
+                    parts.add("إجمالي الفواتير: الملف " + Money.round2(expectedTotal) + " · القاعدة " + Money.round2(gotTotal))
+                }
+                if (Math.abs(gotPaid - expectedPaid) > 0.01) {
+                    mismatch = true
+                    parts.add("المدفوع: الملف " + Money.round2(expectedPaid) + " · القاعدة " + Money.round2(gotPaid))
                 }
             }
             val exportedAt = m.optString("exported_at", "")

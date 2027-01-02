@@ -20,6 +20,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import java.io.File
 import java.io.FileOutputStream
+import com.almandoub.nativeapp.backup.BackupLimits
+import com.almandoub.nativeapp.backup.copyBounded
 
 /**
  * أول شاشة في النسخة الـnative: قايمة الفواتير صفحة صفحة من القاعدة، بحث، وفتح فاتورة.
@@ -1612,33 +1614,41 @@ class MainActivity : Activity() {
                     }
                     return@Thread
                 }
-                // **قاعدة مرحلة**: الشاشة ما بتتجمّدش، والقديم ما بيتلمسش لحد ما الجديد يخلص.
-                // **والملف ممكن يكون مشفّر**: بيتفك الأول بكلمة السر المحفوظة (نفس مسار شاشة
-                // النسخة الاحتياطية). لو مشفّر ومفيش كلمة سر على الجهاز، الرسالة بتقول استرجعه
-                // من شاشة «نسخة احتياطية» اللي بتسأل عليها.
-                val s = BackupOpen.withPlainStream(this, stream) { plain ->
-                    AndroidDb.importStaged(
-                        this,
-                        plain.inputStream(),
-                        onProgress = { pr ->
-                            val secs = (SystemClock.uptimeMillis() - importStart) / 1000
-                            runOnUiThread {
-                                stats.text = "بيستورد… فواتير ${pr.invoices} · بنود ${pr.items} · ${pr.table} · $secs ثانية"
-                            }
-                        },
-                        shouldCancel = { cancelFlag.get() },
-                    )
+                // **نفس مسار شاشة «نسخة احتياطية» بالحرف** (ob-111g): الزر ده كان بيستبدل القاعدة
+                // بـ`importStaged` على طول — من غير فحص قبل ولا تحقق بعد — والاستيراد بيمسح الملف
+                // القديم بعد التبديل، يعني مفيش رجوع. ملف سليم الشكل وناقص صفوف كان يمسح شغل
+                // المستخدم ويقول «استوردت ٤٠٠٠ فاتورة». الخمس بوابات بقت في `RestoreFlow` مرة واحدة.
+                val restoreIn = File(cacheDir, "almandoub-restore-in-" + System.nanoTime() + ".json.gz")
+                val result = try {
+                    FileOutputStream(restoreIn).use { out ->
+                        stream.copyBounded(out, BackupLimits.MAX_FILE_BYTES, "الملف")
+                    }
+                    try { stream.close() } catch (ignored: Throwable) {}
+                    RestoreFlow.run(this, restoreIn, db) { line ->
+                        val secs = (SystemClock.uptimeMillis() - importStart) / 1000
+                        runOnUiThread { stats.text = "$line · $secs ثانية" }
+                    }
+                } finally {
+                    try { restoreIn.delete() } catch (ignored: Throwable) {}
                 }
-                try { stream.close() } catch (ignored: Throwable) {}
+                db = result.db
                 reopen()
                 runOnUiThread {
                     cancelImport?.visibility = View.GONE
                     resetList()
                     val secs = (SystemClock.uptimeMillis() - importStart) / 1000
-                    stats.setTextColor(Tokens.textFaint)
-                    stats.text = "استوردت $fileName: ${s.invoices} فاتورة · ${s.items} بند · ${s.payments} سند · $secs ثانية"
+                    stats.setTextColor(if (result.ok) Tokens.textFaint else Tokens.negative)
+                    stats.text = result.headline + " · $secs ثانية"
+                    if (!result.ok && !result.wrongPassword) {
+                        Tokens.dialog(this)
+                            .setTitle(result.headline)
+                            .setMessage(result.lines.joinToString("\n").ifBlank { "مفيش تفاصيل." })
+                            .setPositiveButton("تمام", null)
+                            .show()
+                    }
                     loadPage()
                 }
+                return@Thread
             } catch (e: BackupStore.ImportCancelled) {
                 reopen()
                 runOnUiThread {
