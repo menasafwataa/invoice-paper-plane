@@ -1142,13 +1142,9 @@ class NewInvoiceActivity : ChildActivity() {
                 ImportActivity.startForInvoice(this@NewInvoiceActivity, IMPORT_REQUEST, if (purchase) "purchase" else "sale")
             }
             onBarcode = { scanBarcodeInto { code -> pickProduct(code) } }
-            onVoice = {
-                android.widget.Toast.makeText(
-                    this@NewInvoiceActivity,
-                    "الإدخال بالصوت لسه مش متاح في النسخة دي",
-                    android.widget.Toast.LENGTH_SHORT,
-                ).show()
-            }
+            // **الأمر الصوتي** (قرار مينا، ١ يناير ٢٠٢٧): «صنف شاي كمية ٣ سعر ٢٥» بالكلام. ميزة
+            // مدفوعة على أندرويد ١٢ وفوق، والزرار بيفضل ظاهر — والمنع برسالة تقول السبب ([VoiceGate]).
+            onVoice = { voiceOrderInto { raw -> applyVoiceOrder(raw) } }
             onPay = {
                 // **دفع**: بيوصل لخانة المدفوع وطرقها — نفس اللي على الشاشة، مفيش نافذة جديدة.
                 if (::paid.isInitialized) {
@@ -2545,6 +2541,88 @@ class NewInvoiceActivity : ChildActivity() {
 
     /** للاختبار: التاريخ اللي على البند كما هو على الشاشة. */
     internal fun lineExpiryForTest(index: Int): String? = rows.getOrNull(index)?.expiry
+
+    /**
+     * **بنود الأمر الصوتي** (قرار مينا، ١ يناير ٢٠٢٧): المستخدم شاف اللي البرنامج فهمه وعدّله
+     * ووافق، والبنود بتيجي هنا وتتضاف **بنفس طريق** الإضافة بالإيد — نفس السعر ونفس التكلفة
+     * ونفس الوحدة — فمافيش فرق بين سطر اتكتب وسطر اتقال.
+     *
+     * اللي بيتقال هنا بيظهر على الشاشة زي أي سطر، والحفظ لسه بيد المستخدم.
+     */
+    private fun applyVoiceOrder(raw: String) {
+        if (!dbReady()) return
+        val order = VoiceOrderCodec.decode(raw) ?: return
+        // نوع الدفع اللي اتقال — على البيع بس (المرتجع والشراء مالهمش «كاش/آجل»).
+        order.payment?.let { payment ->
+            if (saleSide()) {
+                type = if (payment == VoicePayment.CASH) "cash_sale" else "credit_sale"
+                paintTypes()
+            }
+        }
+        // العميل: المسجّل بيتحدد، واللي مش مسجّل بيتكتب في خانته زي ما المستخدم بيكتبه بإيده.
+        order.customerId?.let { id ->
+            partyId = id
+            partyName.setText(order.customerName.orEmpty())
+        }
+        if (order.customerId == null && !order.customerSpoken.isNullOrBlank() && partyName.text.isNullOrBlank()) {
+            partyName.setText(order.customerSpoken)
+        }
+        var added = 0
+        var missing = 0
+        for (line in order.lines) {
+            val row = db.itemRow(line.productId)
+            if (row == null) {
+                missing++
+                continue
+            }
+            // **الوحدة اللي اتقالت**: لو الصنف ليه الوحدة دي، السطر بيبدأ بيها وبمعاملها — وإلا
+            // بالوحدة الأساسية (الشاشة اللي قبل دي بتقول للمستخدم إن الوحدة مش موجودة).
+            val level = line.unit?.let { spoken ->
+                db.units(row.id).firstOrNull { VoiceOrderParser.nameKey(it.name) == VoiceOrderParser.nameKey(spoken) }
+            }
+            val factor = level?.factor ?: 1.0
+            val unitName = level?.name ?: row.unit
+            val spokenPrice = line.price
+            // **سعر بداية السطر بنفس معادلة البرنامج**: لو الوحدة اتقالت (كرتونة/شدة) السعر سعرها
+            // هي، مش سعر القطعة — نفس اللي بيحصل لما المستخدم يغيّر الوحدة بإيده (`lineStartPrice`).
+            val price = spokenPrice ?: when {
+                level != null -> db.lineStartPrice(partyId, row.id, factor) ?: 0.0
+                saleSide() -> db.suggestedPrice(partyId, row.id) ?: db.salePrice(row.id)
+                else -> db.purchaseStartPrice(row.id, partyId).price
+            }
+            val cost = db.lineUnitCost(type, row.id, factor, price, null)
+            addRow(
+                row.id,
+                row.name,
+                unitName,
+                price,
+                factor,
+                unitCost = cost,
+                costNote = if (cost > 0) {
+                    "التكلفة المسجّلة: ${Paper.money(cost)}"
+                } else {
+                    "من غير تكلفة — اكتب تكلفة الصنف في كارت الصنف أو سجّل شراءه"
+                },
+                onHand = row.onHand,
+                code = row.code,
+                // **السعر اللي اتقال هو سعر المستخدم**: ما بيتغيّرش بشريحة كمية ولا عرض.
+                manual = spokenPrice != null,
+                qty = line.qty,
+            )
+            added++
+        }
+        linesDirty = true
+        recalc()
+        if (added == 0 && missing > 0) {
+            Tokens.dialog(this)
+                .setMessage("الأصناف اللي في الأمر الصوتي مش موجودة في المخزن — ضيفها الأول وبعدين جرّب تاني.")
+                .setPositiveButton("تمام", null)
+                .show()
+        }
+    }
+
+    /** للاختبار: نفس مسار بنود الأمر الصوتي من غير شاشة السماع. */
+    internal fun applyVoiceOrderForTest(raw: String) = applyVoiceOrder(raw)
 
     private fun save() {
         if (!dbReady()) return

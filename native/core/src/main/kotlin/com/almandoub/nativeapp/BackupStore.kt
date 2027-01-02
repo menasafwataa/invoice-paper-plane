@@ -7285,6 +7285,31 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      * **الموقوفة مش بتظهر** — قرار مينا ٧ ديسمبر: الموقوف يختفي من قوايم البيع وصفحة الطلب.
      * `includeStopped = true` للحالات اللي محتاجة تشوف الكل (زي البحث في المخزون).
      */
+    /**
+     * **صنف واحد بالمعرّف** — للشاشات اللي عندها المعرّف خلاص (زي الأمر الصوتي) ومحتاجة الاسم
+     * والوحدة والرصيد بس، من غير ما تقرا حركات الصنف كلها ([itemDetail] بتقرا ٤٠٠ حركة).
+     *
+     * نفس شروط [itemsPage] بالحرف: نفس الشركة، والموقوف مش بيرجع — عشان اللي بيتضاف من الكلام
+     * يبقى نفس اللي بيتضاف من قايمة الأصناف.
+     */
+    fun itemRow(id: String): ItemRow? =
+        sql.query(
+            "SELECT id, name, code, alt_code, unit, qty_on_hand, qty, min_qty FROM products " +
+                "WHERE id = ? AND " + companyClause() + " AND COALESCE(stopped_at,'') = '' LIMIT 1",
+            listOf(id),
+        ).firstOrNull()?.let {
+            ItemRow(
+                id = it[0] as String,
+                name = it[1] as? String ?: "",
+                code = it[2] as? String,
+                unit = it[4] as? String,
+                onHand = Money.round2((it[5] as? Number)?.toDouble() ?: 0.0),
+                stored = (it[6] as? Number)?.toDouble() ?: 0.0,
+                minQty = (it[7] as? Number)?.toDouble() ?: 0.0,
+                altCode = it[3] as? String,
+            )
+        }
+
     fun itemsPage(offset: Int, limit: Int, query: String? = null, includeStopped: Boolean = false): List<ItemRow> {
         val stopFilter = if (includeStopped) "" else " AND COALESCE(stopped_at,'') = ''"
         val q = query?.trim().orEmpty()

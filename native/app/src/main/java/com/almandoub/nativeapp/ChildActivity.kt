@@ -15,10 +15,16 @@ open class ChildActivity : Activity() {
     companion object {
         /** طلب شاشة المسح — واحد لكل الشاشات، والرد بيروح للدالة اللي طلبت. */
         const val REQ_BARCODE_SCAN = 4242
+
+        /** طلب شاشة الأمر الصوتي — بيرجع نص [VoiceOrderCodec] ببنود الطلب. */
+        const val REQ_VOICE_ORDER = 4243
     }
 
     /** اللي هيستقبل الباركود بعد ما الكاميرا ترجع. */
     private var onBarcodeScanned: ((String) -> Unit)? = null
+
+    /** اللي هيستقبل بنود الطلب الصوتي بعد ما المستخدم يوافق عليها. */
+    private var onVoiceOrder: ((String) -> Unit)? = null
 
     /** حاوية بانر الإعلان على الشاشة دي — `null` لو الشاشة مش من شاشات الإعلان ([Ads]). */
     private var adSlot: android.widget.LinearLayout? = null
@@ -56,8 +62,38 @@ open class ChildActivity : Activity() {
         startActivityForResult(Intent(this, BarcodeScanActivity::class.java), REQ_BARCODE_SCAN)
     }
 
+    /**
+     * **الأمر الصوتي من الشاشات**: بتحكم التفعيل والإصدار، تفتح شاشة السماع، والبنود اللي
+     * المستخدم وافق عليها بترجع لـ`onOrder` — **مافيش حاجة بتتحفظ من الكلام لوحدها**.
+     */
+    protected fun voiceOrderInto(onOrder: (String) -> Unit) {
+        // **قبل أي مايك وقبل أي تعرّف**: لو الجهاز قديم أو الميزة مش مفعّلة، الشاشة ما بتفتحش خالص.
+        val block = VoiceGate.block(this)
+        if (block != null) {
+            Tokens.dialog(this)
+                .setTitle(block.title)
+                .setMessage(block.message + "\nتقدر تكتب الأصناف والكميات بإيدك — ده شغال في النسخة المجانية.")
+                .setPositiveButton("تمام", null)
+                .show()
+            return
+        }
+        onVoiceOrder = onOrder
+        startActivityForResult(Intent(this, VoiceOrderActivity::class.java), REQ_VOICE_ORDER)
+    }
+
+    /** رسالة منع الأمر الصوتي — نفس الحكم اللي الشاشة بتستعمله ([VoiceGate]). */
+    internal fun voiceGate(): String? = VoiceGate.blocked(this)
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_VOICE_ORDER) {
+            val callback = onVoiceOrder
+            onVoiceOrder = null
+            if (resultCode != RESULT_OK) return
+            val order = data?.getStringExtra(VoiceOrderActivity.EXTRA_ORDER)
+            if (!order.isNullOrBlank()) callback?.invoke(order)
+            return
+        }
         if (requestCode != REQ_BARCODE_SCAN) return
         val callback = onBarcodeScanned
         onBarcodeScanned = null
