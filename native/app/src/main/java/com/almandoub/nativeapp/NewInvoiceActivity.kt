@@ -181,6 +181,8 @@ class NewInvoiceActivity : ChildActivity() {
         var costShown: Boolean = false,
         /** نص مصدر سعر الشراء (مورد وتاريخ) — بيتعرض بدل التكلفة في المشتريات. */
         var costNote: String? = null,
+        /** **سطر التشجيع** (ob-95): «ضيف ٣ قطع واستفد بخصم ٥٪» — مخفي لحد ما يحتاجه. */
+        var promoHint: TextView? = null,
     )
 
     private val rows = ArrayList<Row>()
@@ -1535,7 +1537,21 @@ class NewInvoiceActivity : ChildActivity() {
             bottomBar.setQty(Paper.qtyText(qty))
             bottomBar.setTotal(Paper.money(d.total))
         }
+        // **سطر التوفير** (ob-95): المبلغ لخصومات العروض بس، وعدد القطع للهدايا — قيمة الهدية
+        // مش محفوظة على السطر، وأي سعر نخترعه يبقى رقم من عندنا مش من البيانات.
+        val promoSaved = Money.round2(
+            d.lines.filter { !it.promoName.isNullOrBlank() }
+                .sumOf { Money.round2(it.qty * it.price) - it.netTotal },
+        )
+        val promoGifts = Money.round2(
+            d.lines.filter { !it.promoName.isNullOrBlank() && it.price == 0.0 && it.qty > 0 }.sumOf { it.qty },
+        )
         totalView.text = "الإجمالي: ${Paper.money(d.total)}" +
+            (if (promoSaved > 0.005 || promoGifts > 0.0) {
+                "  ·  وفّرت في الفاتورة دي " +
+                    (if (promoSaved > 0.005) Paper.money(promoSaved) + " من عروض الكميات" else "") +
+                    (if (promoGifts > 0.0) (if (promoSaved > 0.005) " و" else "") + Paper.qtyText(promoGifts) + " هدية" else "")
+            } else "") +
             // **سطر الضريبة في شاشة الإدخال**: بيتقال قبل الحفظ، وما يظهرش خالص لو النسبة صفر.
             (if (d.tax != 0.0) "  ·  ضريبة القيمة المضافة ${Paper.money(d.tax)} (" + taxRateText(d.taxRate) + "٪)" else "") +
             "  ·  البنود: ${d.lines.size}" +
@@ -1837,6 +1853,14 @@ class NewInvoiceActivity : ChildActivity() {
                 visibility = View.GONE
             }.also { card.addView(it) }
         } else null
+        // **سطر التشجيع** (ob-95): بيتولد مخفي، وبيظهر لما الكمية تبقى أقل من أول عرض.
+        val promoHintView = TextView(this).apply {
+            textSize = 11f
+            setTextColor(Tokens.accentDark)
+            setPadding(dp(4), 0, dp(4), dp(2))
+            visibility = View.GONE
+        }
+        card.addView(promoHintView)
         linesBox.addView(card)
         // **تكلفة القطعة** هي اللي بتتحفظ في الحساب، وتكلفة السطر = تكلفة القطعة × معامل وحدته.
         val f0 = if (factor > 1.0) factor else 1.0
@@ -1850,6 +1874,7 @@ class NewInvoiceActivity : ChildActivity() {
         r.card = card
         r.nameView = nameView
         r.costNote = costNote
+        r.promoHint = promoHintView
         // **خصم الأصل بينزل على سطر المرتجع** — والمرتجع ما بيرجّعش أكتر من المدفوع.
         if (discountKind != null && discountValue > 0.0) {
             r.discountKind = discountKind
@@ -1874,6 +1899,30 @@ class NewInvoiceActivity : ChildActivity() {
         applyTierPrice(r, restoreWhenNone = false)
         applyOffer(r)
         recalc()
+    }
+
+    /**
+     * **سطر التشجيع تحت السطر** (ob-95): «ضيف ٣ قطع واستفد بخصم ٥٪» لما الكمية أقل من أول عرض.
+     * **أقرب عرض واحد بس** — مش كل العروض، عشان السطر ما يبقاش قايمة.
+     */
+    private fun showOfferHint(r: Row, productId: String, qty: Double) {
+        val view = r.promoHint ?: return
+        // **الحساب في الـcore** (`QtyOffers.hint`) عشان يتست لوحده، والشاشة بتنفّذ بس.
+        val text = try {
+            QtyOffers.hint(
+                db.qtyOffers(productId).map { QtyOffers.Offer(it.minQty, it.kind, it.value) },
+                baseQty = qty * (if (r.factor > 1.0) r.factor else 1.0),
+                factor = r.factor,
+            )
+        } catch (e: Throwable) {
+            null
+        }
+        if (text == null) {
+            view.visibility = View.GONE
+            return
+        }
+        view.text = text
+        view.visibility = View.VISIBLE
     }
 
     /** نص زر الخصم على السطر: «خصم» أو «خصم ١٠٪» أو «خصم ٥٠». */
@@ -1981,6 +2030,8 @@ class NewInvoiceActivity : ChildActivity() {
         val price = Tokens.parseNumber(r.price.text) ?: 0.0
         val applied = db.offerFor(pid, qty, r.factor, price)
         if (applied == null) {
+            // **سطر التشجيع** (ob-95): الكمية أقل من أول عرض — نقول أقرب عرض بس، مش كلهم.
+            showOfferHint(r, pid, qty)
             if (!r.discountManual) {
                 r.discountKind = null
                 r.discountValue = 0.0
@@ -1990,6 +2041,7 @@ class NewInvoiceActivity : ChildActivity() {
             removeGift(r)
             return
         }
+        r.promoHint?.visibility = View.GONE
         if (!r.discountManual) {
             r.discountKind = applied.discountKind
             r.discountValue = applied.discountValue

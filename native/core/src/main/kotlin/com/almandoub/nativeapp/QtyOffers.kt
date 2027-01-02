@@ -32,6 +32,31 @@ object QtyOffers {
         return byKey.values.sortedWith(compareBy({ it.minQty }, { it.kind }))
     }
 
+    /**
+     * **سطر التشجيع** (ob-95): الكمية أقل من أول عرض ⇒ «ضيف ٣ قطع واستفد بخصم ٥٪».
+     * **أقرب عرض واحد بس** — مش كل العروض. بيرجّع `null` لو مفيش عرض أعلى (أو الكمية صفر).
+     * [factor] معامل الوحدة الكبيرة: الفرق بيتقال بالوحدة اللي المستخدم بيكتب بيها.
+     */
+    fun hint(offers: List<Offer>, baseQty: Double, factor: Double): String? {
+        if (baseQty <= 0.0) return null
+        val next = normalize(offers).firstOrNull { it.minQty > baseQty } ?: return null
+        val f = if (factor > 1.0) factor else 1.0
+        val need = Money.round2((next.minQty - baseQty) / f)
+        if (need <= 0.0) return null
+        val benefit = when (next.kind) {
+            "percent" -> "خصم " + qtyText(next.value) + "٪"
+            "amount" -> "خصم " + moneyText(next.value)
+            else -> qtyText(next.value) + " هدية"
+        }
+        return "ضيف " + qtyText(need) + " واستفد بـ" + benefit
+    }
+
+    /** نص كمية بأرقام عادية (الوحدة الصغرى مش محتاجة فواصل كسور). */
+    private fun qtyText(v: Double): String =
+        if (Math.abs(v - Math.round(v).toDouble()) < 0.000001) Math.round(v).toString() else String.format(java.util.Locale.US, "%,.2f", v)
+
+    private fun moneyText(v: Double): String = String.format(java.util.Locale.US, "%,.2f", v)
+
     /** **قيمة العرض بالفلوس** للسطر: نسبة أو مبلغ على السطر، والهدية بتمن الوحدة × عدد الوحدات. */
     fun benefit(o: Offer, base: Double, gross: Double, unitPrice: Double): Double {
         if (base + 0.000001 < o.minQty || gross <= 0.0) return 0.0

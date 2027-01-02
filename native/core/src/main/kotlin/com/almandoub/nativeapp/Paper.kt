@@ -81,6 +81,19 @@ object Paper {
      * **خصم السطر على الورق**: «خصم ١٠٪» أو «خصم ٥٠» جنب السطر، وبس لما يكون فيه خصم فعلًا —
      * فكل فاتورة قديمة أو بلا خصم ورقتها زي ما هي بالحرف.
      */
+    /**
+     * **التوفير من عروض الكميات** (ob-95): مجموع خصومات العروض المطبقة على البنود.
+     * الهدايا (سطر بسعر صفر) مالها قيمة محفوظة على السطر، فمش بنخترع لها رقم — بتتعدّ لوحدها.
+     */
+    fun promoSaved(d: BackupStore.InvoiceDetail): Double = Money.round2(
+        d.lines.filter { !it.promoName.isNullOrBlank() }.sumOf { it.discountAmount },
+    )
+
+    /** **هدايا العروض**: قطع السطور اللي سعرها صفر وجايه من عرض. */
+    fun promoGiftQty(d: BackupStore.InvoiceDetail): Double = Money.round2(
+        d.lines.filter { !it.promoName.isNullOrBlank() && it.price == 0.0 && it.qty > 0 }.sumOf { it.qty },
+    )
+
     fun lineDiscountNote(l: BackupStore.Line): String {
         // **اسم عرض الكمية على الورق** (ob-95): البيانات محفوظة على البند من أول يوم ومحدش
         // كان بيعرضها — الورقة كانت بتطلع من غير سبب الخصم ولا كلمة «هدية».
@@ -207,6 +220,16 @@ object Paper {
                                 lineDiscountNote(l),
                         )
                     }
+                    // **سطر التوفير** (ob-95): يظهر بس لو في عرض اتطبق فعلًا.
+                    val saved = promoSaved(d)
+                    val gifts = promoGiftQty(d)
+                    if (saved > 0.005 || gifts > 0.0) {
+                        sb.appendLine(
+                            "وفّرت في الفاتورة دي " +
+                                (if (saved > 0.005) money(saved) + " من عروض الكميات" else "") +
+                                (if (gifts > 0.0) (if (saved > 0.005) " و" else "") + qtyText(gifts) + " هدية" else ""),
+                        )
+                    }
                     sb.appendLine()
                     itemsWritten = true
                 }
@@ -286,6 +309,14 @@ object Paper {
               <tr class="sum"><td></td><td>الأصناف</td><td></td><td></td><td class="t">$goodsValue</td></tr>
             </table>
         """.trimIndent() + "\n"
+
+        // **سطر التوفير على الورق** (ob-95) — نفس كلام الشاشة، وبيختفي لو مفيش عرض.
+        val promoSavedNote = if (promoSaved(d) > 0.005 || promoGiftQty(d) > 0.0) {
+            "<div class=\"sub\">وفّرت في الفاتورة دي " +
+                (if (promoSaved(d) > 0.005) money(promoSaved(d)) + " من عروض الكميات" else "") +
+                (if (promoGiftQty(d) > 0.0) (if (promoSaved(d) > 0.005) " و" else "") + qtyText(promoGiftQty(d)) + " هدية" else "") +
+                "</div>\n"
+        } else ""
 
         // ——— بلوك الحساب: مستطيل بحدود، وآخر سطر (الحساب الحالي) أسود بنص أبيض ———
         val balRows = StringBuilder()
