@@ -32,18 +32,6 @@
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     <!-- مسح الباركود بالكاميرا: الإذن مطلوب وقت المسح، والكاميرا اختيارية عشان البرنامج ينزل على أي موبايل. -->
     <uses-permission android:name="android.permission.CAMERA" />
-    <!-- الأمر الصوتي: الإذن مطلوب وقت الاستخدام بس (أول ما المستخدم يدوس المايك)،
-         والسماع بيتم على التليفون — مش محتاج نت. الميكروفون اختياري عشان البرنامج ينزل على أي موبايل. -->
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <uses-feature android:name="android.hardware.microphone" android:required="false" />
-
-    <!-- **خدمة التعرّف الصوتي**: من أندرويد ١١ التطبيق ما بيشوفش الخدمات التانية غير لو سأل عنها
-         هنا. من غيرها `SpeechRecognizer.isRecognitionAvailable` بترجع false على أجهزة كتير. -->
-    <queries>
-        <intent>
-            <action android:name="android.speech.RecognitionService" />
-        </intent>
-    </queries>
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
@@ -242,11 +230,6 @@
         <activity android:name=".PhotosActivity" android:exported="false" android:label="صور المستند" />
         <activity android:name=".WarehousesActivity" android:exported="false" android:label="المخازن والتحويل" />
 
-        <activity
-            android:name=".VoiceOrderActivity"
-            android:exported="false"
-            android:label="الأمر الصوتي"
-            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".BarcodeScanActivity"
             android:exported="false"
