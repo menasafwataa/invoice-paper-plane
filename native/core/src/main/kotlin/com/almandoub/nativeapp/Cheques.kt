@@ -255,7 +255,11 @@ class ChequeStore(sql: Sql, private val store: BackupStore) : RowFile(sql, store
         if (c.status == CANCELLED) return "الشيك ملغي — مش بيتحصّل"
         if (c.customerId.isNullOrBlank()) return "الشيك مالوش عميل — مش ينفع يتحصّل"
         val paymentId = java.util.UUID.randomUUID().toString()
-        sql.transaction {
+        // **الشيك على عميل مش موجود** (عيب ٢٣): `saveVoucher` بقت ترفض الطرف الغائب برمي
+        // `IllegalArgumentException`، والنداء ده بيتنادى من خيط الواجهة — الاستثناء كان بيقفل
+        // البرنامج. هنا بنحوّله لرسالة، والفلوس ما بتتحصّلش من غير رصيد حد.
+        val problem: String? = try {
+            sql.transaction {
             store.saveVoucher(
                 BackupStore.VoucherDraft(
                     partyType = "customer",
@@ -269,8 +273,14 @@ class ChequeStore(sql: Sql, private val store: BackupStore) : RowFile(sql, store
                 paymentId,
             )
             setStatus(id, mapOf("status" to COLLECTED, "collected_at" to at, "payment_id" to paymentId))
+            }
+            null
+        } catch (e: IllegalArgumentException) {
+            e.message ?: "مش قادر أتحصّل الشيك — العميل مش موجود"
+        } catch (e: Throwable) {
+            "مش قادر أتحصّل الشيك دلوقتي — جرّب تاني"
         }
-        return null
+        return problem
     }
 
     /** **ارتجاع الشيك**: بيرجّع حالة الشيك وبيشيل السند اللي اتعمل بالتحصيل — الرصيد يرجع زي ما كان. */
