@@ -90,7 +90,14 @@ class BackupRestore(private val store: BackupStore, private val tmpDir: File) {
             // الصفوف اللي في `settings`/`roles`/`members` البرنامج بيولّدها بنفسه، وكانت
             // بترفض أي نسخة من برنامج تاني على جهاز جديد. لو على الجهاز فواتير، المقارنة
             // الكاملة بترجع زي ما هي (ما نفتحش باب استبدال شغل موجود بنسخة ناقصة).
-            val lost = BackupNumbers.lostOnRestore(read.numbers, device)
+            // **المقارنة على كل جدول مش مملوك للبرنامج** (رجوع عن ob-49): أي جدول شغل على الجهاز
+            // ومافيش صفوف منه في الملف = شغل هيضيع ⇒ رفض. لو الجهاز مفيهوش فواتير، المقارنة على
+            // جداول الشغل بس (صفوف البرنامج نفسه مش شغل).
+            val lost = if (device.count("invoices") == 0) {
+                BackupNumbers.lostFromBusiness(read.numbers, device)
+            } else {
+                BackupNumbers.lostFrom(read.numbers, device)
+            }
             if (lost.isNotEmpty()) {
                 problems.add("الملف مش شايل جداول موجودة على الجهاز: " + lost.joinToString(" · "))
             }

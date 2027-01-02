@@ -421,30 +421,6 @@ object BackupNumbers {
      * **نسخة فوق تثبيت جديد**: المقارنة على جداول الشغل بس. قاعدة الجهاز مفيهاش ولا فاتورة،
      * فما فيش شغل بيتضيع — والصفوف اللي فيها (إعدادات وأدوار وأعضاء) البرنامج بيولّدها تاني.
      */
-    /**
-     * **جداول فيها شغل حقيقي** — مستندات وحركات. الصفوف اللي البرنامج بيزرعها بنفسه أول تشغيل
-     * (أدوار · شركة · سجل · عميل افتراضي · قايمة أسعار افتراضية) مش في القايمة دي.
-     */
-    val WORK_TABLES: Set<String> = setOf(
-        "invoices", "invoice_items", "payments", "cheques", "expenses", "custody", "visits",
-        "stock_movements", "stock_transfers", "doc_photos", "rep_advances", "customer_visits",
-        "orders", "documents", "document_items",
-    )
-
-    /** فيه شغل حقيقي على الجهاز؟ (مستند أو حركة — مش صف بذرة) */
-    fun hasRealWork(device: Numbers): Boolean = WORK_TABLES.any { device.count(it) > 0 }
-
-    /**
-     * **قرار البوابة على جهاز فيه صفوف**: لو مفيش شغل حقيقي (تثبيت جديد فيه صفوف بذرة بس)
-     * مفيش حاجة تتخاف عليها ⇒ مفيش رفض (عيب ٤٩: عميل افتراضي وقايمة أسعار كانوا بيوقفوا
-     * استعادة مينا على تثبيت جديد). ولو فيه فواتير ⇒ المقارنة الكاملة. وغير كده ⇒ جداول الشغل.
-     */
-    fun lostOnRestore(file: Numbers, device: Numbers): List<String> = when {
-        !hasRealWork(device) -> emptyList()
-        device.count("invoices") == 0 -> lostFromBusiness(file, device)
-        else -> lostFrom(file, device)
-    }
-
     fun lostFromBusiness(file: Numbers, device: Numbers): List<String> {
         val out = ArrayList<String>()
         for (t in device.rows.keys.sorted()) {
