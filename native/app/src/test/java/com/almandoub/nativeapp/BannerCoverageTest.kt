@@ -50,8 +50,10 @@ class BannerCoverageTest {
     fun every_declared_screen_says_yes_to_the_banner() {
         val screens = declaredActivities()
         assertTrue("مفيش شاشات في المانيfest", screens.size >= 40)
+        // **الاستثناء المقصود بس**: كتابة الفاتورة والكاميرا. أي شاشة تانية ترفض البانر = عيب.
         val refused = screens.filter { !Ads.bannerAllowed(it.substringAfterLast('.')) }
-        assertTrue("شاشات قرار البانر بيرفضها: $refused", refused.isEmpty())
+            .map { it.substringAfterLast('.') }
+        assertEquals("شاشات مرفوضة غير الاستثناء", Ads.NO_BANNER.toList().sorted(), refused.sorted())
     }
 
     @Test
@@ -64,6 +66,7 @@ class BannerCoverageTest {
         val orphans = ArrayList<String>()
         for (name in declaredActivities()) {
             if (name in selfManaged) continue
+            if (name.substringAfterLast('.') in Ads.NO_BANNER) continue
             val cls = try { Class.forName(name) } catch (e: Throwable) { orphans.add("$name (مش موجود)"); continue }
             if (!ChildActivity::class.java.isAssignableFrom(cls)) orphans.add(name)
         }

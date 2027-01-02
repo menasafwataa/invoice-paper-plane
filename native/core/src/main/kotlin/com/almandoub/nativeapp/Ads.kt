@@ -62,7 +62,22 @@ object Ads {
      * **اللي بيتقفل بالدفع هو إعلان التخطي بس** ([interstitialAllowed])، ومينفعش أي شرط دفع
      * يتسرب للبانر: `bannerAllowed` مالوش باراميتر دفع أصلًا.
      */
-    fun bannerAllowed(screen: String): Boolean = screen.isNotEmpty()
+    /**
+     * **الاستثناء الوحيد** (قرار مينا، ٢ يناير ٢٠٢٧): شاشة كتابة/تعديل الفاتورة وشاشة مسح
+     * الباركود بالكاميرا. السبب: الأولى المستخدم واقف يكتب فلوس وبيلمس أزرار على طول، والتانية
+     * الكاميرا ملء الشاشة. سياسة AdMob بتمنع الإعلان اللي بيتداس عليه بالغلط أو بيتلبّس على
+     * المحتوى، وممكن تتسبب في تعليق الحساب.
+     *
+     * **كل الشاشات التانية** (مدفوعة ومجانية) فيها البانر. الاستثناء هنا في مكان واحد — مش
+     * شروط متفرقة في الشاشات — عشان يفضل مقروء وواحد بس.
+     */
+    val NO_BANNER: Set<String> = setOf(
+        "NewInvoiceActivity", // كتابة/تعديل الفاتورة
+        "BarcodeScanActivity", // الكاميرا ملء الشاشة
+    )
+
+    fun bannerAllowed(screen: String): Boolean =
+        screen.isNotEmpty() && screen !in NO_BANNER
 
     val SAVE_SCREENS: Set<String> = setOf(
         "NewInvoiceActivity", // فاتورة

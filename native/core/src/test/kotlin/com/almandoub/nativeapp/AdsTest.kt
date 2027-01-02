@@ -59,6 +59,20 @@ class AdsTest {
     }
 
     @Test
+    fun the_only_two_exceptions_are_the_invoice_writer_and_the_camera() {
+        // قرار مينا ٢ يناير ٢٠٢٧: البانر في كل شاشة ما عدا اتنين بس.
+        assertEquals(
+            setOf("NewInvoiceActivity", "BarcodeScanActivity"),
+            Ads.NO_BANNER,
+        )
+        for (screen in Ads.NO_BANNER) assertFalse("شاشة $screen", Ads.bannerAllowed(screen))
+        // وكل اللي كان ممنوع قبل كده بقى مسموح
+        for (screen in listOf("InvoiceActivity", "VoucherActivity", "SettingsActivity", "LabelActivity")) {
+            assertTrue("شاشة $screen", Ads.bannerAllowed(screen))
+        }
+    }
+
+    @Test
     fun the_saving_screen_keys_are_class_names_without_packages() {
         // الشاشات بتنادي `javaClass.simpleName` — أي نقطة في القايمة معناها مفتاح مش هيتطابق أبدًا.
         for (screen in Ads.SAVE_SCREENS) {

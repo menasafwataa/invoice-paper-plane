@@ -141,11 +141,8 @@ class ReportScreenActivity : ChildActivity() {
                 val day = try { cairoDay(Instant.now().toString()) } catch (e: Throwable) { "" }
                 // **التقريرين المدفوعين بيتحسبوا بالتصريح بس** — والتصريح اتصدر من البوابة فوق.
                 when (kind) {
-                    Reports.Kind.PROFIT -> {
-                        val grant = paidGrant
-                            ?: throw IllegalStateException("تقرير الأرباح محتاج تفعيل.")
-                        Reports.profit(db, from, to, grant = grant)
-                    }
+                    // **تقرير الأرباح مجاني** (قرار مينا ٢ يناير ٢٠٢٧): مفيش تصريح مطلوب.
+                    Reports.Kind.PROFIT -> Reports.profit(db, from, to)
                     Reports.Kind.AGING -> {
                         val grant = paidGrant
                             ?: throw IllegalStateException("أعمار الديون محتاجة تفعيل.")

@@ -184,9 +184,16 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
-        val todayCard = statCard("بيع اليوم", Tokens.accentDark, chipLabel = null)
+        // **الكروت بتفتح مكانها** (٢ يناير ٢٠٢٧): بيع اليوم والشهر → تقرير المبيعات للفترة،
+        // وكروت الأرصدة → شاشة الحسابات على النوع بتاعها.
+        val todayCard = statCard("بيع اليوم", Tokens.accentDark, chipLabel = null) {
+            openSalesReport(java.time.LocalDate.now(BackupStore.CAIRO).toString())
+        }
         cardToday = todayCard.second
-        val monthCard = statCard("بيع الشهر", Tokens.accentDark, chipLabel = null)
+        val monthCard = statCard("بيع الشهر", Tokens.accentDark, chipLabel = null) {
+            val anchor = java.time.LocalDate.now(BackupStore.CAIRO).toString()
+            openSalesReport(Period.month(anchor).from)
+        }
         cardMonth = monthCard.second
         rowOne.addView(todayCard.first, cardWeight(0, 0, 0, 6))
         rowOne.addView(monthCard.first, cardWeight(6, 0, 0, 0))
@@ -198,9 +205,13 @@ class MainActivity : Activity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setPadding(0, dp(8), 0, 0)
         }
-        val supplierCard = statCard("مستحقات الموردين", Tokens.warningDark, chipLabel = "علينا")
+        val supplierCard = statCard("مستحقات الموردين", Tokens.warningDark, chipLabel = "علينا") {
+            startActivity(Intent(this@MainActivity, PartiesActivity::class.java).putExtra("kind", "supplier"))
+        }
         cardSupplier = supplierCard.second
-        val customerCard = statCard("مستحقات العملاء", Tokens.coralDark, chipLabel = "لنا")
+        val customerCard = statCard("مستحقات العملاء", Tokens.coralDark, chipLabel = "لنا") {
+            startActivity(Intent(this@MainActivity, PartiesActivity::class.java).putExtra("kind", "customer"))
+        }
         cardCustomer = customerCard.second
         cardCustomerNote = customerCard.third
         rowTwo.addView(supplierCard.first, cardWeight(0, 0, 0, 6))
@@ -1217,13 +1228,23 @@ class MainActivity : Activity() {
      *
      * الملاحظة بتظهر بس لما يكون فيه رقم يستاهل يتقال (زي «بعد خصم أرصدة دائنة») — مش سطر فاضي.
      */
-    private fun statCard(title: String, color: Int, chipLabel: String?): Triple<LinearLayout, TextView, TextView> {
+    private fun statCard(
+        title: String,
+        color: Int,
+        chipLabel: String?,
+        onClick: (() -> Unit)? = null,
+    ): Triple<LinearLayout, TextView, TextView> {
         val d = resources.displayMetrics.density
         fun px(v: Int) = (v * d).toInt()
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             background = Tokens.plate(this@MainActivity, Tokens.surface, Tokens.border)
+            if (onClick != null) {
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onClick() }
+            }
         }
         // **الحد العلوي الملوّن**: شريط رفيع فوق الكارت، بزوايا عليا مدوّرة زي الصورة.
         card.addView(View(this).apply {
@@ -1303,6 +1324,17 @@ class MainActivity : Activity() {
         LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
             setMargins(dp(start), dp(top), dp(end), dp(bottom))
         }
+
+    /** **تقرير المبيعات** من كارت: نفس الشاشة اللي في قايمة التقارير، بفترة تبدأ من [from]. */
+    private fun openSalesReport(from: String) {
+        val today = java.time.LocalDate.now(BackupStore.CAIRO).toString()
+        startActivity(
+            Intent(this, ReportScreenActivity::class.java)
+                .putExtra("kind", Reports.Kind.PROFIT.name)
+                .putExtra("from", from)
+                .putExtra("to", today),
+        )
+    }
 
     /** **يكتب الأربعة** — `null` معناها «مش قادر أحسب» فتتكتب شرطة، مش صفر كذّاب. */
     private fun fillCards(c: BackupStore.HomeCards?) {

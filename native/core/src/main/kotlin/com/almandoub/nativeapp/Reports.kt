@@ -168,10 +168,13 @@ object Reports {
         from: String,
         to: String,
         now: Instant = Instant.now(),
-        /** **البوابة**: الأرباح مدفوعة، ومفيش تصريح ⇒ مفيش رقم. */
-        grant: PaidEntitlement,
+        /**
+         * **البوابة** (٢ يناير ٢٠٢٧): التقرير الأساسي بقى **مجاني**، فالتصريح اختياري.
+         * لو اتبعت تصريح، لازم يكون للأرباح — كده أي مسار مدفوع لسه بيتحقق.
+         */
+        grant: PaidEntitlement? = null,
     ): Sheet {
-        require(grant.covers(PaidFeature.PROFIT)) { "تقرير الأرباح محتاج تصريح مدفوع للميزة دي." }
+        grant?.let { require(it.covers(PaidFeature.PROFIT)) { "التصريح ده مش للأرباح." } }
         val sale = side(db, from, to, listOf("cash_sale", "credit_sale"))
         val ret = side(db, from, to, listOf("sale_return"))
         // **البنود اللي من غير تكلفة مسجّلة بره الربح**: بيعها مش ربح، وبيعها مش تكلفة —
