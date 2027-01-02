@@ -183,6 +183,11 @@ class NewInvoiceActivity : ChildActivity() {
         var costNote: String? = null,
         /** **سطر التشجيع** (ob-95): «ضيف ٣ قطع واستفد بخصم ٥٪» — مخفي لحد ما يحتاجه. */
         var promoHint: TextView? = null,
+        /**
+         * **توفير العرض على السطر** (ob-95): رقم العرض نفسه وقت تطبيقه. بيتحفظ على البند،
+         * فتعديل الخصم بإيد المستخدم بعد كده ما بيزوّدش «التوفير من العروض».
+         */
+        var promoSaved: Double = 0.0,
     )
 
     private val rows = ArrayList<Row>()
@@ -1407,6 +1412,7 @@ class NewInvoiceActivity : ChildActivity() {
                 discountKind = it.discountKind,
                 discountValue = it.discountValue,
                 promoName = it.promoName,
+                promoSaved = it.promoSaved,
             )
         }
         // **نصيب المرتجع من الأصل**: الخصم بنسبة قيمة اللي رجع، والضريبة تراكمي على المرتجعات
@@ -1540,8 +1546,7 @@ class NewInvoiceActivity : ChildActivity() {
         // **سطر التوفير** (ob-95): المبلغ لخصومات العروض بس، وعدد القطع للهدايا — قيمة الهدية
         // مش محفوظة على السطر، وأي سعر نخترعه يبقى رقم من عندنا مش من البيانات.
         val promoSaved = Money.round2(
-            d.lines.filter { !it.promoName.isNullOrBlank() }
-                .sumOf { Money.round2(it.qty * it.price) - it.netTotal },
+            d.lines.filter { !it.promoName.isNullOrBlank() }.sumOf { it.promoSaved },
         )
         val promoGifts = Money.round2(
             d.lines.filter { !it.promoName.isNullOrBlank() && it.price == 0.0 && it.qty > 0 }.sumOf { it.qty },
@@ -2032,6 +2037,7 @@ class NewInvoiceActivity : ChildActivity() {
         if (applied == null) {
             // **سطر التشجيع** (ob-95): الكمية أقل من أول عرض — نقول أقرب عرض بس، مش كلهم.
             showOfferHint(r, pid, qty)
+            r.promoSaved = 0.0
             if (!r.discountManual) {
                 r.discountKind = null
                 r.discountValue = 0.0
@@ -2043,6 +2049,13 @@ class NewInvoiceActivity : ChildActivity() {
         }
         r.promoHint?.visibility = View.GONE
         if (!r.discountManual) {
+            // **رقم العرض** مش رقم الخصم: نسبة على الإجمالي أو مبلغ، والهدية مش فلوس.
+            val gross = Money.round2(qty * price)
+            r.promoSaved = when (applied.discountKind) {
+                "percent" -> Money.round2(gross * (if (applied.discountValue > 100.0) 100.0 else applied.discountValue) / 100.0)
+                "amount" -> Money.round2(if (applied.discountValue > gross) gross else applied.discountValue)
+                else -> 0.0
+            }
             r.discountKind = applied.discountKind
             r.discountValue = applied.discountValue
             r.promoName = applied.label
@@ -2530,6 +2543,7 @@ class NewInvoiceActivity : ChildActivity() {
             rows[i].discountKind = d.lines[i].discountKind
             rows[i].discountValue = d.lines[i].discountValue
             rows[i].promoName = d.lines[i].promoName
+            rows[i].promoSaved = d.lines[i].promoSaved
             paintDiscount(rows[i])
         }
         paintTypes()

@@ -298,6 +298,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 "unit_cost" to "REAL", "unit_factor" to "REAL", "expiry_date" to "TEXT",
                 "discount_kind" to "TEXT", "discount_value" to "REAL", "discount_amount" to "REAL",
                 "promo_name" to "TEXT",
+                // **توفير العرض وقت التطبيق** (ob-95): رقم العرض نفسه، مش خصم السطر — عشان
+                // تعديل الخصم بإيد المستخدم بعد كده ما يزوّدش «التوفير من العروض».
+                "promo_saved" to "REAL",
             ),
             "parties" to listOf(
                 "kind" to "TEXT", "name" to "TEXT", "phone" to "TEXT",
@@ -448,7 +451,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 -- ومجموعه زي ما هو بالحرف.
                 discount_kind TEXT, discount_value REAL, discount_amount REAL,
                 -- اسم عرض الكمية اللي اتطبق على السطر (لو جاء من عرض) — متجمّد زي السعر.
-                promo_name TEXT
+                promo_name TEXT,
+                -- **توفير العرض** كما اتحسب لحظة تطبيقه — مستقل عن أي تعديل يدوي بعده.
+                promo_saved REAL
             )"""
         )
         sql.exec(
@@ -1485,14 +1490,14 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     private fun projectItem(row: JSONObject, id: String?) {
         if (id == null) return
         sql.exec(
-            "INSERT OR REPLACE INTO invoice_items(id, invoice_id, product_id, product_name, unit, qty, price, total, unit_cost, unit_factor, expiry_date, discount_kind, discount_value, discount_amount, promo_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO invoice_items(id, invoice_id, product_id, product_name, unit, qty, price, total, unit_cost, unit_factor, expiry_date, discount_kind, discount_value, discount_amount, promo_name, promo_saved) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             listOf(
                 id, str(row, "invoice_id"), str(row, "product_id"), str(row, "product_name"),
                 str(row, "unit"), num(row, "qty"), num(row, "price"), num(row, "total"), num(row, "unit_cost"),
                 if (row.has("unit_factor") && !row.isNull("unit_factor")) num(row, "unit_factor") else 1.0,
                 str(row, "expiry_date"),
                 str(row, "discount_kind"), num(row, "discount_value"), num(row, "discount_amount"),
-                str(row, "promo_name"),
+                str(row, "promo_name"), num(row, "promo_saved"),
             ),
         )
     }
@@ -2806,6 +2811,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val discountValue: Double = 0.0,
         /** اسم عرض الكمية اللي اتطبق على السطر (لو جاء من عرض) — بيتحفظ مع البند. */
         val promoName: String? = null,
+        /** **توفير العرض** كما اتحسب لحظة تطبيقه — مستقل عن تعديل الخصم بعد كده. */
+        val promoSaved: Double = 0.0,
     ) {
         /** إجمالي السطر قبل خصمه. */
         val gross: Double get() = Money.round2(qty * price)
@@ -3033,6 +3040,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             o.put("discount_amount", line.discountAmount)
         }
         line.promoName?.takeIf { it.isNotBlank() }?.let { o.put("promo_name", it) }
+        if (line.promoSaved > 0.0) o.put("promo_saved", Money.round2(line.promoSaved))
         o.put("created_at", nowIso())
         // التاريخ بيتكتب لو موجود بس: البنود اللي مالها تاريخ بتفضل زي ما هي بالحرف.
         line.expiry?.trim()?.takeIf { it.isNotEmpty() }?.let { o.put("expiry_date", it) }
@@ -3344,7 +3352,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val oldType = old[3] as? String ?: draft.type
         val oldLines = sql.query(
             "SELECT product_id, product_name, unit, qty, price, COALESCE(unit_factor,1), " +
-                "discount_kind, COALESCE(discount_value,0), promo_name FROM invoice_items WHERE invoice_id = ?",
+                "discount_kind, COALESCE(discount_value,0), promo_name, COALESCE(promo_saved,0) " +
+                "FROM invoice_items WHERE invoice_id = ?",
             listOf(id),
         ).map {
             DraftLine(
@@ -3357,6 +3366,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 discountKind = it[6] as? String,
                 discountValue = (it[7] as? Number)?.toDouble() ?: 0.0,
                 promoName = it[8] as? String,
+                promoSaved = (it[9] as? Number)?.toDouble() ?: 0.0,
             )
         }
         val oldParty = sql.query("SELECT party_id FROM invoices WHERE id = ? LIMIT 1", listOf(id))
@@ -4120,6 +4130,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val discountAmount: Double = 0.0,
         /** اسم عرض الكمية اللي اتطبق على السطر. */
         val promoName: String? = null,
+        /** **توفير العرض** كما اتحسب لحظة تطبيقه — مستقل عن تعديل الخصم بعد كده. */
+        val promoSaved: Double = 0.0,
         /** **كود الصنف** — بيتقرا من كارت الصنف وقت العرض (مش مخزّن على السطر). */
         val code: String? = null,
     )
@@ -4204,6 +4216,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val lines = sql.query(
             "SELECT invoice_items.product_name, invoice_items.unit, invoice_items.qty, invoice_items.price, invoice_items.total, invoice_items.product_id, COALESCE(invoice_items.unit_factor,1), COALESCE(invoice_items.unit_cost,0), " +
                 "COALESCE(expiry_date,''), discount_kind, COALESCE(discount_value,0), COALESCE(discount_amount,0), promo_name, " +
+                    "COALESCE(promo_saved,0), " +
                 "NULLIF(COALESCE(p.code,''),'') " +
                 "FROM invoice_items LEFT JOIN products p ON p.id = invoice_items.product_id " +
                 "WHERE invoice_id = ? ORDER BY invoice_items.rowid",
@@ -4223,6 +4236,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 discountValue = (it[10] as? Number)?.toDouble() ?: 0.0,
                 discountAmount = (it[11] as? Number)?.toDouble() ?: 0.0,
                 promoName = it[12] as? String,
+                promoSaved = (it[13] as? Number)?.toDouble() ?: 0.0,
                 code = it[13] as? String,
             )
         }

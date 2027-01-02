@@ -58,7 +58,12 @@ let names = [];
 if (existsSync(namesFile)) {
   names = readFileSync(namesFile, "utf8").split("\n").map((s) => s.trim()).filter((s) => s.length >= 6);
 } else {
-  console.log(`ℹ قايمة الأسماء مش موجودة (${namesFile}) — الفحص اشتغل بقواعد ١ و٢ بس.`);
+  // **مش صامت**: من غير القايمة الفحص ناقص (مش بيدوّر على الأسماء نفسها) — ولازم يبان كده.
+  console.log(`⚠ تحذير: قايمة الأسماء مش موجودة (${namesFile}) — الفحص ناقص: اتفحصت قواعد حقل الداتا وأرقام التواصل بس، **مفيش فحص على الأسماء نفسها**.`);
+  if (process.env.PRIVACY_STRICT === "1") {
+    console.error("✗ PRIVACY_STRICT=1 والقايمة مش موجودة — الفحص الناقص ما بيعدّيش.");
+    process.exit(1);
+  }
 }
 
 const violations = [];

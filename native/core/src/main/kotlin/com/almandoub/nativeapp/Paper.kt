@@ -86,7 +86,9 @@ object Paper {
      * الهدايا (سطر بسعر صفر) مالها قيمة محفوظة على السطر، فمش بنخترع لها رقم — بتتعدّ لوحدها.
      */
     fun promoSaved(d: BackupStore.InvoiceDetail): Double = Money.round2(
-        d.lines.filter { !it.promoName.isNullOrBlank() }.sumOf { it.discountAmount },
+        // **رقم العرض نفسه** (`promo_saved`)، مش خصم السطر: تعديل الخصم بإيد المستخدم بعد
+        // ما العرض اتطبق ما يزوّدش «التوفير من العروض».
+        d.lines.filter { !it.promoName.isNullOrBlank() }.sumOf { it.promoSaved },
     )
 
     /** **هدايا العروض**: قطع السطور اللي سعرها صفر وجايه من عرض. */
