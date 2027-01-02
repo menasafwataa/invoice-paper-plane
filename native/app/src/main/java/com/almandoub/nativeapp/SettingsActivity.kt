@@ -76,6 +76,10 @@ class SettingsActivity : ChildActivity() {
         tiles.add(Tokens.tileButton(this, "عن البرنامج", R.drawable.ic_shield, Tokens.docOrder, Tokens.docOrderDark) {
             startActivity(Intent(this, AboutActivity::class.java))
         })
+        // **الأمان** (قرار مينا ٢ يناير ٢٠٢٧): رقم سري · بصمة · رقم الحذف · إخفاء المبالغ · القفل.
+        tiles.add(Tokens.tileButton(this, "الأمان", R.drawable.ic_shield, Tokens.negativeDark, Tokens.coralDark) {
+            startActivity(Intent(this, SecurityActivity::class.java))
+        })
         tiles.add(Tokens.tileButton(this, "البرنامج والتفعيل", R.drawable.ic_settings, Tokens.docQuote, Tokens.docQuoteDark) {
             startActivity(Intent(this, ProgramSettingsActivity::class.java))
         })

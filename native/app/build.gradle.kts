@@ -120,11 +120,9 @@ dependencies {
     implementation("org.jetbrains.kotlin:kotlin-stdlib:1.9.24")
     // **FileProvider** لمشاركة الـPDF كـcontent:// (مشاركة الفاتورة والسند والكشف).
     implementation("androidx.core:core:1.13.1")
-    // **البصمة وقفل شاشة الموبايل** (قرار مينا، ٢ يناير ٢٠٢٧): فتح البرنامج بالبصمة، والرقم
-    // السري بديل، و«نسيت الرقم» و«تغيير الرقم» بيعدّوا من البصمة أو قفل الجهاز.
-    // `biometric` بيدّي `BiometricPrompt` بواجهة واحدة على كل إصدارات أندرويد (بدل
-    // `FingerprintManager` القديم اللي ما بيعرفش `DEVICE_CREDENTIAL`).
-    implementation("androidx.biometric:biometric:1.1.0")
+    // **البصمة**: بـAPI النظام مباشرة (`android.hardware.biometrics.BiometricPrompt` على ٩+،
+    // و`KeyguardManager` على ٦–٨) — مش مكتبة خارجية. `androidx.biometric` بتحتاج `FragmentActivity`
+    // وكل شاشات البرنامج `Activity` عادية، فبدل تحويل ٤٨ شاشة استخدمنا اللي في النظام.
     implementation(project(":core"))
     // التحديث من جوه البرنامج: وحدة لوحدها (التحقق، التنزيل، الفحص، التثبيت).
     implementation(project(":update"))

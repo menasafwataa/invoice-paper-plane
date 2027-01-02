@@ -82,6 +82,14 @@ class MainActivity : Activity() {
     private val pageSize = 50
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // **القفل قبل أي حاجة**: لو فيه رقم سري ومدة القفل عدّت، الشاشة دي ما بتتبنيش أصلًا —
+        // شاشة القفل هي اللي تفتح (قرار مينا ٢ يناير ٢٠٢٧). البصمة أول طريق، والرقم بديل.
+        if (PinStore.shouldLock(this)) {
+            startActivity(android.content.Intent(this, LockActivity::class.java))
+            finish()
+            super.onCreate(savedInstanceState)
+            return
+        }
         super.onCreate(savedInstanceState)
         // **استرداد الملكية لمرة واحدة** لصاحب الترخيص الموقّع (قرار مينا):
         // جهاز عليه ترخيص سليم ومفيش رقم سري ودوره مش مالك ⇒ يبقى مالك، والتاريخ بيتسجل.
@@ -1028,6 +1036,8 @@ class MainActivity : Activity() {
      * وفوق اللي متحمّل — من غير كده المستخدم يحفظ مستند وما يلاقيهوش.
      */
     override fun onResume() {
+        // آخر لحظة نشاط — أساس «القفل بعد مدة».
+        PinStore.touch(this)
         super.onResume()
         StoreInfo.setLastScreen(this, "main")
         if (firstResume) {

@@ -17,7 +17,7 @@ import org.robolectric.annotation.Config
  * **كل مربع في الإعدادات بيفتح شاشته** (٢ يناير ٢٠٢٧).
  *
  * مينا لقى زرارين بايظين في نفس الشاشة («قالب الفاتورة» و«الفريق والأدوار»)، فالتست ده بيدوس
- * على التسعة كلهم ويتأكد من الشاشة اللي بتفتح — عشان عيب زي ده مايتكررش.
+ * على العشرة كلهم ويتأكد من الشاشة اللي بتفتح — عشان عيب زي ده مايتكررش.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -53,6 +53,7 @@ class SettingsTilesTest {
             "سجل النشاط" to ActivityLogActivity::class.java.name,
             "التشخيص" to DiagnosticsActivity::class.java.name,
             "عن البرنامج" to AboutActivity::class.java.name,
+            "الأمان" to SecurityActivity::class.java.name,
             "البرنامج والتفعيل" to ProgramSettingsActivity::class.java.name,
         )
         for ((label, expected) in cases) {

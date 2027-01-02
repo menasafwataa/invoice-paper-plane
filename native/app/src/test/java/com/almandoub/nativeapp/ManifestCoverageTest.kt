@@ -62,6 +62,8 @@ class ManifestCoverageTest {
         "com.almandoub.nativeapp.RepCommissionsActivity",
         "com.almandoub.nativeapp.ReportScreenActivity",
         "com.almandoub.nativeapp.ReportsActivity",
+        "com.almandoub.nativeapp.SecurityActivity",
+        "com.almandoub.nativeapp.LockActivity",
         "com.almandoub.nativeapp.SettingsActivity",
         "com.almandoub.nativeapp.ShoppingListActivity",
         "com.almandoub.nativeapp.TeamActivity",

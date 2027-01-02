@@ -129,6 +129,18 @@
             android:exported="false"
             android:label="الصلاحيات" />
 
+        <!-- الأمان: الرقم السري · البصمة · رقم الحذف · إخفاء المبالغ · القفل بعد مدة -->
+        <activity
+            android:name=".SecurityActivity"
+            android:exported="false"
+            android:label="الأمان" />
+
+        <!-- شاشة القفل: بتفتح قبل البرنامج لما يكون فيه رقم سري ومدة القفل عدّت -->
+        <activity
+            android:name=".LockActivity"
+            android:exported="false"
+            android:label="البرنامج مقفول" />
+
         <activity
             android:name=".SettingsActivity"
             android:exported="false"
