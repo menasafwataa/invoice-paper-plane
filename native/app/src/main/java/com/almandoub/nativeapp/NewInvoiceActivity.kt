@@ -24,6 +24,9 @@ class NewInvoiceActivity : ChildActivity() {
         const val CALCULATOR_REQUEST = 2041
         /** استيراد بنود من إكسل (`ImportActivity`). */
         const val IMPORT_REQUEST = 2042
+
+        /** الإدخال بالصوت (`VoiceOrderActivity`). */
+        const val VOICE_REQUEST = 2043
     }
 
     private lateinit var db: BackupStore
@@ -402,6 +405,10 @@ class NewInvoiceActivity : ChildActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         // **بنود مستوردة من إكسل**: بترجع JSON، وبتدخل بنفس `addRow` بتاع الإضافة اليدوية.
+        if (requestCode == VOICE_REQUEST) {
+            if (resultCode == RESULT_OK) applyVoiceLine(data?.getStringExtra(VoiceOrderActivity.EXTRA_LINE))
+            return
+        }
         if (requestCode == IMPORT_REQUEST) {
             if (resultCode == RESULT_OK) applyImportedLines(data?.getStringExtra(ImportActivity.EXTRA_LINES))
             return
@@ -424,6 +431,36 @@ class NewInvoiceActivity : ChildActivity() {
      *
      * **الاستثناء**: لو المحرّك ما لاقاش سعر (صفر/فاضي)، السطر بياخد سعر الملف بدل ما يفضل صفر.
      */
+    /**
+     * **سطر من الصوت** (٢ يناير ٢٠٢٧): بيدخل الفاتورة للمراجعة، مش بيتحفظ. الكمية والسعر
+     * اللي المستخدم أكّدهم في شاشة التأكيد — مش اللي اتسمع.
+     */
+    private fun applyVoiceLine(json: String?) {
+        if (json.isNullOrBlank()) return
+        val o = try { org.json.JSONObject(json) } catch (e: Throwable) { return }
+        val name = o.optString("name", "").trim()
+        if (name.isEmpty()) return
+        val qty = o.optDouble("qty", 1.0).let { if (it > 0) it else 1.0 }
+        val price = if (o.has("price")) o.optDouble("price", 0.0) else null
+        // **نفس مسار الإضافة اليدوية**: الصنف بالاسم من القاعدة لو موجود (وبالتالي وحدته
+        // وسعره)، وإلا سطر بالاسم اللي اتقال وبالسعر اللي المستخدم أكّده.
+        val buying = type == "purchase" || type == "purchase_return"
+        val found = try { db.itemsPage(0, 5, name).firstOrNull() } catch (e: Throwable) { null }
+        // **السعر**: اللي المستخدم أكّده في شاشة التأكيد هو الأول؛ ولو سابه فاضي بنجيب نفس
+        // سعر المنتقي (بيع: قايمة العميل ← آخر بيع ← سعر الصنف · شراء: آخر شراء ← كارت الصنف).
+        val startPrice = price ?: when {
+            found == null -> 0.0
+            buying -> try { db.purchaseStartPrice(found.id, partyId).price } catch (e: Throwable) { 0.0 }
+            else -> try { db.suggestedPrice(partyId, found.id) ?: db.salePrice(found.id) } catch (e: Throwable) { 0.0 }
+        }
+        if (found != null) {
+            addRow(found.id, found.name, found.unit, startPrice, code = found.code, qty = qty)
+        } else {
+            addRow(null, name, null, startPrice, qty = qty)
+        }
+        recalc()
+    }
+
     private fun applyImportedLines(json: String?) {
         if (json.isNullOrBlank()) return
         if (!this::db.isInitialized) {
@@ -1143,11 +1180,12 @@ class NewInvoiceActivity : ChildActivity() {
             }
             onBarcode = { scanBarcodeInto { code -> pickProduct(code) } }
             onVoice = {
-                android.widget.Toast.makeText(
-                    this@NewInvoiceActivity,
-                    "الإدخال بالصوت لسه مش متاح في النسخة دي",
-                    android.widget.Toast.LENGTH_SHORT,
-                ).show()
+                // **الإدخال بالصوت** (٢ يناير ٢٠٢٧): البوابة (مدفوع) والمايك والنت كلهم جوّه
+                // الشاشة نفسها — الزرار بيفضل ظاهر وبيفتحها، واللي مقفول بيقول سببه.
+                startActivityForResult(
+                    android.content.Intent(this@NewInvoiceActivity, VoiceOrderActivity::class.java),
+                    VOICE_REQUEST,
+                )
             }
             onPay = {
                 // **دفع**: بيوصل لخانة المدفوع وطرقها — نفس اللي على الشاشة، مفيش نافذة جديدة.

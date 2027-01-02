@@ -13,6 +13,9 @@
 
     <!-- الطباعة: بلوتوث كلاسيكي (SPP) أو BLE أو شبكة (IP:9100) أو USB. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- **الإدخال بالصوت** (٢ يناير ٢٠٢٧): المايك وقت التسجيل بس. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
@@ -34,6 +37,13 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+
+    <queries>
+        <!-- أندرويد ١١+: لازم نعلن إننا بندور على خدمة تعرف على الكلام. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
 
     <application
         android:name=".AlmandoubApp"
@@ -186,6 +196,12 @@
             android:name=".AccountsActivity"
             android:exported="false"
             android:label="@string/accounts" />
+
+        <activity
+            android:name=".VoiceOrderActivity"
+            android:exported="false"
+            android:label="الإدخال بالصوت"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".PartiesActivity"

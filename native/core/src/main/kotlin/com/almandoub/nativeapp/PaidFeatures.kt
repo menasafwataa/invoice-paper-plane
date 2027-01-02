@@ -31,6 +31,9 @@ enum class PaidFeature(
      */
     BARCODE_SCAN("barcode_scan", "قراءة الباركود بالكاميرا", "", needsRole = false),
 
+    /** **الإدخال بالصوت** (قرار مينا، ٢ يناير ٢٠٢٧): مدفوع، مالهاش صلاحية دور. */
+    VOICE_ORDER("voice_order", "الإدخال بالصوت", "", needsRole = false),
+
     /** رسائل واتساب المجدولة (تذكيرات الاستحقاق) — مدفوعة. */
     REMINDERS("reminders", "رسائل واتساب المجدولة", "collections"),
 
