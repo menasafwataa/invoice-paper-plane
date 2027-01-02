@@ -1004,6 +1004,11 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             // **حد الائتمان على الطرف** (١ يناير ٢٠٢٧): عمود إضافي، والقيمة اللي في الملف بتتعبّى
             // مرة واحدة تحت — القراءة بعد كده من العمود بس.
             "ALTER TABLE parties ADD COLUMN credit_limit REAL",
+            // **ختم التعديل للمزامنة** (٢ يناير ٢٠٢٧): الطرف والصنف كانوا بلا أي ختم تعديل (بس
+            // تاريخ الإضافة)، فدمج نسختين من جهازين مش عارف مين الأحدث. الختم بيتكتب مع كل
+            // حفظ/تعديل، وبيتصدّر في صف الملف مع باقي الحقول.
+            "ALTER TABLE parties ADD COLUMN updated_ms INTEGER",
+            "ALTER TABLE products ADD COLUMN updated_ms INTEGER",
             // **عمودَي الضريبة** (١ يناير ٢٠٢٧): بتتضاف على قاعدة مينا الموجودة من غير مسح.
             // المستند القديم اللي مالوش عمود = صفر، فورقه وأرقامه زي ما هو بالحرف.
             "ALTER TABLE invoices ADD COLUMN tax_rate REAL",
@@ -1382,7 +1387,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     /** المستخدم لغى الاستيراد: بنطلع بره ونرمي قاعدة المرحلة. */
     class ImportCancelled : RuntimeException("اتلغى الاستيراد")
 
-    private fun storeRow(table: String, row: JSONObject) {
+    internal fun storeRow(table: String, row: JSONObject) {
         val id = row.optString("id", "").ifEmpty { null }
         when (table) {
             "invoices" -> projectInvoice(row, id)
@@ -1598,7 +1603,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     private fun projectParty(row: JSONObject, id: String?, kind: String) {
         if (id == null) return
         sql.exec(
-            "INSERT OR REPLACE INTO parties(id, kind, name, phone, opening_balance, price_list_id, credit_limit, created_ms, lat, lon, company_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO parties(id, kind, name, phone, opening_balance, price_list_id, credit_limit, created_ms, lat, lon, company_id, updated_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
             listOf(
                 id, kind, str(row, "name"), str(row, "phone"), num(row, "opening_balance"),
                 (str(row, "price_list_id") ?: "").ifBlank { null },
@@ -1609,6 +1614,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 if (row.has("lat") && !row.isNull("lat")) num(row, "lat") else null,
                 if (row.has("lon") && !row.isNull("lon")) num(row, "lon") else null,
                 str(row, "company_id") ?: DEFAULT_COMPANY_ID,
+                // **ختم التعديل**: صف قديم بلا ختم = صفر (أقدم من أي حاجة جديدة).
+                num(row, "updated_ms").toLong(),
             ),
         )
     }
@@ -1658,7 +1665,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         projectOffers(row, id)
         sql.exec(
             "INSERT OR REPLACE INTO products(id, name, code, barcode, alt_code, qty, sale_price, cost_price, unit, min_qty, unit2_name, unit2_factor, unit2_price, " +
-                "unit3_name, unit3_factor, unit3_price, unit4_name, unit4_factor, unit4_price, created_ms, stopped_at, company_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "unit3_name, unit3_factor, unit3_price, unit4_name, unit4_factor, unit4_price, created_ms, stopped_at, company_id, updated_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             listOf(
                 id, str(row, "name"), str(row, "code"), str(row, "barcode"), str(row, "alt_code"), num(row, "qty"), num(row, "sale_price"),
                 // **التكلفة المجهولة بتفضل NULL مش صفر**: الاستيراد بيكتب `null` للصنف اللي تكلفته
@@ -1671,6 +1678,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 num(row, "created_ms").toLong(),
                 str(row, "stopped_at"),
                 str(row, "company_id") ?: DEFAULT_COMPANY_ID,
+                // **ختم التعديل**: صف قديم بلا ختم = صفر (أقدم من أي حاجة جديدة).
+                num(row, "updated_ms").toLong(),
             ),
         )
     }
@@ -2181,6 +2190,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         o.put("cost_price", Money.round2(draft.costPrice))
         o.put("min_qty", Money.round2(draft.minQty))
         o.put("qty", Money.round2(draft.qty))
+        // **ختم التعديل**: بيتغيّر مع كل حفظ أو تعديل — أساس «مين الأحدث» في المزامنة.
+        o.put("updated_ms", System.currentTimeMillis())
         // **عروض الكميات**: بتتكتب بس لو فيه شرائح — الصنف اللي بلا شرائح صفه يفضل بنفس
         // الحقول القديمة بالحرف، فمفيش تغيير في أي صنف موجود ولا في ملف مينا.
         val tiers = QtyTiers.normalize(draft.tiers.map { QtyTiers.Tier(it.minQty, it.price) })
@@ -2412,6 +2423,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         o.put("phone", if (normalizedPhone.isBlank()) JSONObject.NULL else normalizedPhone)
         o.put("opening_balance", Money.round2(draft.openingBalance))
         o.put("source", "native")
+        // **ختم التعديل**: بيتغيّر مع كل حفظ أو تعديل — أساس «مين الأحدث» في المزامنة.
+        o.put("updated_ms", System.currentTimeMillis())
         return o
     }
 
@@ -5572,6 +5585,62 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     private fun bumpPermissionStamp() {
         val next = System.currentTimeMillis().toString() + "-" + java.util.UUID.randomUUID().toString().take(8)
         try { putMeta("perm_stamp", next) } catch (ignored: Throwable) {}
+    }
+
+    /** نتيجة دمج جدول واحد: اللي اتكتب · اللي اتساب (قديم) · اللي مش بتاع الشركة. */
+    data class MergeStats(val table: String, val applied: Int, val skipped: Int, val otherCompany: Int) {
+        val total: Int get() = applied + skipped + otherCompany
+    }
+
+    /**
+     * **دمج صفوف جدول جاي من جهاز تاني** (٢ يناير ٢٠٢٧) — أساس مزامنة الشركات بالملف المشترك.
+     *
+     * القواعد في [SyncMerge]: الأحدث بيكسب · التعادل بيسيب المحلي · صف شركة تانية ما بيتلمسش ·
+     * الحسابات المشتقة (رصيد الطرف · كمية الصنف) بتتحسب محليًا بعد الدمج مش بتتاخد من الملف ·
+     * الحذف ناعم (مفيش `DELETE` هنا).
+     */
+    fun mergeIncoming(exportTable: String, rows: List<JSONObject>): MergeStats {
+        val local = SyncMerge.localTable(exportTable)
+            ?: return MergeStats(exportTable, 0, rows.size, 0)
+        var applied = 0
+        var skipped = 0
+        var other = 0
+        val touchedParties = ArrayList<String>()
+        val touchedItems = ArrayList<String>()
+        for (row in rows) {
+            val id = row.optString("id", "")
+            if (id.isBlank()) { skipped++; continue }
+            // **مفيش دمج بين شركتين**: صف شركة تانية ما بيتلمسش أصلًا.
+            val rowCompany = row.optString("company_id", "").ifBlank { DEFAULT_COMPANY_ID }
+            if (rowCompany != companyId()) { other++; continue }
+            if (!SyncMerge.take(SyncMerge.stampOf(row), localStampOf(local, id))) { skipped++; continue }
+            storeRow(exportTable, row)
+            applied++
+            if (local == "parties") touchedParties.add(id) else touchedItems.add(id)
+        }
+        // **الاشتقاق محلي**: الرصيد والكمية من المستندات والحركات، مش من الملف.
+        if (touchedParties.isNotEmpty()) {
+            recomputeAffected(
+                invoiceIds = emptyList<String>(),
+                partyKeys = touchedParties,
+                productIds = emptyList<String>(),
+                numberGroups = emptyList<Pair<String, String>>(),
+            )
+        }
+        if (touchedItems.isNotEmpty()) recomputeStock(touchedItems)
+        return MergeStats(exportTable, applied, skipped, other)
+    }
+
+    /** ختم الصف المحلي، أو صفر لو مش موجود (يعني أي صف جاي أحدث منه). */
+    private fun localStampOf(localTable: String, id: String): Long = try {
+        val q = if (localTable == "parties" || localTable == "products") {
+            "SELECT COALESCE(updated_ms, created_ms, 0) FROM " + localTable + " WHERE id = ? LIMIT 1"
+        } else {
+            "SELECT COALESCE(created_ms, 0) FROM " + localTable + " WHERE id = ? LIMIT 1"
+        }
+        (sql.query(q, listOf(id)).firstOrNull()?.get(0) as? Number)?.toLong() ?: 0L
+    } catch (e: Throwable) {
+        0L
     }
 
     /** **قيمة المخزون بسعر البيع** — نفس فلتر القايمة ونفس صفوفها. */
