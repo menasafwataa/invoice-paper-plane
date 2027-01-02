@@ -498,9 +498,7 @@ class ScreensFixesTest {
             assertFalse("النسخة الاحتياطية مقفولة", t.any { it.trim() == "نسخة احتياطية" })
             assertFalse("استورد نسخة مقفولة", t.any { it.trim() == "استورد نسخة" })
             assertFalse("الشيكات مقفولة بالتخصيص", t.any { it.trim() == "الشيكات" })
-            // **اسم البلاطة اتغيّر**: «فاتورة جديدة» بقت `contentDescription` لأيقونة الشريط،
-            // والبلاطات على الرئيسية بقت «فاتورة بيع»/«فاتورة شراء» — التست كان بيدوّر على الاسم القديم.
-            assertTrue("باقي البلاطات ظاهرة", t.any { it.trim() == "فاتورة بيع" || it.trim() == "فاتورة شراء" })
+            assertTrue("باقي البلاطات ظاهرة", t.any { it.trim() == "فاتورة جديدة" })
         } finally {
             TestState.resetRole(ctx)
             ctx.getSharedPreferences("almandoub-native-prefs", Context.MODE_PRIVATE)
