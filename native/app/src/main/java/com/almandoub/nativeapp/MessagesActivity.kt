@@ -1,11 +1,15 @@
 package com.almandoub.nativeapp
 
+import android.Manifest
 import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import android.text.InputType
 import android.view.View
 import android.widget.EditText
@@ -20,6 +24,11 @@ import java.util.Calendar
  * لأن أندرويد ما بيسمحش لتطبيق يبعت واتساب لوحده.
  */
 class MessagesActivity : ChildActivity() {
+
+    companion object {
+        /** طلب إذن الإشعارات على أندرويد ١٣+. */
+        private const val REQ_NOTIFICATIONS = 4410
+    }
 
     private val db get() = AndroidDb.get(this)
 
@@ -49,13 +58,50 @@ class MessagesActivity : ChildActivity() {
      * الشاشة تفتح، ولو المستخدم رفض بنحترم الرفض وما بنزنّقش تاني.
      */
     private fun askNotificationPermissionOnce() {
-        if (android.os.Build.VERSION.SDK_INT < 33) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         val prefs = getSharedPreferences("almandoub-native-prefs", MODE_PRIVATE)
-        val granted = checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED
+        val granted = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
         if (granted || prefs.getBoolean("notif_permission_asked", false)) return
         prefs.edit().putBoolean("notif_permission_asked", true).apply()
-        requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4410)
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATIONS)
+    }
+
+    /**
+     * **بعد الرد على طلب الإذن**: لو اتقبل، أي رسالة ميعادها عدّى وقت ما الإشعار كان مقفول
+     * بتتنبّه دلوقتي، والشاشة بتتحدّث عشان سطر «الإشعارات مقفولة» يشيل.
+     */
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_NOTIFICATIONS) return
+        if (MessageScheduler.canNotify(this)) {
+            val due = try {
+                db.dueMessages()
+            } catch (e: Throwable) {
+                emptyList()
+            }
+            MessageScheduler.notifyDue(this, due.size)
+        }
+        if (allowed) build()
+    }
+
+    /** إعدادات إشعارات البرنامج نفسه، من غير ما يدور في إعدادات الموبايل كلها. */
+    private fun openNotificationSettings() {
+        try {
+            startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName),
+            )
+        } catch (e: Throwable) {
+            try {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            } catch (e2: Throwable) {
+                Tokens.dialog(this)
+                    .setMessage("مش قادر أفتح الإعدادات. افتحها من إعدادات الموبايل ← التطبيقات.")
+                    .setPositiveButton("تمام", null)
+                    .show()
+            }
+        }
     }
 
     private fun build() {
@@ -82,6 +128,19 @@ class MessagesActivity : ChildActivity() {
         }
         if (messages.isEmpty()) {
             col.addView(Tokens.captionView(this, "مفيش رسائل مجدولة لسه.").apply { setPadding(0, 16, 0, 0) })
+        }
+        // **الإشعار مقفول**: الرسالة بتتحفظ وبتظهر هنا، بس مش هتوصلك برّه. بنقولها بوضوح مرة
+        // واحدة على الشاشة، ومعاها مخرج مباشر لإعدادات الإشعارات.
+        if (!MessageScheduler.canNotify(this) && messages.any { it.isPending }) {
+            col.addView(
+                Tokens.captionView(
+                    this,
+                    "الإشعارات مقفولة للبرنامج: الرسائل المجدولة مش هتوصلك. الرسالة بتتحفظ وبتظهر هنا بس.",
+                ).apply { setPadding(0, 10, 0, 6) },
+            )
+            col.addView(Tokens.action(this, "افتح إعدادات الإشعارات").apply {
+                setOnClickListener { openNotificationSettings() }
+            })
         }
         for (m in messages) {
             val card = Tokens.card(this)

@@ -5,9 +5,11 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 
 /**
@@ -28,6 +30,16 @@ object MessageScheduler {
                 description = "تنبيه بالرسائل اللي ميعادها جه"
             },
         )
+    }
+
+    /**
+     * **هل ينفع نطلّع إشعار؟** من أندرويد ١٣ الإشعار محتاج إذن وقت التشغيل. من غير الإذن
+     * `notify` بترجع عادي ومن غير خطأ ومن غير ما يظهر أي حاجة، فالرسالة بتفوت في السكوت.
+     */
+    fun canNotify(ctx: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
+        return ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
     }
 
     /**
@@ -66,11 +78,16 @@ object MessageScheduler {
         return PendingIntent.getBroadcast(ctx, REQUEST, intent, flags)
     }
 
-    /** إشعار بعدد الرسائل اللي ميعادها جه. */
-    fun notifyDue(ctx: Context, count: Int) {
-        if (count <= 0) return
+    /**
+     * إشعار بعدد الرسائل اللي ميعادها جه. بيرجّع `true` لو الإشعار خرج فعلًا، و`false` لو
+     * الإشعار مقفول (إذن مش متاخد): ساعتها الرسالة بتفضل مستنية في الشاشة، والبرنامج بيقول
+     * للمستخدم إن الإشعارات مقفولة بدل ما التنبيه يفوت في السكوت.
+     */
+    fun notifyDue(ctx: Context, count: Int): Boolean {
+        if (count <= 0) return false
+        if (!canNotify(ctx)) return false
         ensureChannel(ctx)
-        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return false
         val open = PendingIntent.getActivity(
             ctx, REQUEST, Intent(ctx, MessagesActivity::class.java),
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0,
@@ -87,6 +104,7 @@ object MessageScheduler {
             .setAutoCancel(true)
             .setContentIntent(open)
         nm.notify(REQUEST, builder.build())
+        return true
     }
 }
 
