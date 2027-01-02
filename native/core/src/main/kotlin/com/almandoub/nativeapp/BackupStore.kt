@@ -5988,9 +5988,21 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     }
 
     /** أقرب ميعاد مستني — للتنبيه اللي بعده. */
-    fun nextMessageDueMs(): Long? =
-        (sql.query("SELECT MIN(due_ms) FROM scheduled_messages WHERE status = 'pending'", emptyList<String>())
-            .firstOrNull()?.get(0) as? Number)?.toLong()
+    fun nextMessageDueMs(afterMs: Long? = null): Long? {
+        // **`afterMs` = آخر ميعاد اتنبّه عليه خلاص**: من غيره الرسالة اللي ميعادها عدّى تفضل
+        // أقرب ميعاد، فالمنبّه يرجع لنفسها كل ثانية طول ما هي مستنية (حلقة منبّهات: بطارية،
+        // وإشعار بيتعاد بلا نهاية). ملاحظة: `AndroidSql` بيحوّل أي وسيط null لنص "null"،
+        // فمينفعش نكتب الفلتر كباراميتر واحد nullable — هنا نسختين من الاستعلام.
+        val rows = if (afterMs == null) {
+            sql.query("SELECT MIN(due_ms) FROM scheduled_messages WHERE status = 'pending'", emptyList<String>())
+        } else {
+            sql.query(
+                "SELECT MIN(due_ms) FROM scheduled_messages WHERE status = 'pending' AND due_ms > ?",
+                listOf(afterMs),
+            )
+        }
+        return (rows.firstOrNull()?.get(0) as? Number)?.toLong()
+    }
 
     private fun row(r: List<Any?>) = ScheduledMessage(
         id = r[0] as? String ?: "",

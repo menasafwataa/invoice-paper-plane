@@ -30,10 +30,13 @@ object MessageScheduler {
         )
     }
 
-    /** بيسجّل تنبيه عند أقرب رسالة مستنية. لو مفيش، بيلغي التنبيه. */
-    fun reschedule(ctx: Context) {
+    /**
+     * بيسجّل تنبيه عند أقرب رسالة مستنية. لو مفيش، بيلغي التنبيه.
+     * `afterMs`: آخر ميعاد اتنبّه عليه خلاص، عشان المنبّه ما يرجعش لنفس الرسالة تاني.
+     */
+    fun reschedule(ctx: Context, afterMs: Long? = null) {
         val next = try {
-            AndroidDb.get(ctx).nextMessageDueMs()
+            AndroidDb.get(ctx).nextMessageDueMs(afterMs)
         } catch (e: Throwable) {
             null
         }
@@ -107,7 +110,8 @@ class MessageAlarmReceiver : BroadcastReceiver() {
                 emptyList()
             }
             MessageScheduler.notifyDue(app, due.size)
-            MessageScheduler.reschedule(app)
+            // **ما نرجعش لنفس الرسالة**: بنكمّل من بعد آخر ميعاد اتنبّه عليه.
+            MessageScheduler.reschedule(app, afterMs = due.maxOfOrNull { it.dueMs })
         }
     }
 }
