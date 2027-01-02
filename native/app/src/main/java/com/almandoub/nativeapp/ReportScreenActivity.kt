@@ -69,6 +69,17 @@ class ReportScreenActivity : ChildActivity() {
             finish()
             return
         }
+        // **`party_balances`** (عيب ٢٥): «العملاء اللي عليهم فلوس» و«أعمار الديون» أرقام أرصدة —
+        // مفتاح الأرصدة، مش مفتاح التقارير. البوابة هنا كمان عشان الفتح المباشر ما يتلفّهاش.
+        if ((kind == Reports.Kind.DEBTORS || kind == Reports.Kind.AGING) && !StoreInfo.can(this, "party_balances")) {
+            Tokens.dialog(this)
+                .setTitle("مقفولة لدورك")
+                .setMessage("أرصدة العملاء مقفولة لدورك — صاحب الحساب اللي يفتحها من الفريق والصلاحيات.")
+                .setNegativeButton("تمام", null)
+                .show()
+            finish()
+            return
+        }
         // **`profits`**: التقرير مجاني، بس «صافي الربح» بيتقفل بمفتاح الأرباح — مش بـ`reports`.
         if (kind == Reports.Kind.PROFIT && !StoreInfo.can(this, "profits")) {
             Tokens.dialog(this)
