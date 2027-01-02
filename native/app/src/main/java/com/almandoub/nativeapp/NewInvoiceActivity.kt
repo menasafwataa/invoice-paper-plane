@@ -2632,6 +2632,9 @@ class NewInvoiceActivity : ChildActivity() {
     /** للاختبار: التاريخ اللي على البند كما هو على الشاشة. */
     internal fun lineExpiryForTest(index: Int): String? = rows.getOrNull(index)?.expiry
 
+    /** المستخدم أكّد إن التاريخ المستقبلي مقصود — التحذير بيظهر مرة واحدة للحفظة دي. */
+    private var futureDateConfirmed = false
+
     private fun save() {
         if (!dbReady()) return
         // **النسبة الوقتية عند الحفظ**: فاتورة جديدة (مش تعديل ولا مرتجع) بتاخد نسبة الشركة
@@ -2657,6 +2660,28 @@ class NewInvoiceActivity : ChildActivity() {
                         " — يعني الفاتورة هتطلع بإجمالي سالب. صحّح الخصم الأول."
                 )
                 .setPositiveButton("تمام", null)
+                .show()
+            return
+        }
+        // **تحذير التاريخ المستقبلي** (ob-97): تحذير مش منع. فاتورة تاريخها بعد النهاردة (غلطة
+        // سنة في المنتقي) بتقفز فوق كل الفواتير في القايمة، وبتدخل كشف الحساب والرصيد الحالي —
+        // يعني رصيد العميل غلط من أول يوم ومحدش يعرف السبب. فيه حالات مشروعة، فبنسأل مش بنمنع.
+        val futureDay = invoiceDate?.let {
+            try {
+                java.time.LocalDate.parse(it).isAfter(java.time.LocalDate.now(cairoZone()).plusDays(1))
+            } catch (e: Throwable) {
+                false
+            }
+        } ?: false
+        if (futureDay && !futureDateConfirmed) {
+            Tokens.dialog(this)
+                .setTitle("تاريخ بعد النهاردة")
+                .setMessage("تاريخ المستند بعد النهاردة — متأكد؟ هيتحسب في كشف الحساب والرصيد بالتاريخ ده.")
+                .setNegativeButton("رجوع", null)
+                .setPositiveButton("متأكد") { _, _ ->
+                    futureDateConfirmed = true
+                    save()
+                }
                 .show()
             return
         }
