@@ -32,6 +32,10 @@ class ExpiryReportActivity : ChildActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // **مفيش بوابة دور هنا — بقصد** (قرار ٢ يناير ٢٠٢٧): الشاشة دي **قراءة بس**، مش بتغيّر
+        // رقم ولا مخزون، والمندوب في الشارع هو أكتر واحد محتاجها (يعرف يبيع اللي قرب يخلص الأول).
+        // وكانت على مفتاح `reports` — والمندوب **عنده** `reports` افتراضيًا (`Roles.kt:241`)،
+        // فالبوابة كانت ميتة أصلًا. البيانات اللي فيها شايفها في قايمة الأصناف.
         try { buildUi() } catch (e: Throwable) {
             setContentView(TextView(this).apply { text = "خطأ: ${e.message}"; setPadding(24, 48, 24, 24) })
         }

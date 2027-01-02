@@ -77,6 +77,9 @@ class ImportActivity : ChildActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         invoiceMode = intent.getStringExtra("mode") == "invoice_lines"
+        // **بوابة الدور**: استيراد نسخة احتياطية للمالك والمدير بس. أما `invoice_lines` (بنود
+        // فاتورة من ملف) فدي حاجة المندوب في شغله اليومي — مش نسخة احتياطية، وما تتقفلش.
+        if (!invoiceMode && StoreInfo.blocked(this, "backup", "استيراد نسخة")) return
         // **نوع الفاتورة اللي فتحت الشاشة**: بيحدد إيه «سعر البيع» وإيه «التكلفة» للصنف الجديد.
         invoiceType = intent.getStringExtra("invoice_type") ?: "sale"
         if (invoiceMode) kind = "items"

@@ -130,9 +130,14 @@ object StoreInfo {
     fun adoptMember(ctx: Context, memberId: String, roleKey: String): String? {
         val clean = memberId.trim()
         if (clean.isEmpty()) return "العضو مش معروف."
+        // **مفتاح الوظيفة زي ما هو** (٢ يناير ٢٠٢٧): الوظيفة اللي المالك بيعملها مالهاش `Role` في
+        // الـenum، فكانت بتتكتب «مندوب» على الجهاز. الصلاحيات كانت صح (بتتقرا من `members.roleKey`)
+        // بس تفضيلات الجهاز كانت بتقول مندوب — ولو الربط اتفك أو العضو اتشال، الجهاز ينزل مندوب
+        // بصمت. بنكتب المفتاح اللي في جدول `roles` زي ما هو.
         val role = Role.of(roleKey)
-        if (!SecureStore.put(ctx, "role", role.key)) {
-            prefs(ctx).edit().putString("role", role.key).apply()
+        val kept = keptRoleKey(roleKey) ?: role.key
+        if (!SecureStore.put(ctx, "role", kept)) {
+            prefs(ctx).edit().putString("role", kept).apply()
         }
         // **كاش الدور لازم يتفضّى قبل `syncRepScope`**: `roleOf` كانت بترجّع الدور القديم
         // فالنطاق بيتحسب على OWNER والقاعدة المفتوحة تفضل مش بتفلتر (عيب ٥٤ من ناحية تانية).
@@ -142,6 +147,19 @@ object StoreInfo {
         // فجهاز اتحوّل لعضو كان بيفضل بنطاقه القديم لحد ما التطبيق يتقفل.
         syncRepScope(ctx)
         return null
+    }
+
+    /** مفتاح الوظيفة كما هو في جدول `roles` (الوظائف اللي المالك بيعملها كمان)، أو `null`. */
+    @androidx.annotation.VisibleForTesting
+    internal fun keptRoleKey(roleKey: String): String? {
+        val clean = roleKey.trim()
+        if (clean.isEmpty()) return null
+        val store = try { AndroidDb.peek() } catch (e: Throwable) { null } ?: return null
+        return try {
+            if (store.roles().any { it.key == clean }) clean else null
+        } catch (e: Throwable) {
+            null
+        }
     }
 
     /** **نطاق المندوب على القاعدة المفتوحة** — بيتنادى بعد أي تغيير دور. */
@@ -203,21 +221,39 @@ object StoreInfo {
 
     /**
      * **وضع الشركة ذات المستخدم الواحد** — نفس `isLocalOnly()` في الويب: مفيش فريق، فمفيش
-     * «شغل حد تاني» يتخبى. بيتحفظ على الجهاز، والافتراضي `true` لحد ما يبقى فيه أعضاء.
+     * «شغل حد تاني» يتخبى.
+     *
+     * **فلتر المستندات بيشتغل بشرطين بس** (٢ يناير ٢٠٢٧): الجهاز **مربوط بعضو**، والعضو **مش
+     * المالك**. قبل كده كان تفضيل `local_only` بافتراضي `true` و**مالوش ولا نداء في المشروع**،
+     * فالفلتر كان مقفول على طول: المندوب بيشوف مستندات كل الناس، و`canSee` بترجّع `true` دايمًا.
+     *
+     * ولو القاعدة لسه ما فتحتش ([AndroidDb.peek] بيرجّع `null`) أو العضو مش موجود، بنرجع `true`
+     * — **ما بنخبّيش حاجة على شكّ**: جهاز المالك ما يتقفلش عليه حاجة في برنامجه.
      */
-    fun isLocalOnly(ctx: Context): Boolean = prefs(ctx).getBoolean("local_only", true)
-
-    fun setLocalOnly(ctx: Context, on: Boolean) {
-        prefs(ctx).edit().putBoolean("local_only", on).apply()
+    fun isLocalOnly(ctx: Context, store: BackupStore? = null): Boolean {
+        val me = deviceMemberId(ctx) ?: return true
+        val s = store ?: try { AndroidDb.peek() } catch (e: Throwable) { null } ?: return true
+        val mine = try { s.members().firstOrNull { it.id == me } } catch (e: Throwable) { null }
+        return singleUserMode(mine?.roleKey)
     }
 
-    /** نطاق المستندات للدور الحالي — بيقفل الفلتر في وضع المستخدم الواحد زي الويب بالحرف. */
-    fun repScope(ctx: Context): RepScope {
-        val base = currentRepScope(roleOf(ctx), deviceMemberId(ctx), isLocalOnly(ctx))
+    /**
+     * نطاق المستندات للدور الحالي — بيقفل الفلتر في وضع المستخدم الواحد زي الويب بالحرف.
+     *
+     * [store] بيتنادى من [AndroidDb] وقت الفتح (القاعدة لسه مش متسجلة في `peek`)، فبنقرا الأعضاء
+     * من نفس المقبض اللي بيتفتح.
+     */
+    fun repScope(ctx: Context, store: BackupStore? = null): RepScope {
+        val base = currentRepScope(roleOf(ctx), deviceMemberId(ctx), isLocalOnly(ctx, store))
         // **`other_reps_invoices`**: مقفول ⇒ فلتر بالمندوب على كل الاستعلامات، حتى لو الدور مدير.
         // قبل كده الفلتر كان مربوط بالدور بس، فالمفتاح كان معروض ومش بيمنع حاجة.
+        // **المالك وأدوار المراجعة بره المفتاح ده**: المحاسب والمراجع وظيفتهم يبصّوا على الدفاتر
+        // كلها، وقفل المفتاح عليهم بيخلّي المراجعة مستحيلة.
         val me = deviceMemberId(ctx)
-        if (me != null && !can(ctx, "other_reps_invoices")) return RepScope(true, me)
+        val role = roleOf(ctx)
+        if (me != null && role != Role.OWNER && !isBooksRole(role) && !can(ctx, "other_reps_invoices")) {
+            return RepScope(true, me)
+        }
         return base
     }
 

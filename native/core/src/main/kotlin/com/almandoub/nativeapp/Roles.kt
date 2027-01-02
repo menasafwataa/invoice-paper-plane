@@ -370,9 +370,29 @@ data class RepScope(val filtering: Boolean, val userId: String?)
 
 fun computeRepScope(role: Role?, userId: String?): RepScope {
     if (userId == null) return RepScope(false, null)
-    if (role == Role.OWNER || role == Role.MANAGER) return RepScope(false, userId)
+    // **المحاسب والمراجع (وأي دور بيشوف كل المستندات) مش بيتفلتر**: وظيفتهم يراجعوا دفاتر
+    // الشركة كلها. قبل كده الفلتر كان بيمشي على الدور بس، فلو الفلتر اتشغّل كانوا هيتعمّوا عن
+    // كل مستند مش بتاعهم — يعني المراجعة تبقى مستحيلة.
+    if (role != null && capabilities(role).seeAllDocuments) return RepScope(false, userId)
     return RepScope(true, userId)
 }
+
+/**
+ * **أدوار المراجعة** (محاسب · مراجع حسابات): بتقرا دفاتر الشركة كلها، ومفتاح
+ * `other_reps_invoices` مش بيقفلها — المفتاح ده بيقفل «شغل المناديب» على غير المالك والمدير.
+ */
+fun isBooksRole(role: Role?): Boolean = role == Role.ACCOUNTANT || role == Role.AUDITOR
+
+/**
+ * **وضع الشركة ذات المستخدم الواحد** — فلتر المستندات بيشتغل بشرطين بس (٢ يناير ٢٠٢٧):
+ * **الجهاز مربوط بعضو**، و**العضو مش المالك**.
+ *
+ * مفيش شرط على عدد الأعضاء: صاحب الحساب مش صف في `members`، فشركة فيها المالك ومندوب واحد
+ * عددها ١ — والشرط الزيادة كان بيخلّي الفلتر مقفول والمندوب يشوف مستندات المالك، وده العيب
+ * نفسه اللي بنقفله. وجهاز مش مربوط بعضو ما ينفعش يتفلتر أصلًا (مفيش هوية).
+ */
+fun singleUserMode(myRoleKey: String?): Boolean =
+    myRoleKey == null || myRoleKey == Role.OWNER.key
 
 /** الشركة ذات المستخدم الواحد: مفيش «شغل حد تاني» يتخبى، فالفلتر بيتقفل. */
 fun currentRepScope(role: Role?, userId: String?, localOnly: Boolean): RepScope =

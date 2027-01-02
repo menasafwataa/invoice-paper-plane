@@ -5212,6 +5212,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         return null
     }
 
+    /** **طول كود الدخول** — ٦ على الأقل، ونفس الرقم في `JoinActivity` وفي المولّد. */
+    private val CODE_MIN_LEN = 6
+
     /**
      * **كود دخول للعضو** (قرار مينا ١ يناير): بيتخزن **هاش بس** — مفيش نص صريح في القاعدة ولا
      * في النسخة الاحتياطية، فاللي معاه الملف ما يقدرش يدخل كأي عضو. الكود بيتعرض مرة واحدة
@@ -5222,7 +5225,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val target = members().firstOrNull { it.id == memberId } ?: return "العضو مش موجود."
         if (target.role == Role.OWNER) return "صاحب الحساب ما بياخدش كود — هو اللي بيوزّع."
         val clean = code.trim()
-        if (clean.length < 4) return "الكود لازم ٤ حروف/أرقام على الأقل."
+        // **٦ على الأقل** (٢ يناير ٢٠٢٧): `JoinActivity` بيرفض أقل من ٦، فالكود ٤-٥ كان بيتحفظ
+        // ومستحيل حد يدخل بيه — باب مقفول من الناحيتين. الرقم واحد في الاتنين دلوقتي.
+        if (clean.length < CODE_MIN_LEN) return "الكود $CODE_MIN_LEN أرقام على الأقل."
         // **PBKDF2-SHA256 بملح لكل عضو** (١ يناير ٢٠٢٧): الهش القديم كان SHA-256 بلا ملح،
         // والهش بيتصدّر في النسخة الاحتياطية — يعني نفس الكود على جهازين ليه نفس الهش،
         // وجدول قيم جاهز يفتح أي كود قصير. الملح بيقتل الاتنين.
@@ -5334,6 +5339,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             }
         }
         logAdd("role-$key", "role", "إضافة", "وظيفة", null, clean)
+        // **الوظيفة الجديدة بتكتب ٣٨ صف صلاحية** — فالكاش لازم يتفضّى، وإلا الشاشة تفضل بقايمة
+        // الوظائف القديمة.
+        bumpPermissionStamp()
         return null to key
     }
 
@@ -5350,6 +5358,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             sql.exec("DELETE FROM roles WHERE key = ?", listOf(key))
         }
         logAdd("role-$key", "role", "حذف", "وظيفة", role.name, null)
+        bumpPermissionStamp()
         return null
     }
 
@@ -5362,6 +5371,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val target = roles().firstOrNull { it.key == nextKey } ?: return "الوظيفة مش موجودة."
         sql.exec("UPDATE members SET role = ? WHERE id = ?", listOf(nextKey, memberId))
         logAdd("member-$memberId", "member", "تغيير وظيفة", "الوظيفة", m.roleName, target.name)
+        // **الوظيفة اتغيّرت ⇒ صلاحياته اتغيّرت** — وجهازه كان بيفضل بالوظيفة القديمة لحد ما
+        // التطبيق يتقفل ويفتح.
+        bumpPermissionStamp()
         return null
     }
 
@@ -5414,7 +5426,12 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         teamRefusal(actor, TeamAction.ADD)?.let { return null to it }
         if (name.isBlank()) return null to "اكتب اسم العضو."
         if (roles().none { it.key == roleKey }) return null to "الوظيفة مش موجودة."
-        return saveMember(name, phone, roleKey) to null
+        val id = saveMember(name, phone, roleKey)
+        // **سجل + ختم** (٢ يناير ٢٠٢٧): إضافة عضو كانت بتغيّر الفريق من غير أي أثر في السجل،
+        // ومن غير ما تفضّي كاش الصلاحيات.
+        logAdd("member-$id", "member", "إضافة", "عضو", null, "${name.trim()} · $roleKey")
+        bumpPermissionStamp()
+        return id to null
     }
 
     /** الكتابة الخام — **مش للشاشات**: استخدم [addMember] اللي بتفحص الصلاحية. */
@@ -5438,6 +5455,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             return "الملكية بتتنقل من زر «نقل الملكية»، مش بتغيير الدور."
         }
         sql.exec("UPDATE members SET role = ? WHERE id = ?", listOf(nextKey, id))
+        // **دي اللي الشاشة بتناديها فعلًا** — كانت بلا سجل وبلا تصفير كاش.
+        logAdd("member-$id", "member", "تغيير وظيفة", "الوظيفة", m.roleName, nextKey)
+        bumpPermissionStamp()
         return null
     }
 
@@ -5446,6 +5466,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val target = members().firstOrNull { it.id == id } ?: return "العضو مش موجود."
         teamRefusal(actor, TeamAction.LOCK, target.role)?.let { return it }
         sql.exec("UPDATE members SET locked = ? WHERE id = ?", listOf(if (locked) 1 else 0, id))
+        // **القفل بيمنع الدخول بالكود** — أثر في السجل وختم يتفضّي الكاش.
+        logAdd("member-$id", "member", if (locked) "قفل" else "فتح", "عضو", target.name, null)
+        bumpPermissionStamp()
         return null
     }
 
@@ -5454,7 +5477,14 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         if (!canRemoveMember(actor, isSelf)) return "إزالة الأعضاء لصاحب الحساب بس، وما بيشيلش نفسه."
         val target = members().firstOrNull { it.id == id } ?: return "العضو مش موجود."
         teamRefusal(actor, TeamAction.REMOVE, target.role)?.let { return it }
-        sql.exec("DELETE FROM members WHERE id = ?", listOf(id))
+        sql.transaction {
+            sql.exec("DELETE FROM members WHERE id = ?", listOf(id))
+            // **تخصيصه بالاسم بيتشال معاه**: صفوف `user:<id>:<key>` بلا عضو تفضل في القاعدة
+            // والنسخة الاحتياطية، ولو نفس المعرّف رجع يوم تبقى صلاحياته القديمة شغالة.
+            sql.exec("DELETE FROM permissions WHERE scope = 'user' AND ref = ?", listOf(id))
+        }
+        logAdd("member-$id", "member", "حذف", "عضو", target.name, null)
+        bumpPermissionStamp()
         return null
     }
 
@@ -5481,8 +5511,16 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         try { sql.query("SELECT value FROM meta WHERE key = 'perm_stamp'").firstOrNull()?.get(0) as? String ?: "0" }
         catch (e: Throwable) { "0" }
 
+    /**
+     * **ختم الصلاحيات**: أي حاجة بتغيّر مين مسموح له لازم تغيّر الختم، وإلا كاش `StoreInfo`
+     * بيفضل يرجّع الحكم القديم لحد ما التطبيق يتقفل (٢ يناير ٢٠٢٧).
+     *
+     * الختم **فريد مش وقت**: العمليتين ممكن يحصلوا في نفس المللي ثانية، والختم اللي ما بيتغيّرش
+     * معناه كاش قديم.
+     */
     private fun bumpPermissionStamp() {
-        try { putMeta("perm_stamp", System.currentTimeMillis().toString()) } catch (ignored: Throwable) {}
+        val next = System.currentTimeMillis().toString() + "-" + java.util.UUID.randomUUID().toString().take(8)
+        try { putMeta("perm_stamp", next) } catch (ignored: Throwable) {}
     }
 
     /** **قيمة المخزون بسعر البيع** — نفس فلتر القايمة ونفس صفوفها. */

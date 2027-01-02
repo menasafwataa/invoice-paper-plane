@@ -27,6 +27,9 @@ class SecurityActivity : ChildActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // **بوابة الدور على الشاشة نفسها** (٢ يناير ٢٠٢٧): مش على الزرار — فأي Intent من أي
+        // مكان بيتقفل، مش بس اللي من القايمة.
+        if (StoreInfo.blocked(this, "settings", "الأمان")) return
         col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL

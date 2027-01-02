@@ -204,8 +204,9 @@ class TeamActivity : ChildActivity() {
         col.addView(title("الفريق"))
         col.addView(small("دورك: ${me.label}. ${if (me == Role.OWNER) "أنت اللي بتضيف وتغيّر الأدوار." else "تغيير الأدوار لصاحب الحساب بس."}"))
 
-        // **شاشة الصلاحيات**: صاحب الحساب بس — ٣٨ مفتاح × ٧ وظايف + تخصيص بالاسم.
-        if (capabilities(me).manageTeam) {
+        // **شاشة الصلاحيات**: بمفتاح `users` — ٣٨ مفتاح × ٧ وظايف + تخصيص بالاسم.
+        // (كانت `manageTeam` يعني المالك بس، والقاعدة بتسمح للمدير.)
+        if (StoreInfo.can(this, "users")) {
             col.addView(Tokens.action(this, "الصلاحيات", primary = true).apply {
                 setOnClickListener {
                     startActivity(android.content.Intent(this@TeamActivity, PermissionsActivity::class.java))

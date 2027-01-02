@@ -20,6 +20,9 @@ class PriceListsActivity : ChildActivity() {
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
+        // **بوابة الدور على الشاشة نفسها** (٢ يناير ٢٠٢٧): مش على الزرار — فأي Intent من أي
+        // مكان بيتقفل، مش بس اللي من القايمة.
+        if (StoreInfo.blocked(this, "price_lists", "قوايم الأسعار")) return
         build()
     }
 

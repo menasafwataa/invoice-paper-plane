@@ -29,6 +29,10 @@ class ExcelExportActivity : ChildActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // **بوابة الدور على الشاشة نفسها** (٢ يناير ٢٠٢٧): مش على الزرار — فأي Intent من أي
+        // مكان بيتقفل، مش بس اللي من القايمة.
+        // التصدير الكامل = بيانات خارجة، فبيتبع مفتاح النسخة الاحتياطية مش التقارير.
+        if (StoreInfo.blocked(this, "backup", "تصدير Excel")) return
         from = intent.getStringExtra("from") ?: "2000-01-01"
         to = intent.getStringExtra("to") ?: "2100-01-01"
         try {

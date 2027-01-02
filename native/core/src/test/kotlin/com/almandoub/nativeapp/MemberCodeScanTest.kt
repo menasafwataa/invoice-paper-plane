@@ -28,7 +28,8 @@ class MemberCodeScanTest {
         repeat(10) { i ->
             val id = "member-$i"
             store.saveMember("عضو $i", "01000000%03d".format(i), Role.REP.key, id = id)
-            val code = "4821$i"
+            // // ٢ يناير ٢٠٢٧ — الطول بقى ٦ (0035v2). التست بيقيس الملح/الهش/الرجوع، مش الطول.
+            val code = "48210$i"
             assertNull(store.setMemberCode(Role.OWNER, id, code, null))
             codes += code
         }

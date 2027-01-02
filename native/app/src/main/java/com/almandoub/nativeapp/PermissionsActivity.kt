@@ -37,6 +37,19 @@ class PermissionsActivity : ChildActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // **البوابة في `onCreate` مش على الزرار** (٢ يناير ٢٠٢٧): الشاشة دي كانت بتتفتح من أي
+        // Intent مباشر، والفحص اللي جوه `render` كلام على شاشة مفتوحة أصلًا.
+        if (StoreInfo.blocked(this, "users", "الصلاحيات")) return
+        // **ومالك أو مدير بس** (قرار ٢ يناير ٢٠٢٧): شاشة بتفتح وبعدها ترفض الحفظ فخّ — المستخدم
+        // يشتغل ويضيّع شغله في الآخر. القاعدة نفسها بترفض أي حد تاني (`setPermission` · `addRole`
+        // · `removeRole` كلهم `manageCompany`)، فالبوابة تقول السبب من الأول.
+        if (!capabilities(StoreInfo.roleOf(this)).manageCompany) {
+            android.widget.Toast.makeText(
+                this, "الصلاحيات لصاحب الحساب والمدير بس", android.widget.Toast.LENGTH_SHORT,
+            ).show()
+            finish()
+            return
+        }
         try {
             buildUi()
         } catch (e: Throwable) {
@@ -64,9 +77,11 @@ class PermissionsActivity : ChildActivity() {
         val me = StoreInfo.roleOf(this)
         col.addView(title("الصلاحيات"))
 
-        // **صاحب الحساب بس**: الشاشة دي بتوزّع الأرباح والأرصدة والحذف، ومحدش يوزّعها لنفسه.
-        if (!capabilities(me).manageTeam) {
-            col.addView(small("شاشة الصلاحيات لصاحب الحساب بس — كل واحد بيشتغل باللي اتحدد لوظيفته."))
+        // **المفتاح `users` مش `manageTeam`** (٢ يناير ٢٠٢٧): القاعدة نفسها بتسمح للمدير
+        // (`setPermission` · `addRole` · `removeRole` كلهم `manageCompany`)، لكن الشاشة كانت
+        // بتقفل عليه، فـ«المدير يضيف مسمى وظيفة» كانت مستحيلة من الشاشة.
+        if (!StoreInfo.can(this, "users") || !capabilities(me).manageCompany) {
+            col.addView(small("شاشة الصلاحيات لصاحب الحساب والمدير بس — كل واحد بيشتغل باللي اتحدد لوظيفته."))
             return
         }
 

@@ -24,6 +24,9 @@ class ShoppingListActivity : ChildActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // **بوابة الدور على الشاشة نفسها** (٢ يناير ٢٠٢٧): مش على الزرار — فأي Intent من أي
+        // مكان بيتقفل، مش بس اللي من القايمة.
+        if (StoreInfo.blocked(this, "purchase_invoices", "قايمة المشتريات")) return
         try {
             db = AndroidDb.get(this)
             buildUi()

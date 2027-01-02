@@ -26,6 +26,9 @@ class DiagnosticsActivity : ChildActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // **بوابة الدور على الشاشة نفسها** (٢ يناير ٢٠٢٧): مش على الزرار — فأي Intent من أي
+        // مكان بيتقفل، مش بس اللي من القايمة.
+        if (StoreInfo.blocked(this, "audit", "التشخيص")) return
         db = AndroidDb.get(this)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this)

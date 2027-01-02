@@ -45,8 +45,8 @@ class OwnershipRecoveryScopeTest {
     @Test
     fun ownership_recovery_updates_the_open_database_scope_too() {
         val db = AndroidDb.get(ctx)
-        // وضع فريق (مش مستخدم واحد) عشان النطاق يبقى معتمد على الدور فعلًا
-        StoreInfo.setLocalOnly(ctx, false)
+        // وضع فريق (مش مستخدم واحد) عشان النطاق يبقى معتمد على الدور فعلًا:
+        // **الفلتر بيشتغل بمجرد ما الجهاز يتربط بعضو مش المالك** (٢ يناير ٢٠٢٧).
         val (id, error) = db.addMember(Role.OWNER, "مندوب", "01000000007", Role.REP.key)
         assertNull(error)
         assertNull(StoreInfo.adoptMember(ctx, id!!, Role.REP.key))
