@@ -459,7 +459,7 @@ class MainActivity : Activity() {
             dock.addView(item, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
         dockItem(R.drawable.ic_home, "الرئيسية", true) {}
-        dockItem(R.drawable.ic_accounts, "الحسابات", false) { startActivity(Intent(this@MainActivity, PartiesActivity::class.java)) }
+        dockItem(R.drawable.ic_accounts, "الحسابات", false) { startActivity(Intent(this@MainActivity, AccountsActivity::class.java)) }
         dockItem(R.drawable.ic_inventory, "المخزون", false) { startActivity(Intent(this@MainActivity, InventoryActivity::class.java)) }
         dockItem(R.drawable.ic_reports, "التقارير", false) { startActivity(Intent(this@MainActivity, ReportsActivity::class.java)) }
         frame.addView(dock, android.widget.FrameLayout.LayoutParams(
@@ -586,7 +586,7 @@ class MainActivity : Activity() {
         }
         if (StoreInfo.can(this, "reports") || StoreInfo.can(this, "customers")) {
             barViews.add(actionTile("الحسابات", R.drawable.ic_accounts, Tokens.purchase, Tokens.violetDark) {
-                startActivity(Intent(this, PartiesActivity::class.java))
+                startActivity(Intent(this, AccountsActivity::class.java))
             })
             barViews.add(actionTile("التقارير", R.drawable.ic_reports, Tokens.navy1, Tokens.navy2) {
                 startActivity(Intent(this, ReportsActivity::class.java))
@@ -619,7 +619,7 @@ class MainActivity : Activity() {
             })
         }
         if (StoreInfo.can(this, "settings")) {
-            barViews.add(actionTile("الإعدادات", R.drawable.ic_settings, Tokens.textSecondary, Tokens.textPrimary) {
+            barViews.add(actionTile("الإعدادات", R.drawable.ic_settings, Tokens.accentDark, Tokens.navy1) {
                 startActivity(Intent(this, SettingsActivity::class.java))
             })
         }

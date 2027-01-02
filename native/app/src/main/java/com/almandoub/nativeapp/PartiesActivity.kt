@@ -289,85 +289,10 @@ class PartiesActivity : ChildActivity() {
         val k = kind
         val f = partyFilter.copy(kind = k, query = query)
         val label = if (k == "supplier") "الموردين" else "العملاء"
-        Thread {
-            val rows = ArrayList<BackupStore.PartyRow>()
-            try {
-                var off = 0
-                while (true) {
-                    val page = db.pagePartiesFiltered(off, 500, f)
-                    rows.addAll(page)
-                    if (page.size < 500) break
-                    off += page.size
-                }
-            } catch (e: Throwable) {
-            }
-            val all = try { db.partyTotals(k) } catch (e: Throwable) { 0.0 to 0 }
-            val html = summaryHtml(label, rows, all.first, all.second)
-            runOnUiThread {
-                if (rows.isEmpty()) {
-                    Tokens.dialog(this).setMessage("مفيش أطراف في القايمة دي.").setPositiveButton("تمام", null).show()
-                    return@runOnUiThread
-                }
-                if (share) {
-                    PdfShare.share(this, html, "كشف-" + label + "-" + java.time.LocalDate.now())
-                } else {
-                    val web = android.webkit.WebView(this)
-                    web.settings.javaScriptEnabled = false
-                    web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
-                    web.webViewClient = object : android.webkit.WebViewClient() {
-                        override fun onPageFinished(view: android.webkit.WebView, url: String) {
-                            val pm = getSystemService(android.content.Context.PRINT_SERVICE) as android.print.PrintManager
-                            pm.print("كشف " + label, view.createPrintDocumentAdapter("accounts-" + k), null)
-                        }
-                    }
-                }
-            }
-        }.start()
+        // **الكشف نفسه بقى في [PartySummary]** (٢ يناير ٢٠٢٧): شاشة «الحسابات» محتاجة نفس
+        // الورقة لكل العملاء والموردين مع بعض، فالكود اتنقل هناك مرة واحدة.
+        PartySummary.output(this, db, share, listOf(PartySummary.Section(label, f)))
     }
-
-    private fun summaryHtml(
-        label: String,
-        rows: List<BackupStore.PartyRow>,
-        allTotal: Double,
-        allCount: Int,
-    ): String {
-        val body = StringBuilder()
-        for (r in rows) {
-            body.append("<tr><td>" + esc(r.name) + "</td><td>" + esc(r.phone?.let { PhoneNumbers.normalize(it) } ?: "") +
-                "</td><td>" + Paper.money(r.balance) + "</td></tr>")
-        }
-        val shown = rows.sumOf { it.balance }
-        // **المجموع المعروض والإجمالي الحقيقي**: لو الفلتر شايل صفوف، الورقة بتقول الاتنين.
-        val extra = if (rows.size != allCount) {
-            "<tr><td colspan=\"2\"><b>إجمالي كل " + esc(label) + " (" + allCount + ")</b></td><td><b>" +
-                Paper.money(allTotal) + "</b></td></tr>"
-        } else ""
-        return """
-            <!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8">
-            <style>
-              body { font-family: sans-serif; padding: 12px; color: #222; }
-              h1 { font-size: 18px; margin: 0 0 2px 0; }
-              .sub { color: #666; font-size: 12px; margin-bottom: 10px; }
-              table { width: 100%; border-collapse: collapse; font-size: 12px; }
-              th, td { border-bottom: 1px solid #ddd; padding: 5px 4px; text-align: right; }
-              th { background: #f4f4f4; }
-            </style></head><body>
-            <h1>كشف ${esc(label)}</h1>
-            <div class="sub">${esc(StoreInfo.name(this))} · ${esc(java.time.LocalDate.now().toString())}</div>
-            <table>
-              <tr><th>الاسم</th><th>الهاتف</th><th>الرصيد</th></tr>
-              $body
-              <tr><td colspan="2"><b>إجمالي المعروض (${rows.size})</b></td><td><b>${Paper.money(shown)}</b></td></tr>
-              $extra
-            </table>
-            </body></html>
-        """.trimIndent()
-    }
-
-    private fun esc(v: String): String = v
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
 
     private fun reload() {
         // **جيل جديد**: أي تحميل قديم بيرجع بعد تغيير البحث أو الفلتر بيتشال، مش بيتضاف فوق الجديد.
