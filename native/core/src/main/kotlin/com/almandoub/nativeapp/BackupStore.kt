@@ -6156,12 +6156,31 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         }
     }
 
+    /**
+     * **مين عمل الحركة** (عيب ٢٤): اسم العضو اللي ماسك الجهاز، مش «محلي» ثابتة.
+     *
+     * قبل كده كل صف في السجل كان مكتوب عليه «محلي»، ففلتر «مين: الكل» في شاشة السجل كان
+     * بيقرا `SELECT DISTINCT who` ويلاقي قيمة واحدة — يعني فلتر شكله شغال ومستحيل يفلتر حاجة.
+     * «محلي» بقت fallback بس لما مفيش عضو مسجّل على الجهاز (جهاز صاحب الحساب لوحده).
+     */
+    fun activityWho(): String {
+        val id = currentUserId?.trim().orEmpty()
+        if (id.isEmpty()) return "محلي"
+        val name = try {
+            sql.query("SELECT COALESCE(name,'') FROM members WHERE id = ? LIMIT 1", listOf(id))
+                .firstOrNull()?.get(0) as? String
+        } catch (e: Throwable) {
+            null
+        }
+        return name?.trim()?.takeIf { it.isNotBlank() } ?: "محلي"
+    }
+
     private fun logAdd(docId: String, docType: String, action: String, field: String, oldV: String?, newV: String?) {
         sql.exec(
             "INSERT INTO activity_log(id, doc_id, doc_type, action, field, old_value, new_value, at_iso, at_ms, who) VALUES(?,?,?,?,?,?,?,?,?,?)",
             listOf(
                 java.util.UUID.randomUUID().toString(), docId, docType, action, field, oldV, newV,
-                nowIso(), System.currentTimeMillis(), "محلي",
+                nowIso(), System.currentTimeMillis(), activityWho(),
             ),
         )
     }

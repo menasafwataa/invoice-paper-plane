@@ -147,6 +147,9 @@ class VisitStore(sql: Sql, private val store: BackupStore) : RowFile(sql, store)
 
     fun update(id: String, draft: Draft): String? {
         if (draft.visitedAt.isBlank()) return "اختار تاريخ الزيارة"
+        // **نفس فحص `save`** (عيب ٢٤): زيارة ما تتفضّاش باسم عميل فاضي — كانت `save` بتمنع
+        // و`update` مش بتمنع، فالتعديل كان بيمسح اسم العميل من زيارة موجودة.
+        if (draft.customerId.isBlank() && draft.customerName.isBlank()) return "اختار العميل"
         val old = sql.query("SELECT COALESCE(created_by,'') FROM customer_visits WHERE id = ? LIMIT 1", listOf(id))
             .firstOrNull() ?: return "الزيارة مش موجودة"
         val o = JSONObject()

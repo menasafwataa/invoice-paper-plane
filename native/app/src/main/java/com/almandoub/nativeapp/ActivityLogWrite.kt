@@ -38,7 +38,8 @@ object ActivityLogWrite {
                 summary,
                 java.time.Instant.now().toString(),
                 System.currentTimeMillis(),
-                "محلي",
+                // **اسم العضو** مش «محلي» (عيب ٢٤) — نفس مصدر `BackupStore.logAdd`.
+                db.activityWho(),
             ),
         )
         true
