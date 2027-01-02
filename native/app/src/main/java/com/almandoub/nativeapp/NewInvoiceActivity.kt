@@ -2152,9 +2152,9 @@ class NewInvoiceActivity : ChildActivity() {
         val input = Tokens.field(this).apply { hint = "ابحث بالاسم"; setText(partyName.text) }
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { addView(list) }
-        fun fill(q: String?) {
+        fun render(rows: List<BackupStore.PartyRow>) {
             list.removeAllViews()
-            for (p in db.partiesPage(0, 20, kind, q)) {
+            for (p in rows) {
                 list.addView(Tokens.action(this, "").apply {
                     text = "${p.name} — ${Paper.money(p.balance)}"
                     textSize = 13f
@@ -2165,6 +2165,21 @@ class NewInvoiceActivity : ChildActivity() {
                     }
                 })
             }
+            if (rows.isEmpty()) list.addView(Tokens.captionView(this, "مفيش طرف بالاسم ده"))
+        }
+        // **القراءة على خيط خلفي + مؤشر انتظار** (ob-108): نفس عيب منتقي الأصناف.
+        fun fill(q: String?) {
+            list.removeAllViews()
+            list.addView(Tokens.captionView(this, "بيدور…"))
+            val wanted = q
+            Thread {
+                val rows = try {
+                    db.partiesPage(0, 20, kind, wanted)
+                } catch (e: Throwable) {
+                    emptyList<BackupStore.PartyRow>()
+                }
+                runOnUiThread { if (!isFinishing) render(rows) }
+            }.start()
         }
         input.addTextChangedListener(object : android.text.TextWatcher {
             override fun afterTextChanged(s: android.text.Editable?) = fill(s?.toString())
@@ -2244,16 +2259,8 @@ class NewInvoiceActivity : ChildActivity() {
         if (!prefill.isNullOrBlank()) input.setText(prefill)
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { addView(list) }
-        fun fill(q: String?) {
+        fun render(items: List<BackupStore.ItemRow>) {
             list.removeAllViews()
-            val items = db.itemsPage(0, 15, q)
-            // **مستويات الوحدة مرة واحدة مع القايمة** — زي ما الكميات بتتقري مع الصفوف. قبل كده
-            // كان بيتفتح خيط لكل سطر عشان `db.units`، وقايمة طويلة = خيوط كتير ونص «…» معلّق.
-            for (p in items) {
-                if (!unitLevels.containsKey(p.id)) {
-                    unitLevels[p.id] = try { db.units(p.id) } catch (e: Throwable) { emptyList() }
-                }
-            }
             for (p in items) {
                 // **«المتاح» تحت اسم الصنف**: الرقم مع الصف في نفس الاستعلام (مش استعلام لكل صنف)،
                 // وبالوحدة الصغرى. الصفر بلون هادي مش أحمر.
@@ -2303,6 +2310,30 @@ class NewInvoiceActivity : ChildActivity() {
                 card.addView(availableLine(p.onHand, p.unit, p.id, unitLevels[p.id]))
                 list.addView(card)
             }
+            if (items.isEmpty()) list.addView(Tokens.captionView(this, "مفيش صنف بالاسم ده"))
+        }
+        /**
+         * **القراءة على خيط خلفي + مؤشر انتظار** (ob-108): كان `itemsPage` و`db.units` بيتقروا على
+         * خيط الواجهة، فمنتقي الأصناف يقف من غير أي كلام مع كتالوج كبير.
+         */
+        fun fill(q: String?) {
+            list.removeAllViews()
+            list.addView(Tokens.captionView(this, "بيدور…"))
+            val wanted = q
+            Thread {
+                val items = try {
+                    db.itemsPage(0, 15, wanted)
+                } catch (e: Throwable) {
+                    emptyList<BackupStore.ItemRow>()
+                }
+                // **مستويات الوحدة مرة واحدة مع القايمة** — مش خيط لكل سطر.
+                for (p in items) {
+                    if (!unitLevels.containsKey(p.id)) {
+                        unitLevels[p.id] = try { db.units(p.id) } catch (e: Throwable) { emptyList() }
+                    }
+                }
+                runOnUiThread { if (!isFinishing) render(items) }
+            }.start()
         }
         input.addTextChangedListener(object : android.text.TextWatcher {
             override fun afterTextChanged(s: android.text.Editable?) = fill(s?.toString())
