@@ -1154,10 +1154,9 @@ class MainActivity : Activity() {
                     pendingScrollToInvoices = false
                     list.setSelection(1)
                 }
-                if (firstPageMs < 0) {
-                    firstPageMs = SystemClock.uptimeMillis() - t0
-                    showStats(ms, page.size)
-                }
+                if (firstPageMs < 0) firstPageMs = SystemClock.uptimeMillis() - t0
+                // **كل تحميل بيحدّث العدّاد** — مش أول مرة بس (عيب ١١٠).
+                showStats(ms, page.size)
                 // **الرسالة بتظهر وتختفي من العدّاد** (٢ يناير ٢٠٢٧): القايمة عندها هيدر فمش
                 // بتعتمد على `emptyView`. الجريد فوقها دايمًا — فاضي أو مليان.
                 if (items.isEmpty()) {
@@ -1199,7 +1198,15 @@ class MainActivity : Activity() {
     private fun showStats(pageMs: Long, pageRows: Int) {
         logPssOnce()
         val check = db.importCheckLine() ?: ""
-        stats.text = if (check.isEmpty()) "فواتير: $count" else "فواتير: $count · $check"
+        // **العدّاد بنفس الفلتر والبحث** (عيب ١١٠): `count` هو **كل** الفواتير، والفلتر كان
+        // بيغيّر القايمة تحته بس — رقم ثابت فوق قايمة متفلترة أسوأ من مفيش رقم.
+        val shown = try {
+            db.countInvoicesFiltered(if (query == null) filter else filter.copy(query = query))
+        } catch (e: Throwable) {
+            -1
+        }
+        val n = if (shown >= 0) shown else count
+        stats.text = if (check.isEmpty()) "فواتير: $n" else "فواتير: $n · $check"
     }
 
     private fun typeLabel(t: String): String = when (t) {

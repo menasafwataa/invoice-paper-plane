@@ -41,6 +41,8 @@ class VouchersActivity : ChildActivity() {
     /** خلصت السندات كلها — مفيش صفحة تانية تتطلب. */
     private var exhausted = false
     private lateinit var empty: TextView
+    /** **عدّاد فوق القايمة** — لازم يعدّ المفلتر مش كل السندات (عيب ١١٠). */
+    private lateinit var head: TextView
 
     override fun onResume() {
         super.onResume()
@@ -60,8 +62,8 @@ class VouchersActivity : ChildActivity() {
     private fun buildUi() {
         db = AndroidDb.get(this)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val head = TextView(this).apply {
-            text = "السندات: ${db.countVouchers()}"
+        head = TextView(this).apply {
+            text = "السندات: …"
             textSize = Tokens.caption
             setTextColor(Tokens.textMuted)
             setPadding(24, 10, 24, 6)
@@ -261,6 +263,13 @@ class VouchersActivity : ChildActivity() {
                 filterRestored = true
                 loadFilter()
             }
+            // **العدّاد بنفس الفلتر والبحث** (عيب ١١٠): كان `countVouchers()` = كل سندات الشركة،
+            // فالمستخدم يفلتر لـ١٢ سند والرقم فوق يفضل ٢٤٤٤. الحساب هنا مع الصفحة، مش في الشاشة.
+            val total = try {
+                db.countVouchersFiltered(voucherFilter.copy(query = query))
+            } catch (e: Throwable) {
+                -1
+            }
             val rows = db.pageVouchersFiltered(offset, pageSize, voucherFilter.copy(query = query))
             runOnUiThread {
                 // **نتيجة من جيل قديم**: البحث اتغيّر وهي في السكة — ما تتحطش في القايمة.
@@ -274,6 +283,7 @@ class VouchersActivity : ChildActivity() {
                 }
                 if (rows.size < pageSize) exhausted = true
                 adapter.notifyDataSetChanged()
+                if (total >= 0) head.text = "السندات: $total"
                 updateFilterChip()
                 updateEmpty()
                 loading = false
