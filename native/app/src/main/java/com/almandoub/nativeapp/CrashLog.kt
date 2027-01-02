@@ -93,13 +93,8 @@ object CrashLog {
         }
     }
 
-    fun stamp(at: Long): String = try {
-        java.time.Instant.ofEpochMilli(at)
-            .atZone(java.time.ZoneId.systemDefault())
-            .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
-    } catch (e: Throwable) {
-        at.toString()
-    }
+    // يوم القاهرة مش منطقة الجهاز — ob-112.
+    fun stamp(at: Long): String = CairoTime.logStamp(at)
 
     private fun kindText(kind: String): String = when (kind) {
         "crash" -> "البرنامج وقع"

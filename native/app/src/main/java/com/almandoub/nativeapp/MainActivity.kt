@@ -1233,8 +1233,8 @@ class MainActivity : Activity() {
     }
 
     private fun createBackup() {
-        val name = "sales-backup-" + java.text.SimpleDateFormat("yyyy-MM-dd'T'HH-mm-ss", java.util.Locale.US)
-            .format(java.util.Date()) + ".json.gz"
+        // يوم القاهرة مش منطقة الجهاز — ob-112.
+        val name = "sales-backup-" + CairoTime.fileNameStamp() + ".json.gz"
         val i = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "application/gzip"

@@ -278,9 +278,8 @@ class PhotosActivity : ChildActivity() {
         return null
     }
 
-    private fun stamp(ms: Long): String =
-        java.text.SimpleDateFormat("d MMM yyyy · HH:mm", java.util.Locale("ar", "EG"))
-            .format(java.util.Date(ms))
+    // يوم القاهرة مش منطقة الجهاز — ob-112.
+    private fun stamp(ms: Long): String = CairoTime.shown(ms)
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 }
