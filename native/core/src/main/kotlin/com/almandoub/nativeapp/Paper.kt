@@ -82,9 +82,12 @@ object Paper {
      * فكل فاتورة قديمة أو بلا خصم ورقتها زي ما هي بالحرف.
      */
     fun lineDiscountNote(l: BackupStore.Line): String {
-        if (l.discountAmount <= 0.005) return ""
-        return if (l.discountKind == "percent") " · خصم " + qtyText(l.discountValue) + "٪"
-        else " · خصم " + money(l.discountAmount)
+        // **اسم عرض الكمية على الورق** (ob-95): البيانات محفوظة على البند من أول يوم ومحدش
+        // كان بيعرضها — الورقة كانت بتطلع من غير سبب الخصم ولا كلمة «هدية».
+        val promo = l.promoName?.takeIf { it.isNotBlank() }?.let { " · " + it } ?: ""
+        if (l.discountAmount <= 0.005) return promo
+        return (if (l.discountKind == "percent") " · خصم " + qtyText(l.discountValue) + "٪"
+        else " · خصم " + money(l.discountAmount)) + promo
     }
 
     fun totalQty(d: BackupStore.InvoiceDetail): Double =
@@ -199,7 +202,10 @@ object Paper {
                 PaperTemplate.ITEMS -> if (d.lines.isNotEmpty()) {
                     for (l in d.lines) {
                         val code = if (tpl.shows(PaperTemplate.ITEM_CODE) && !l.code.isNullOrBlank()) "[" + l.code + "] " else ""
-                        sb.appendLine("$code${l.productName} · ${fmt(l.qty)} × ${money(l.price)} = ${money(l.total)}")
+                        sb.appendLine(
+                            "$code${l.productName} · ${fmt(l.qty)} × ${money(l.price)} = ${money(l.total)}" +
+                                lineDiscountNote(l),
+                        )
                     }
                     sb.appendLine()
                     itemsWritten = true

@@ -1878,10 +1878,13 @@ class NewInvoiceActivity : ChildActivity() {
 
     /** نص زر الخصم على السطر: «خصم» أو «خصم ١٠٪» أو «خصم ٥٠». */
     private fun discountLabel(r: Row): String {
-        if (r.isGift) return "هدية"
+        // **اسم العرض جنب السطر** (ob-95): `promo_name` كان بيتحفظ في القاعدة ومش بيتعرض في أي
+        // مكان — العميل بياخد سطر بسعر صفر من غير كلمة «هدية» ولا سبب الخصم.
+        val promo = r.promoName?.takeIf { it.isNotBlank() }?.let { " · " + it } ?: ""
+        if (r.isGift) return "هدية$promo"
         val v = r.discountValue
-        if (v <= 0.0) return "خصم"
-        return if (r.discountKind == "percent") "خصم " + Paper.qtyText(v) + "٪" else "خصم " + Paper.amount(v)
+        if (v <= 0.0) return "خصم$promo"
+        return (if (r.discountKind == "percent") "خصم " + Paper.qtyText(v) + "٪" else "خصم " + Paper.amount(v)) + promo
     }
 
     private fun paintDiscount(r: Row) {
