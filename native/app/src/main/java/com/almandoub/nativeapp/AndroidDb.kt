@@ -306,7 +306,14 @@ object AndroidDb {
                 app.getDatabasePath(NAME).length()
             }
             if (!s.schemaReady()) {
-                s.migrate()
+                // **تقدّم الترقية للشاشة** (ob-116): على قاعدة كبيرة الترقية بتاخد دقايق،
+                // والشاشة كانت ساكتة طول الوقت.
+                MigrationProgress.start()
+                try {
+                    s.migrate { stage -> MigrationProgress.update(stage) }
+                } finally {
+                    MigrationProgress.finish()
+                }
             }
             // **إضافات الشكل على قاعدة موجودة** (مستويات الوحدة ٣ و٤ + جدول `settings` + عمودَي
             // الضريبة): بتتحط مرة واحدة من غير مسح، عشان بيانات المستورد تفضل زي ما هي.

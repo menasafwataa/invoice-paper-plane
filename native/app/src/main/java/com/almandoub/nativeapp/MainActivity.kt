@@ -956,7 +956,19 @@ class MainActivity : Activity() {
         retryButton?.visibility = View.GONE
         resetButton?.visibility = View.GONE
         stats.setTextColor(Tokens.textFaint)
-        stats.text = ""
+        stats.text = "بجهّز بياناتك…"
+        // **السطر بيتابع مرحلة الترقية** (ob-116): الترقية على ٣٠٠ ألف مستند بتاخد ~٣٤ ثانية،
+        // والشاشة كانت بتفضل فاضية — المستخدم يفتكر البرنامج واقف.
+        val progressTick = object : Runnable {
+            override fun run() {
+                val stage = MigrationProgress.message
+                if (stage != null) {
+                    stats.text = stage
+                    stats.postDelayed(this, 300)
+                }
+            }
+        }
+        stats.postDelayed(progressTick, 300)
         Thread {
             val openStart = SystemClock.uptimeMillis()
             try {
