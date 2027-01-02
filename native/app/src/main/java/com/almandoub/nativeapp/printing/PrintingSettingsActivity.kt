@@ -85,7 +85,32 @@ class PrintingSettingsActivity : ChildActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == permissionRequest || requestCode == scanPermissionRequest) build()
+        if (requestCode != permissionRequest && requestCode != scanPermissionRequest) return
+        // **ممنوع الفشل بسكوت** (٢ يناير ٢٠٢٧): لو الإذن اترفض، المستخدم لازم يعرف السبب
+        // ويعرف إزاي يفتحه من إعدادات التطبيق — بدل ما البحث يفضل ما يلاقيش حاجة.
+        val denied = grantResults.any { it != android.content.pm.PackageManager.PERMISSION_GRANTED }
+        if (denied) {
+            Tokens.dialog(this)
+                .setTitle("محتاج إذن البلوتوث")
+                .setMessage(
+                    "عشان البرنامج يلاقي الطابعة، لازم تسمح له بالبلوتوث. " +
+                        "من إعدادات التطبيق: الصلاحيات ← الأجهزة القريبة/البلوتوث ← اسمح."
+                )
+                .setPositiveButton("افتح الإعدادات") { _, _ ->
+                    try {
+                        startActivity(
+                            android.content.Intent(
+                                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                android.net.Uri.parse("package:" + packageName),
+                            )
+                        )
+                    } catch (ignored: Throwable) {
+                    }
+                }
+                .setNegativeButton("تمام", null)
+                .show()
+        }
+        build()
     }
 
     private fun build() {
