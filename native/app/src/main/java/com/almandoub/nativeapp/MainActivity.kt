@@ -111,7 +111,9 @@ class MainActivity : Activity() {
             }
         } catch (e: Throwable) {
             val tv = TextView(this).apply {
-                text = "خطأ في الفتح: " + e.javaClass.name + ": " + (e.message ?: "")
+                // **مفيش كلمة تقنية للمستخدم** (٢ يناير ٢٠٢٧): اسم الكلاس والرسالة الخام
+                // بيروحوا للسجل، واللي على الشاشة كلام مفهوم.
+                text = "مش قادر أفتح الشاشة. بياناتك زي ما هي — اقفل البرنامج وافتحه تاني."
                 textSize = 14f
                 setPadding(24, 48, 24, 24)
             }
@@ -1195,7 +1197,7 @@ class MainActivity : Activity() {
                 val mb = String.format(java.util.Locale.US, "%.1f", written.bytes / 1024.0 / 1024.0)
                 runOnUiThread { stats.text = "النسخة اتكتبت — $mb ميجا مشفّرة" }
             } catch (e: Throwable) {
-                runOnUiThread { stats.text = "التصدير فشل: ${e.javaClass.simpleName}: ${e.message}" }
+                runOnUiThread { stats.text = "التصدير فشل — جرّب تاني، ولو فضل يفشل كلّم الدعم." }
             }
         }.start()
     }
@@ -1493,7 +1495,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     cancelImport?.visibility = View.GONE
                     stats.setTextColor(Tokens.negative)
-                    stats.text = "الاستيراد فشل: ${e.javaClass.simpleName}: ${e.message} — بياناتك القديمة زي ما هي."
+                    stats.text = "الاستيراد فشل — بياناتك القديمة زي ما هي. جرّب الملف تاني."
                     resetList()
                     loadPage()
                 }

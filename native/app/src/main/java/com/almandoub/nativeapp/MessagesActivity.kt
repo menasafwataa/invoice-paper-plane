@@ -39,9 +39,9 @@ class MessagesActivity : ChildActivity() {
         super.onCreate(savedInstanceState)
         // **بوابة الدور**: الشاشة دي للي معاه المفتاح بس.
         if (StoreInfo.blocked(this, "messages", "الرسائل")) return
-        allowed = PaidGate.check(this, PaidFeature.REMINDERS)
+        // **القفل بيقول سببه**: نفس عيب «الفريق» — القفل الساكت.
+        allowed = PaidGate.check(this, PaidFeature.REMINDERS) { finish() }
         if (!allowed) {
-            finish()
             return
         }
         askNotificationPermissionOnce()

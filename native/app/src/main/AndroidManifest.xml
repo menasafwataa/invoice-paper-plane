@@ -203,6 +203,23 @@
             android:label="الإدخال بالصوت"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- **شاشات كانت موجودة ككود ومش معلنة** (٢ يناير ٢٠٢٧): أي `startActivity` عليها كان
+             بيرمي `ActivityNotFoundException` — الزرار يبان ميت. -->
+        <activity
+            android:name=".ImportActivity"
+            android:exported="false"
+            android:label="استيراد من إكسل" />
+
+        <activity
+            android:name=".TemplateActivity"
+            android:exported="false"
+            android:label="قالب الفاتورة" />
+
+        <activity
+            android:name=".RepCommissionsActivity"
+            android:exported="false"
+            android:label="عمولات المناديب" />
+
         <activity
             android:name=".PartiesActivity"
             android:exported="false"
