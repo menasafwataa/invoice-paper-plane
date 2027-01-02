@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.ImageView
@@ -107,9 +108,17 @@ class PhotosActivity : ChildActivity() {
                 scaleType = ImageView.ScaleType.CENTER_CROP
             }
             row.addView(thumb)
+            // **الصورة الناقصة** (عيب ٢١): الملف مش على القرص — مربع أبيض ساكت كان بيخلّي
+            // المستخدم يفتكر إن الصورة موجودة. بنقولها بالكلام.
+            val missingNote = Tokens.captionView(this, "الصورة مش على الجهاز").apply {
+                visibility = View.GONE
+                setPadding(dp(10), 0, dp(10), 0)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
             // **بره الـmain thread**: الصورة مشفّرة على القرص، ففك التشفير + التصغير مش على
             // خيط الواجهة (مينا معياره تحت ثانية لكل حركة).
-            loadThumb(p, thumb)
+            loadThumb(p, thumb, missingNote)
+            row.addView(missingNote)
             val info = Tokens.captionView(this, "${p.bytes / 1024} كيلو\n${stamp(p.createdMs)}").apply {
                 setPadding(dp(10), 0, dp(10), 0)
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -121,11 +130,18 @@ class PhotosActivity : ChildActivity() {
     }
 
     /** مصغّرة على خيط خلفي: فك التشفير + تصغير، وبعدها الصورة على الواجهة. */
-    private fun loadThumb(p: Photos.Photo, view: ImageView) {
+    private fun loadThumb(p: Photos.Photo, view: ImageView, note: TextView) {
         Thread {
             val bmp = thumbOf(p)
-            if (bmp != null) runOnUiThread {
-                if (!isFinishing && !isDestroyed) view.setImageBitmap(bmp)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (bmp != null) {
+                    view.setImageBitmap(bmp)
+                } else {
+                    // **`Photos.read` رجّع null**: الملف مش على الجهاز (استعادة بلا نسخة صور).
+                    view.visibility = View.GONE
+                    note.visibility = View.VISIBLE
+                }
             }
         }.apply { name = "photo-thumb"; isDaemon = true }.start()
     }

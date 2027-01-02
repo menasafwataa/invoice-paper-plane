@@ -99,6 +99,25 @@ class BackupActivity : ChildActivity() {
         if (!check.isNullOrBlank()) data.addView(small(check))
         col.addView(data)
 
+        // **الصور الناقصة** (عيب ٢١): النسخة الاحتياطية فيها **قايمة** الصور بس مش الصور نفسها.
+        // من غير السطر ده، المستخدم يستعيد على تليفون تاني ويلاقي مربعات فاضية ومش عارف ليه.
+        val photosCard = Tokens.card(this)
+        photosCard.addView(title("صور المستندات"))
+        val photosLine = small("بنتحقق…")
+        photosCard.addView(photosLine)
+        col.addView(photosCard)
+        Thread {
+            val missing = try { Photos(db.sql, File(filesDir, "photos")).missing() } catch (e: Throwable) { null }
+            runOnUiThread {
+                photosLine.text = when {
+                    missing == null -> "مش قادر أقرا صور المستندات دلوقتي."
+                    missing.isEmpty() -> "كل صور المستندات موجودة على الجهاز."
+                    else -> "صور ناقصة: ${missing.size} صورة في ${missing.map { it.docId }.distinct().size} " +
+                        "مستندات — النسخة الاحتياطية فيها قايمة الصور بس، مش الصور نفسها."
+                }
+            }
+        }.apply { name = "photos-missing"; isDaemon = true }.start()
+
         body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
