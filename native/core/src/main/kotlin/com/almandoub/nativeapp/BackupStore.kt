@@ -1283,6 +1283,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         // صف في `activity_log` على ٣٠٠ ألف فاتورة، وده كان ٤٠٪ من حجم النسخة الاحتياطية.
         // الملخّص بيفضل مفيد (كام مستند وإمتى) من غير ما يكبّر الملف.
         try { logImportSummary(invoices, payments, started) } catch (ignored: Throwable) {}
+        // **الفهرس بقى قديم** (ob-108): الاستيراد بيدخل أصناف جديدة، فالفهرس يتعلّم إنه محتاج
+        // بناء — والبناء بيحصل في الخلفية بعد الاستيراد، مش عند أول بحث المستخدم بيكتبه.
+        invalidateItemIndex()
         return ImportStats(tables, rows, invoices, items, payments, System.currentTimeMillis() - started)
     }
 
@@ -4622,6 +4625,17 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      * قبل كده البحث كان `LIKE '%q%'` على مليون صنف — بيمسح الجدول كله.
      * FTS5 trigram لو متاح (بيلاقي أي جزء من الكلمة)، وإلا LIKE زي الأول — نفس النتيجة أبطأ.
      */
+    /**
+     * **الفهرس محتاج بناء؟** (ob-108): الشاشة بتقول «بجهّز البحث…» وهي بتتبني، والبناء بيحصل
+     * في الخلفية بعد الاستيراد/الاستعادة مش عند أول حرف يكتبه المستخدم.
+     */
+    fun itemIndexPending(): Boolean = meta("item_index") != ITEM_INDEX_VERSION
+
+    /** **الفهرس بقى قديم** (بعد استيراد/استعادة): يتعلّم إنه محتاج بناء، والبناء في الخلفية. */
+    fun invalidateItemIndex() {
+        try { putMeta("item_index", "") } catch (ignored: Throwable) {}
+    }
+
     fun ensureItemIndex() {
         if (meta("item_index") == ITEM_INDEX_VERSION) return
         if (meta("item_index_kind") == null) {

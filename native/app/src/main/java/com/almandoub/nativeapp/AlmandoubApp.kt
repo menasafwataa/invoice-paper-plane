@@ -45,6 +45,8 @@ class AlmandoubApp : App() {
                 try {
                     val db = AndroidDb.get(app)
                     AutoBackupFiles.runIfDue(app, db, today)
+                    // **فهرس البحث في الخلفية** (ob-108): مش عند أول حرف يكتبه المستخدم.
+                    ItemIndexWarmer.warmAsync(db)
                 } catch (ignored: Throwable) {
                 }
             }, "almandoub-auto-backup").start()

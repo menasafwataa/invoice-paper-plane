@@ -130,6 +130,16 @@ class ItemsCatalogActivity : ChildActivity() {
     private fun loadPage() {
         if (loading || exhausted) return
         loading = true
+        // **مؤشر الانتظار** (ob-108): الشاشة كانت بتفضل ساكتة طول الخيط — المستخدم يفتكرها علّقت.
+        // ولو الفهرس بيتبني دلوقتي، السطر بيقول ده بالكلام وعدد الأصناف.
+        if (rows.isEmpty()) {
+            empty.text = if (ItemIndexWarmer.preparing) {
+                "بجهّز البحث… (" + (if (ItemIndexWarmer.total > 0) ItemIndexWarmer.total else 0) + " صنف)"
+            } else {
+                "بيدور…"
+            }
+            empty.visibility = View.VISIBLE
+        }
         val gen = generation
         val q = query
         val skip = offset
@@ -150,6 +160,7 @@ class ItemsCatalogActivity : ChildActivity() {
                 if (page.size < PAGE) exhausted = true
                 rows.addAll(page)
                 adapter.notifyDataSetChanged()
+                if (rows.isEmpty()) empty.text = "مفيش أصناف"
                 empty.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
             }
         }.start()
