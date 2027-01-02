@@ -41,7 +41,12 @@ class TaxFollowsSettingsTest {
         assertEquals("والعمولة على إجمالي الأصناف قبل الضريبة", 1000.0, d.commissionBase, 0.001)
 
         val lines = Paper.accountLines(invoice(total = 1140.0, tax = 140.0, previous = 0.0, after = 1140.0))
-        assertTrue("سطر الضريبة موجود", lines.any { it.label.contains("ضريبة القيمة المضافة") && it.value.contains("140.00") })
+        // **قرار مينا ٢ يناير ٢٠٢٧ («الاجمالي شامل الضريبة»)**: الضريبة بقت جوّه «اجمالي الفاتورة»
+        // ومفيش سطر ضريبة منفصل. الرقم المحسوب نفسه ما اتغيّرش.
+        assertTrue(
+            "اجمالي الفاتورة شامل الضريبة",
+            lines.any { it.label.startsWith("اجمالي الفاتورة") && it.value.contains("1,140.00") },
+        )
         assertTrue("«الاجمالي» بيساوي السابق + الفاتورة", lines.first { it.label == "الاجمالي" }.value.startsWith("1,140.00"))
     }
 
