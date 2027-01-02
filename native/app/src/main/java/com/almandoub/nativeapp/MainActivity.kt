@@ -550,14 +550,14 @@ class MainActivity : Activity() {
         // **«فاتورة جديدة» اتشالت** (قرار مينا، ٢ يناير ٢٠٢٧): هي هي «فاتورة بيع» — والزرار
         // العايم بيفتح فاتورة جديدة برضه، فمفيش داعي لبلاطة تالتة بنفس الوظيفة.
         // **أنواع الفواتير**: ٦ بلاطات (شراء · بيع · بيع سريع · عرض سعر · مرتجع شراء · مرتجع بيع).
-        barViews.add(actionTile("فاتورة شراء", R.drawable.ic_purchase, Tokens.purchase, Tokens.violetDark) {
+        if (StoreInfo.can(this, "purchase_invoices")) barViews.add(actionTile("فاتورة شراء", R.drawable.ic_purchase, Tokens.purchase, Tokens.violetDark) {
             startActivity(Intent(this, NewInvoiceActivity::class.java).putExtra("type", "purchase"))
         })
-        barViews.add(actionTile("فاتورة بيع", R.drawable.ic_sale, Tokens.docOrder, Tokens.docOrderDark) {
+        if (StoreInfo.can(this, "invoice_create")) barViews.add(actionTile("فاتورة بيع", R.drawable.ic_sale, Tokens.docOrder, Tokens.docOrderDark) {
             startActivity(Intent(this, NewInvoiceActivity::class.java).putExtra("type", "cash_sale"))
         })
         // **بيع سريع**: نقدي + منتقي الصنف بيفتح لوحده — أسرع طريق لفاتورة.
-        barViews.add(actionTile("بيع سريع", R.drawable.ic_bolt, Tokens.warning, Tokens.mangoDark) {
+        if (StoreInfo.can(this, "invoice_create")) barViews.add(actionTile("بيع سريع", R.drawable.ic_bolt, Tokens.warning, Tokens.mangoDark) {
             startActivity(
                 Intent(this, NewInvoiceActivity::class.java)
                     .putExtra("type", "cash_sale")
@@ -571,20 +571,20 @@ class MainActivity : Activity() {
         })
         // **مرتجع شراء**: نفس شاشة الفاتورة على نوع «مرتجع شراء» — بيرجّع للمورد ويخصم من المخزون
         // بنفس منطق المستند الأصلي (مفيش حساب جديد هنا).
-        barViews.add(actionTile("مرتجع شراء", R.drawable.ic_return_in, Tokens.negative, Tokens.coralDark) {
+        if (StoreInfo.can(this, "purchase_returns")) barViews.add(actionTile("مرتجع شراء", R.drawable.ic_return_in, Tokens.negative, Tokens.coralDark) {
             startActivity(Intent(this, NewInvoiceActivity::class.java).putExtra("type", "purchase_return"))
         })
         // **مرتجع بيع**: نفس شاشة الفاتورة على نوع «مرتجع بيع» — بيرجّع من العميل ويرجّع للمخزون
         // بنفس منطق المستند الأصلي (نصيب الخصم والضريبة بيتحسب في المسار الموجود).
-        barViews.add(actionTile("مرتجع بيع", R.drawable.ic_return_out, Tokens.purchase, Tokens.violetDark) {
+        if (StoreInfo.can(this, "sale_returns")) barViews.add(actionTile("مرتجع بيع", R.drawable.ic_return_out, Tokens.purchase, Tokens.violetDark) {
             startActivity(Intent(this, NewInvoiceActivity::class.java).putExtra("type", "sale_return"))
         })
         // **الآلة الحاسبة مكانها في شاشة الفاتورة جنب الملاحظة** (قرار مينا، ١ يناير ٢٠٢٧) —
         // البلاطة اتشالت من الرئيسية.
-        barViews.add(actionTile("السندات", R.drawable.ic_vouchers, Tokens.positive, Tokens.greenDark) {
+        if (StoreInfo.can(this, "collections")) barViews.add(actionTile("السندات", R.drawable.ic_vouchers, Tokens.positive, Tokens.greenDark) {
             startActivity(Intent(this, VouchersActivity::class.java))
         })
-        barViews.add(actionTile("المخزون", R.drawable.ic_inventory, Tokens.warning, Tokens.mangoDark) {
+        if (StoreInfo.can(this, "stock")) barViews.add(actionTile("المخزون", R.drawable.ic_inventory, Tokens.warning, Tokens.mangoDark) {
             startActivity(Intent(this, InventoryActivity::class.java))
         })
         if (StoreInfo.can(this, "orders")) {
@@ -603,10 +603,10 @@ class MainActivity : Activity() {
             })
         }
         if (StoreInfo.can(this, "stock")) {
-            barViews.add(actionTile("المخازن", R.drawable.ic_warehouse, Tokens.warning, Tokens.mangoDark) {
+            if (StoreInfo.can(this, "warehouses")) barViews.add(actionTile("المخازن", R.drawable.ic_warehouse, Tokens.warning, Tokens.mangoDark) {
                 startActivity(Intent(this, WarehousesActivity::class.java))
             })
-            barViews.add(actionTile("العهدة", R.drawable.ic_custody, Tokens.purchase, Tokens.violetDark) {
+            if (StoreInfo.can(this, "cashbox")) barViews.add(actionTile("العهدة", R.drawable.ic_custody, Tokens.purchase, Tokens.violetDark) {
                 startActivity(Intent(this, CustodyActivity::class.java))
             })
         }
@@ -628,19 +628,19 @@ class MainActivity : Activity() {
         // **بلاطة واحدة للحسابات** (قرار مينا، ٢ يناير ٢٠٢٧): العملاء والموردين جوّاها
         // بتبديل النوع — مش بلاطتين على الرئيسية. «الحسابات» فوق بتفتح نفس الشاشة.
         // **الأصناف**: كتالوج (كود · اسم · وحدة · قسم) — مش المخزون.
-        barViews.add(actionTile("الأصناف", R.drawable.ic_items, Tokens.warning, Tokens.mangoDark) {
+        if (StoreInfo.can(this, "products")) barViews.add(actionTile("الأصناف", R.drawable.ic_items, Tokens.warning, Tokens.mangoDark) {
             startActivity(Intent(this, ItemsCatalogActivity::class.java))
         })
         // **بحث الأصناف**: نفس الشاشة بالظبط، بس المؤشر جوه الخانة والكيبورد مفتوح.
-        barViews.add(actionTile("بحث الأصناف", R.drawable.ic_scan_camera, Tokens.info, Tokens.skyDark) {
+        if (StoreInfo.can(this, "products")) barViews.add(actionTile("بحث الأصناف", R.drawable.ic_scan_camera, Tokens.info, Tokens.skyDark) {
             startActivity(Intent(this, ItemsCatalogActivity::class.java).putExtra("search", true))
         })
         // **حركة الصنف**: نفس كارت الصنف، بس بيبدأ بمنتقي صنف.
-        barViews.add(actionTile("حركة الصنف", R.drawable.ic_activity, Tokens.purchase, Tokens.violetDark) {
+        if (StoreInfo.can(this, "products")) barViews.add(actionTile("حركة الصنف", R.drawable.ic_activity, Tokens.purchase, Tokens.violetDark) {
             startActivity(Intent(this, ItemActivity::class.java))
         })
         // **المصروفات**: شاشة المصروفات الموجودة.
-        barViews.add(actionTile("المصروفات", R.drawable.ic_expense, Tokens.negative, Tokens.coralDark) {
+        if (StoreInfo.can(this, "expenses")) barViews.add(actionTile("المصروفات", R.drawable.ic_expense, Tokens.negative, Tokens.coralDark) {
             startActivity(Intent(this, ExpensesActivity::class.java))
         })
         // **زيارات اليوم**: نفس شاشة الزيارات بفلتر «النهاردة» (today=true).

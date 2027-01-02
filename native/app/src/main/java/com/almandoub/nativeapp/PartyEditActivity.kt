@@ -130,7 +130,8 @@ class PartyEditActivity : ChildActivity() {
                 }
             })
         }
-        if (partyId != null && StoreInfo.canDelete(this)) {
+        // **`party_delete`**: حذف طرف مفتاح لوحده — مش مفتاح تعديل الفواتير.
+        if (partyId != null && StoreInfo.can(this, "party_delete")) {
             root.addView(Tokens.action(this, "").apply {
                 text = "احذف الطرف"
                 setOnClickListener { confirmDelete() }

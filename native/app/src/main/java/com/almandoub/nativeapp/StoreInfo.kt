@@ -212,8 +212,14 @@ object StoreInfo {
     }
 
     /** نطاق المستندات للدور الحالي — بيقفل الفلتر في وضع المستخدم الواحد زي الويب بالحرف. */
-    fun repScope(ctx: Context): RepScope =
-        currentRepScope(roleOf(ctx), deviceMemberId(ctx), isLocalOnly(ctx))
+    fun repScope(ctx: Context): RepScope {
+        val base = currentRepScope(roleOf(ctx), deviceMemberId(ctx), isLocalOnly(ctx))
+        // **`other_reps_invoices`**: مقفول ⇒ فلتر بالمندوب على كل الاستعلامات، حتى لو الدور مدير.
+        // قبل كده الفلتر كان مربوط بالدور بس، فالمفتاح كان معروض ومش بيمنع حاجة.
+        val me = deviceMemberId(ctx)
+        if (me != null && !can(ctx, "other_reps_invoices")) return RepScope(true, me)
+        return base
+    }
 
     /**
      * **كاش الدور في الذاكرة** (`D11`، ١ يناير ٢٠٢٧).

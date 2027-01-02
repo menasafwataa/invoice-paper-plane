@@ -32,6 +32,8 @@ class RepCommissionsActivity : ChildActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // **`commissions`**: الشاشة دي بتوري عمولة كل مندوب — مفتاح لوحده، مش «التقارير».
+        if (StoreInfo.blocked(this, "commissions", "عمولات المناديب")) return
         try {
             buildUi()
         } catch (e: Throwable) {

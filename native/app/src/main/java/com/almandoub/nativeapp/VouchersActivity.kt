@@ -50,6 +50,8 @@ class VouchersActivity : ChildActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // **`collections`**: السندات هي التحصيل والصرف — بتتفتح بمفتاحها مش بمفتاح المخزون.
+        if (StoreInfo.blocked(this, "collections", "التحصيلات والسندات")) return
         try { buildUi() } catch (e: Throwable) {
             setContentView(TextView(this).apply { text = "خطأ: ${e.message}"; setPadding(24, 48, 24, 24) })
         }
