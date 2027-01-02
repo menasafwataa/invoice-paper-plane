@@ -311,6 +311,12 @@ class DocStore(private val sql: Sql, private val store: BackupStore) {
 
     fun save(draft: Draft, id: String = java.util.UUID.randomUUID().toString()): String {
         if (draft.lines.isEmpty()) throw IllegalArgumentException("المستند مالهوش أصناف")
+        // **الخصم ما يزيدش عن إجمالي البنود** (٢ يناير ٢٠٢٧): نفس حارس الفاتورة. عرض سعر
+        // بخصم أكبر من بنوده كان بيتحفظ بإجمالي **سالب** ويتبعت للعميل ويتطبع كده.
+        // ما بنقصّش الخصم من عندنا — بنمنع الحفظ ونقول السبب.
+        if (InvoiceGuards.discountOverSubtotal(draft.linesTotal, draft.discount)) {
+            throw IllegalArgumentException("الخصم أكبر من إجمالي البنود")
+        }
         val existing = number(id)
         sql.transaction {
             val number = existing ?: nextNumber(draft.kind)
@@ -328,6 +334,9 @@ class DocStore(private val sql: Sql, private val store: BackupStore) {
 
     fun update(id: String, draft: Draft): Boolean {
         val number = number(id) ?: return false
+        if (InvoiceGuards.discountOverSubtotal(draft.linesTotal, draft.discount)) {
+            throw IllegalArgumentException("الخصم أكبر من إجمالي البنود")
+        }
         sql.transaction {
             val at = Instant.now().toString()
             // **الفاتورة المربوطة والحالة بيفضلوا زي ما هما**: التعديل مش بيلغي التحويل

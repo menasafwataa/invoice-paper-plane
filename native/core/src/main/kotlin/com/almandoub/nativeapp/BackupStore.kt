@@ -3371,7 +3371,16 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             step("upd.stock.new") { if (stockApplied) applyStock(draft.type, draft.lines, 1.0) }
             refreshDailyProducts(listOf(cairoDay(createdAt)))
             // **شراء**: تكلفة الصنف على الكارت بتتحدّث مع التعديل كمان.
-            step("upd.cost") { applyPurchaseCost(draft.type, draft.lines) }
+            // **شراء**: تكلفة الصنف على الكارت بتتحدّث مع التعديل كمان.
+            // **والنوع القديم كمان** (٢ يناير ٢٠٢٧): تعديل فاتورة شراء لنوع تاني كان بيسيب
+            // الصنف على سعر شراء مش موجود؛ والأصناف اللي كانت في الشراء وشالت من التعديل
+            // كانت بتفضل على سعرها. الاتنين بيتظبطوا هنا.
+            step("upd.cost") {
+                val touched = ArrayList<String>()
+                if (oldType == "purchase") touched.addAll(oldLines.mapNotNull { it.productId })
+                if (draft.type == "purchase") touched.addAll(draft.lines.mapNotNull { it.productId })
+                if (touched.isNotEmpty()) refreshPurchaseCost(touched)
+            }
             step("upd.refund") { syncRefundVoucher(id) }
             // **الطرف القديم والصنف القديم كمان**: تعديل فاتورة ممكن يغيّر طرفها أو أصنافها،
             // وساعتها القديم لازم يتظبط وإلا رصيده وكميته يفضلوا على الرقم الغلط.
