@@ -202,20 +202,26 @@ class PartyActivity : ChildActivity() {
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         col.addView(period)
         col.addView(line((if (st.kind == "supplier") "مورد" else "عميل") + (st.phone?.let { " · " + Tokens.ltr(PhoneNumbers.normalize(it)) } ?: "")))
-        col.addView(row("رصيد سابق (قبل الفترة)", money(st.opening)))
+        // **`party_balances`** (عيب ٢٥): الكشف ده كله أرصدة. قبل كده المفتاح كان بيخبّي الرقم في
+        // القايمة وبيسيبه كامل هنا — دوسة على العميل وكل حاجة باينة.
+        col.addView(row("رصيد سابق (قبل الفترة)", balanceText(money(st.opening))))
         // **نفس كلمات الورق والحراري** (قرار مينا: مستند واحد يتقرا بنفس الكلمات في أي مكان).
-        col.addView(row("إجمالي مدين (الفترة)", money(st.debit)))
-        col.addView(row("إجمالي دائن (الفترة)", money(st.credit)))
-        col.addView(row("الصافي (الفترة)", money(st.net)))
-        col.addView(row("الرصيد الحالي", money(st.closing)))
-        col.addView(small("الرصيد = الافتتاحي + أثر كل مستند + كل سند. مستندات: ${st.invoiceCount} · سندات: ${st.voucherCount}"))
+        col.addView(row("إجمالي مدين (الفترة)", balanceText(money(st.debit))))
+        col.addView(row("إجمالي دائن (الفترة)", balanceText(money(st.credit))))
+        col.addView(row("الصافي (الفترة)", balanceText(money(st.net))))
+        col.addView(row("الرصيد الحالي", balanceText(money(st.closing))))
+        if (!StoreInfo.can(this, "party_balances")) {
+            col.addView(small("الأرصدة مقفولة لدورك — صاحب الحساب يفتحها من شاشة الصلاحيات."))
+        } else {
+            col.addView(small("الرصيد = الافتتاحي + أثر كل مستند + كل سند. مستندات: ${st.invoiceCount} · سندات: ${st.voucherCount}"))
+        }
 
         col.addView(title("الحركات (${st.rows.size})"))
         if (st.rows.isEmpty()) col.addView(small("مفيش حركات على الحساب"))
         for (r in st.rows) {
             val label = if (r.isVoucher) "سند ${r.number}" else "${r.label} ${r.number}"
             val tv = TextView(this).apply {
-                text = "${r.date} · $label · ${money(r.effect)} · ${money(r.running)}"
+                text = "${r.date} · $label · ${balanceText(money(r.effect))} · ${balanceText(money(r.running))}"
                 textSize = 15f
                 setTextColor(Tokens.barBg)
                 setPadding(0, 6, 0, 6)
@@ -259,6 +265,10 @@ class PartyActivity : ChildActivity() {
     private fun line(t: String): TextView = TextView(this).apply {
         text = t; textSize = 15f; setTextColor(Tokens.textSecondary); setPadding(0, 4, 0, 4)
     }
+
+    /** **`party_balances`**: أي رقم في الكشف ده رصيد — بيتقفل مع المفتاح، الشاشة تفضل تفتح. */
+    private fun balanceText(value: String): String =
+        if (StoreInfo.can(this, "party_balances")) value else "—"
 
     private fun row(label: String, value: String): TextView = TextView(this).apply {
         text = "$label:  $value"; textSize = 17f; setTextColor(Tokens.textPrimary); setPadding(0, 6, 0, 6)

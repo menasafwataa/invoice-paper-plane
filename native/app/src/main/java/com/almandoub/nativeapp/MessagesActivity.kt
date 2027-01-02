@@ -97,7 +97,7 @@ class MessagesActivity : ChildActivity() {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
             } catch (e2: Throwable) {
                 Tokens.dialog(this)
-                    .setMessage("مش قادر أفتح الإعدادات. افتحها من إعدادات الموبايل ← التطبيقات.")
+                    .setMessage("مش قادر أفتح الإعدادات. افتحها من إعدادات الموبايل، بعدين التطبيقات.")
                     .setPositiveButton("تمام", null)
                     .show()
             }

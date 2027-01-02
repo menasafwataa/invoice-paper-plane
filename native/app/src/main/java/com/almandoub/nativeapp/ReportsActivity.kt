@@ -183,8 +183,13 @@ class ReportsActivity : ChildActivity() {
         report(
             "العملاء اللي عليهم فلوس", "كل عميل عليه باقي — الأكبر الأول، بإجمالي واحد",
             R.drawable.ic_ledger, Tokens.coralDark, Reports.Kind.DEBTORS,
+            permissionKey = "party_balances",
         )
-        report("أعمار الديون", "٣٠ · ٦٠ · ٩٠ · أكتر — على العملاء وللموردين", R.drawable.ic_calendar, Tokens.coralDark, Reports.Kind.AGING, feature = PaidFeature.AGING)
+        report(
+            "أعمار الديون", "٣٠ · ٦٠ · ٩٠ · أكتر — على العملاء وللموردين",
+            R.drawable.ic_calendar, Tokens.coralDark, Reports.Kind.AGING,
+            feature = PaidFeature.AGING, permissionKey = "party_balances",
+        )
         link("كشف الحسابات", "أرصدة العملاء والموردين وكشف كل واحد", R.drawable.ic_ledger, Tokens.warningDark, paid = true) {
             startActivity(Intent(this, PartiesActivity::class.java))
         }
@@ -248,12 +253,23 @@ class ReportsActivity : ChildActivity() {
         kind: Reports.Kind,
         paid: Boolean = true,
         feature: PaidFeature = PaidFeature.PAID_REPORTS,
+        /** **مفتاح الصلاحية** اللي التقرير بيعرض أرقامه — التقارير اللي فيها أرصدة مش «تقارير» بس. */
+        permissionKey: String? = null,
     ) {
         val row = row(title, subtitle, icon, color, paid = paid)
         row.setOnClickListener {
             // **البوابة قبل فتح الشاشة**: النافذة اللي فيها السبب بتظهر هنا في القايمة، فمفيش
             // شاشة بتفتح وتقفل ورا نافذة (العيب اللي كان بيخلي الزرار يبان ميت).
             if (paid && !PaidGate.check(this, feature)) return@setOnClickListener
+            // **عيب ٢٥**: تقرير أرصدة بيتقفل بمفتاح الأرصدة، مش بمفتاح التقارير.
+            if (permissionKey != null && !StoreInfo.can(this, permissionKey)) {
+                Tokens.dialog(this)
+                    .setTitle("مقفولة لدورك")
+                    .setMessage(StoreInfo.refusalForPermission(this, permissionKey) ?: "الأرصدة مقفولة لدورك.")
+                    .setNegativeButton("تمام", null)
+                    .show()
+                return@setOnClickListener
+            }
             startActivity(
                 Intent(this, ReportScreenActivity::class.java)
                     .putExtra("kind", kind.name)

@@ -132,7 +132,8 @@ class HomeIconsTest {
     @Test
     fun no_screen_source_uses_a_geometric_glyph_as_an_icon() {
         val root = File("src/main/java/com/almandoub/nativeapp")
-        Assume.assumeTrue("مصادر الشاشات مش موجودة في التشغيل ده", root.isDirectory)
+        // **تفشل مش تتخطّى** (ob-102): التخطّي كان بيخلّي التست أخضر وهي مش بتفحص حاجة.
+        org.junit.Assert.assertTrue("مصادر الشاشات مش موجودة في التشغيل ده — التست مش بتفحص حاجة", root.isDirectory)
         val bad = ArrayList<String>()
         root.listFiles { f -> f.extension == "kt" }?.sortedBy { it.name }?.forEach { file ->
             file.readLines().forEachIndexed { i, raw ->
@@ -154,7 +155,7 @@ class HomeIconsTest {
     @Test
     fun no_two_home_tiles_share_the_same_icon() {
         val src = File("src/main/java/com/almandoub/nativeapp/MainActivity.kt")
-        Assume.assumeTrue("مصادر الشاشات مش موجودة في التشغيل ده", src.isFile)
+        org.junit.Assert.assertTrue("مصادر الشاشات مش موجودة في التشغيل ده — التست مش بتفحص حاجة", src.isFile)
         // **الشكل الحالي للرئيسية**: `actionTile("اسم", R.drawable.ic_x, …)` — الأقواس كانت
         // ناقصة في الـregex القديم فكان بيلاقي صفر بلاطة.
         val pairs = Regex("actionTile\\(\"([^\"]+)\",\\s*R\\.drawable\\.(ic_\\w+)")
