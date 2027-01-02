@@ -552,8 +552,11 @@ class VoucherActivity : ChildActivity() {
             .setMessage("هيتشال السند ويتعدّل رصيد الطرف. متأكد؟")
             .setNegativeButton("رجوع", null)
             .setPositiveButton("احذف") { _, _ ->
-                val err = db.deleteVoucher(id)
-                if (err) finish()
+                // **رقم الحذف** (٢ يناير ٢٠٢٧): لو متسجل، الحذف بيطلبه الأول.
+                PinStore.askDeletePin(this) {
+                    val err = db.deleteVoucher(id)
+                    if (err) finish()
+                }
             }
             .show()
     }

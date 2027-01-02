@@ -75,6 +75,37 @@ object PinStore {
         prefs(ctx).edit().remove(KEY_DELETE_PIN_HASH).remove(KEY_DELETE_PIN_SALT).apply()
     }
 
+    /**
+     * **بوابة الحذف** (٢ يناير ٢٠٢٧): لو فيه رقم حذف متسجل، الحذف بيطلبه الأول.
+     * ولو مفيش رقم متسجل، [onOk] بتتنفذ على طول — الحذف ما بيقفش على حد.
+     */
+    fun askDeletePin(activity: android.app.Activity, onOk: () -> Unit) {
+        if (!hasDeletePin(activity)) {
+            onOk()
+            return
+        }
+        val field = Tokens.field(activity).apply {
+            hint = "رقم الحذف"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or
+                android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        }
+        Tokens.dialog(activity)
+            .setTitle("رقم الحذف")
+            .setMessage("الحذف محمي برقم. اكتبه عشان نكمّل.")
+            .setView(field)
+            .setPositiveButton("احذف") { _, _ ->
+                if (verifyDelete(activity, field.text.toString().trim())) {
+                    onOk()
+                } else {
+                    android.widget.Toast.makeText(
+                        activity, "الرقم غلط — الحذف ما حصلش.", android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+            .setNegativeButton("رجوع", null)
+            .show()
+    }
+
     // ——— القفل بعد مدة ———
 
     fun lockAfter(ctx: Context): Security.LockAfter {

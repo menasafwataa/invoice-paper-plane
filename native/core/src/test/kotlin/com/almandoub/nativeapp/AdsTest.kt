@@ -29,7 +29,6 @@ class AdsTest {
             "MainActivity",
             "PartiesActivity",
             "InventoryActivity",
-            "NewInvoiceActivity",
             "InvoiceActivity",
             "VoucherActivity",
             "PartyActivity",
@@ -38,10 +37,16 @@ class AdsTest {
             "PrintingSettingsActivity",
             "SettingsActivity",
             "FirstOpenActivity",
-            "BarcodeScanActivity",
             "BackupActivity",
+            "TeamActivity",
+            "AboutActivity",
+            "SecurityActivity",
         )) {
             assertTrue("شاشة $screen", Ads.bannerAllowed(screen))
+        }
+        // **الاستثناءين الوحيدين** (قرار مينا ٢ يناير ٢٠٢٧): كتابة الفاتورة والكاميرا.
+        for (screen in Ads.NO_BANNER) {
+            assertFalse("شاشة $screen لازم تكون مستثناة", Ads.bannerAllowed(screen))
         }
     }
 
@@ -50,7 +55,8 @@ class AdsTest {
         // القرار مالوش أي باراميتر دفع: `bannerAllowed(screen)` بس. أي محاولة تربطه بالتفعيل
         // لازم تتغير في `Ads.kt` والاختبارات دي، مش في شاشة لوحدها.
         assertTrue("المدفوع", Ads.bannerAllowed("MainActivity"))
-        assertTrue("المدفوع", Ads.bannerAllowed("NewInvoiceActivity"))
+        assertTrue("المدفوع", Ads.bannerAllowed("InvoiceActivity"))
+        assertTrue("المدفوع", Ads.bannerAllowed("VouchersActivity"))
     }
 
     @Test

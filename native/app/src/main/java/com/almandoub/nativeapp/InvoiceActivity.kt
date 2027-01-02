@@ -110,9 +110,12 @@ class InvoiceActivity : ChildActivity() {
                         .setMessage("هتتشال الفاتورة ويتعدّل رصيد الطرف والمخزون. متأكد؟")
                         .setNegativeButton("رجوع", null)
                         .setPositiveButton("احذف") { _, _ ->
-                            val refusal = AndroidDb.get(this@InvoiceActivity).deleteInvoice(detail.id)
-                            if (refusal == null) finish() else Tokens.dialog(this@InvoiceActivity)
-                                .setMessage(refusal).setPositiveButton("تمام", null).show()
+                            // **رقم الحذف** (٢ يناير ٢٠٢٧): لو متسجل، الحذف بيطلبه الأول.
+                            PinStore.askDeletePin(this@InvoiceActivity) {
+                                val refusal = AndroidDb.get(this@InvoiceActivity).deleteInvoice(detail.id)
+                                if (refusal == null) finish() else Tokens.dialog(this@InvoiceActivity)
+                                    .setMessage(refusal).setPositiveButton("تمام", null).show()
+                            }
                         }
                         .show()
                 }

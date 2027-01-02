@@ -16,6 +16,42 @@ import android.os.Bundle
  */
 class AlmandoubApp : App() {
 
+    /**
+     * **القفل بعد مدة** — بيتفحص مع أي شاشة بترجع للواجهة. الشاشات المستثناة: شاشة القفل نفسها
+     * (وإلا هتفتح جوه نفسها) وأول فتح (لسه مفيش رقم)، وأي شاشة بتظهر فوق شاشة القفل.
+     */
+    private fun lockIfDue(activity: Activity) {
+        try {
+            val name = activity.javaClass.simpleName
+            if (name == "LockActivity" || name == "FirstOpenActivity") return
+            if (!PinStore.hasPin(activity)) return
+            if (PinStore.shouldLock(activity)) {
+                activity.startActivity(android.content.Intent(activity, LockActivity::class.java))
+                return
+            }
+            // الشاشة دي نشاط — بترجّع عدّاد القفل.
+            PinStore.touch(activity)
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    /** **النسخة التلقائية اليومية** — مرة واحدة في اليوم، على خيط خلفي، بعد ما القاعدة تفتح. */
+    private fun autoBackupOnce(activity: Activity) {
+        try {
+            val today = java.time.LocalDate.now(BackupStore.CAIRO).toString()
+            if (!AutoBackup.due(AutoBackupFiles.lastDay(activity), today)) return
+            val app = applicationContext
+            Thread({
+                try {
+                    val db = AndroidDb.get(app)
+                    AutoBackupFiles.runIfDue(app, db, today)
+                } catch (ignored: Throwable) {
+                }
+            }, "almandoub-auto-backup").start()
+        } catch (ignored: Throwable) {
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
 
@@ -34,6 +70,10 @@ class AlmandoubApp : App() {
                 override fun onActivityStarted(activity: Activity) {}
                 override fun onActivityResumed(activity: Activity) {
                     ScreenGuard.secure(activity)
+                    // **القفل على كل الشاشات** (٢ يناير ٢٠٢٧): الفحص في `MainActivity` بس كان
+                    // معناه إن اللي سايب البرنامج على شاشة الفاتورة ما بيتقفلش عليه أبدًا.
+                    lockIfDue(activity)
+                    autoBackupOnce(activity)
                 }
 
                 override fun onActivityPaused(activity: Activity) {}

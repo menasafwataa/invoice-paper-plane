@@ -1,6 +1,7 @@
 package com.almandoub.nativeapp.printing
 
 import android.Manifest
+import com.almandoub.nativeapp.CrashLog
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
@@ -174,7 +175,11 @@ class PrinterFinder(private val context: Context) {
                 context.registerReceiver(rec, filter)
             }
             bluetooth.startDiscovery()
-        } catch (ignored: Throwable) {
+        } catch (e: Throwable) {
+            // **ممنوع البلع** (٢ يناير ٢٠٢٧): لو بدء البحث فشل، السبب بيتسجل — الشاشة بتقول
+            // للمستخدم إن مفيش طابعات، واللوج هو اللي بيقول ليه.
+            android.util.Log.e("AlMandoub", "بدء البحث عن الطابعات فشل", e)
+            CrashLog.record(context, "error", "بدء البحث فشل: " + e.message, e.stackTraceToString())
         }
         // أندرويد بيوقف الاكتشاف لوحده بعد حوالي ١٢ ثانية — بنستنى الإشارة بدل ما نقفل الزرار
         // ١٢ ثانية كاملة (المندوب بيفتكر البرنامج اتجمّد)، وبنقف على طول لو البحث اتلغى.
@@ -224,7 +229,13 @@ class PrinterFinder(private val context: Context) {
             }
 
             override fun onScanFailed(errorCode: Int) {
-                // مفيش BLE على الجهاز أو مقفول — الشبكة والكلاسيكي بيكملوا عادي
+                // مفيش BLE على الجهاز أو مقفول — الشبكة والكلاسيكي بيكملوا عادي.
+                // **بس بنسجّل الكود** (٢ يناير ٢٠٢٧): من غيره «الطابعة مش بتظهر» بيفضل تخمين.
+                android.util.Log.e("AlMandoub", "مسح BLE فشل — كود $errorCode", null)
+                CrashLog.record(
+                    context, "error",
+                    "مسح BLE فشل — كود " + errorCode + " (" + bleErrorText(errorCode) + ")", null,
+                )
             }
         }
         bleCallback = callback
@@ -327,6 +338,17 @@ class PrinterFinder(private val context: Context) {
                 device = device,
             )
         )
+    }
+
+    /** كود خطأ مسح BLE بالنص — عشان اللوج يبقى مفهوم من غير ما حد يفتح التوثيق. */
+    private fun bleErrorText(code: Int): String = when (code) {
+        1 -> "فشل داخلي"
+        2 -> "التطبيق مسجّلش"
+        3 -> "مسح شغال بالفعل"
+        4 -> "مفيش صلاحية"
+        5 -> "مسح مش مسموح (شاشة مقفولة أو وضع توفير)"
+        6 -> "مسح بمعدل عالي مش مدعوم"
+        else -> "كود غير معروف"
     }
 
     private fun bluetoothAdapter(): BluetoothAdapter? = try {

@@ -19,13 +19,6 @@
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <!-- **البحث عن الطابعات على أندرويد ١٢+**: `BLUETOOTH_SCAN` كانت ناقصة من المانيfest خالص،
-         فالطلب كان بيترفض على طول والبحث ما بيبدأش — يعني «الطابعة مش بتظهر» من غير أي سبب
-         يبان للمستخدم (٢ يناير ٢٠٢٧). `neverForLocation` معناها إن المسح مش بيستخدم لتحديد
-         مكان المستخدم، فما بيحتاجش إذن مكان على ١٢+. -->
-    <uses-permission
-        android:name="android.permission.BLUETOOTH_SCAN"
-        android:usesPermissionFlags="neverForLocation" />
     <!-- البحث عن طابعات BLE: البلوتوث الجديد محتاج SCAN، وما بنستخدمهوش في تحديد الموقع. -->
     <uses-permission
         android:name="android.permission.BLUETOOTH_SCAN"
