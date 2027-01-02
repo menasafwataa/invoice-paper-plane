@@ -24,6 +24,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class BarcodeScanGateTest {
+    // **مكتبة SQLCipher الأصلية مش بتتحمّل على الـJVM** (عيب ١٠١): من غير السطر ده التست
+    // بيموت بـ`UnsatisfiedLinkError` لما يتشغّل **لوحده**. كان بيعدّي بالحظ لما تست تاني في
+    // نفس الـJVM بيحطّ العلم قبله — يعني نتيجة التست كانت بتعتمد على ترتيب التشغيل.
+    init { EncryptedDb.forcePlainForTests = true }
+
 
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
 

@@ -27,6 +27,9 @@ import java.io.FileOutputStream
  */
 class MainActivity : Activity() {
 
+    /** **بناء الشريط السفلي** — بيتخزّن عشان يتعاد بعد فتح القاعدة (زي البلاطات). */
+    private var dockBuilder: (() -> Unit)? = null
+
     private lateinit var db: BackupStore
     private lateinit var list: ListView
     private lateinit var stats: TextView
@@ -485,14 +488,30 @@ class MainActivity : Activity() {
         }
         // **الشريط السفلي ٦ عناصر** (قرار مينا، ٢ يناير ٢٠٢٧) بترتيب القديم من اليمين للشمال:
         // الرئيسية · الفواتير · المخزون · الحسابات · التقارير · الإعدادات.
-        dockItem(R.drawable.ic_home, "الرئيسية", true) {}
-        // **«الفواتير» = قايمة الفواتير** اللي في الرئيسية نفسها (مفيش شاشة فواتير منفصلة) —
-        // بنفتح الرئيسية وبعدين ننزل على القايمة، مش نفتح شاشة تانية.
-        dockItem(R.drawable.ic_sale, "الفواتير", false) { scrollToInvoices() }
-        dockItem(R.drawable.ic_inventory, "المخزون", false) { startActivity(Intent(this@MainActivity, InventoryActivity::class.java)) }
-        dockItem(R.drawable.ic_accounts, "الحسابات", false) { startActivity(Intent(this@MainActivity, AccountsActivity::class.java)) }
-        dockItem(R.drawable.ic_reports, "التقارير", false) { startActivity(Intent(this@MainActivity, ReportsActivity::class.java)) }
-        dockItem(R.drawable.ic_settings, "الإعدادات", false) { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
+        // **كل عنصر بمفتاحه** (عيب ١٠١): الدوك كان بيفتح المخزون والحسابات والتقارير والإعدادات
+        // لأي دور مهما كانت الصلاحيات مقفولة — يعني المفتاح كان بيتلف من تحت. وبيتعاد بناؤه بعد
+        // فتح القاعدة (`rebuildTiles`) عشان التخصيص بالاسم يبان زي البلاطات.
+        val buildDock = {
+            dock.removeAllViews()
+            dockItem(R.drawable.ic_home, "الرئيسية", true) {}
+            // **«الفواتير» = قايمة الفواتير** اللي في الرئيسية نفسها (مفيش شاشة فواتير منفصلة) —
+            // بنفتح الرئيسية وبعدين ننزل على القايمة، مش نفتح شاشة تانية.
+            dockItem(R.drawable.ic_sale, "الفواتير", false) { scrollToInvoices() }
+            if (StoreInfo.can(this, "stock")) {
+                dockItem(R.drawable.ic_inventory, "المخزون", false) { startActivity(Intent(this@MainActivity, InventoryActivity::class.java)) }
+            }
+            if (StoreInfo.can(this, "reports") || StoreInfo.can(this, "customers")) {
+                dockItem(R.drawable.ic_accounts, "الحسابات", false) { startActivity(Intent(this@MainActivity, AccountsActivity::class.java)) }
+            }
+            if (StoreInfo.can(this, "reports")) {
+                dockItem(R.drawable.ic_reports, "التقارير", false) { startActivity(Intent(this@MainActivity, ReportsActivity::class.java)) }
+            }
+            if (StoreInfo.can(this, "settings")) {
+                dockItem(R.drawable.ic_settings, "الإعدادات", false) { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
+            }
+        }
+        dockBuilder = buildDock
+        buildDock()
         frame.addView(dock, android.widget.FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dockH,
         ).apply { gravity = Gravity.BOTTOM })
@@ -542,6 +561,8 @@ class MainActivity : Activity() {
      * الصلاحيات من القاعدة — فلو المالك قفل «الشيكات» للمندوب البلاطة تختفي فعلًا.
      */
     private fun rebuildTiles() {
+        // **الدوك بيمشي على نفس المفاتيح** — بيتعاد هنا بعد فتح القاعدة.
+        dockBuilder?.invoke()
         val box = tilesBox ?: return
         box.removeAllViews()
         val barViews = ArrayList<View>()
