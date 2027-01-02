@@ -263,17 +263,45 @@ object Reports {
         if (rows.isEmpty()) {
             return stub(Kind.BY_CUSTOMER, from, to, now, "مفيش بيانات في الفترة — مفيش عملاء عليهم حركة.")
         }
+        // **الإجماليات من الفترة كلها، مش من أول ٣٠٠ صف** (ob-115): القايمة محدودة للعرض،
+        // لكن «إجمالي المبيعات» و«المحصّل» و«عدد العملاء» أرقام تقرير — لازم تكون من كل الفترة.
+        // نفس شروط استعلام القايمة بالحرف (نفس الفلترة على الشركة والمحتفظ به).
         var totalSales = 0.0
         var totalReturns = 0.0
         var totalPaid = 0.0
+        var partyCount = 0
+        val agg = db.reportRows(
+            """SELECT COUNT(*), COALESCE(SUM(sales),0), COALESCE(SUM(rets),0)
+               FROM (SELECT COALESCE(i.party_key, i.party_id) AS pid,
+                            SUM(CASE WHEN i.type = 'sale_return' THEN COALESCE(i.total,0) ELSE 0 END) AS rets,
+                            SUM(CASE WHEN i.type IN ('cash_sale','credit_sale') THEN COALESCE(i.total,0) ELSE 0 END) AS sales
+                     FROM invoices i
+                     WHERE COALESCE(i.kept,1) = 1 AND i.cairo_day >= ? AND i.cairo_day <= ?
+                       AND i.type IN ('cash_sale','credit_sale','sale_return')
+                     GROUP BY pid)""",
+            listOf(from, to),
+        ).firstOrNull()
+        if (agg != null) {
+            partyCount = i(agg.getOrNull(0))
+            totalSales = Money.round2(d(agg.getOrNull(1)))
+            totalReturns = Money.round2(d(agg.getOrNull(2)))
+        }
+        // **المحصّل**: نفس حساب عمود «المدفوع» في القايمة، بس لكل أطراف الفترة.
+        totalPaid = Money.round2(
+            db.reportRows(
+                """SELECT COALESCE(SUM(-y.voucher_delta),0) FROM payments y
+                   WHERE y.id NOT LIKE 'refund-%' AND y.cairo_day >= ? AND y.cairo_day <= ?
+                     AND y.party_key IN (SELECT COALESCE(i.party_key, i.party_id) FROM invoices i
+                                         WHERE COALESCE(i.kept,1) = 1 AND i.cairo_day >= ? AND i.cairo_day <= ?
+                                           AND i.type IN ('cash_sale','credit_sale','sale_return'))""",
+                listOf(from, to, from, to),
+            ).firstOrNull()?.getOrNull(0).let { d(it) },
+        )
         val out = ArrayList<List<String>>(rows.size)
         for (r in rows) {
             val sales = Money.round2(d(r.getOrNull(3)))
             val rets = Money.round2(d(r.getOrNull(4)))
             val paid = Money.round2(d(r.getOrNull(6)))
-            totalSales += sales
-            totalReturns += rets
-            totalPaid += paid
             out.add(
                 listOf(
                     s(r.getOrNull(1)),
@@ -291,7 +319,7 @@ object Reports {
             Line("المرتجعات", Paper.money(Money.round2(totalReturns))),
             Line("الصافي", Paper.money(Money.round2(totalSales - totalReturns)), strong = true),
             Line("المحصّل من العملاء", Paper.money(Money.round2(totalPaid))),
-            Line("عدد العملاء", out.size.toString()),
+            Line("عدد العملاء", partyCount.toString()),
         )
         return Sheet(
             Kind.BY_CUSTOMER, Kind.BY_CUSTOMER.title, from, to, stamp(now), summary,
@@ -535,13 +563,27 @@ object Reports {
         if (rows.isEmpty()) {
             return stub(Kind.INVOICES, from, to, now, "مفيش مستندات في الفترة.")
         }
+        // **المجاميع والعدد من الفترة كلها** (ob-115): القايمة ٣٠٠ صف للعرض، لكن «عدد المستندات»
+        // ومجموع كل نوع أرقام تقرير — كانت بتتحسب من الـ٣٠٠ الأول، فكانت بتقول ٣٠٠ بالكتير.
         val counts = LinkedHashMap<String, Int>()
         val totals = LinkedHashMap<String, Double>()
+        var documentCount = 0
+        for (a in db.reportRows(
+            """SELECT COALESCE(type,''), COUNT(*), COALESCE(SUM(COALESCE(total,0)),0)
+               FROM invoices
+               WHERE COALESCE(kept,1) = 1 AND cairo_day >= ? AND cairo_day <= ?
+               GROUP BY COALESCE(type,'')""",
+            listOf(from, to),
+        )) {
+            val type = s(a.getOrNull(0))
+            val n = i(a.getOrNull(1))
+            counts[type] = n
+            totals[type] = Money.round2(d(a.getOrNull(2)))
+            documentCount += n
+        }
         val out = rows.map { r ->
             val type = s(r.getOrNull(2))
             val total = Money.round2(d(r.getOrNull(4)))
-            counts[type] = (counts[type] ?: 0) + 1
-            totals[type] = Money.round2((totals[type] ?: 0.0) + total)
             listOf(
                 if (s(r.getOrNull(0)).isBlank()) "—" else s(r.getOrNull(0)),
                 dateText(s(r.getOrNull(1))),
@@ -555,7 +597,7 @@ object Reports {
         for ((type, n) in counts) {
             summary.add(Line(Paper.typeLabel(type) + " (" + n + ")", Paper.money(totals[type] ?: 0.0)))
         }
-        summary.add(Line("عدد المستندات", rows.size.toString(), strong = true))
+        summary.add(Line("عدد المستندات", documentCount.toString(), strong = true))
         return Sheet(
             Kind.INVOICES, Kind.INVOICES.title, from, to, stamp(now), summary,
             listOf(
@@ -652,20 +694,51 @@ object Reports {
         if (rows.isEmpty()) {
             return stub(Kind.TAX, from, to, now, "مفيش بيانات في الفترة — مفيش مستندات عليها ضريبة.")
         }
+        // **الصافي الضريبي من الفترة كلها** (ob-115): الاستعلام فوق محدود بـ٢٠٠٠ للعرض، لكن
+        // الإجمالي كان بيتجمع من الصفوف دي بس ⇒ على ١٣ ألف مستند الصافي يطلع أقل من الحقيقة
+        // ومحدش بيقوله. الرقم المخزّن (`tax_amount`) بيتجمع في SQL، والفواتير القديمة اللي
+        // ضريبتها سطر إضافة (عددها صغير) بتتحسب في الكود.
         var saleTax = 0.0
         var returnTax = 0.0
         var purchaseTax = 0.0
+        for (a in db.reportRows(
+            """SELECT COALESCE(type,''),
+                      COALESCE(SUM(CASE WHEN COALESCE(tax_amount,0) > 0.004 THEN tax_amount ELSE 0 END),0)
+               FROM invoices
+               WHERE COALESCE(kept,1) = 1 AND cairo_day >= ? AND cairo_day <= ?
+                 AND type IN ('cash_sale','credit_sale','sale_return','purchase','purchase_return')
+               GROUP BY COALESCE(type,'')""",
+            listOf(from, to),
+        )) {
+            val t = Money.round2(d(a.getOrNull(1)))
+            when (s(a.getOrNull(0))) {
+                "cash_sale", "credit_sale" -> saleTax += t
+                "sale_return" -> returnTax += t
+                else -> purchaseTax += t
+            }
+        }
+        for (a in db.reportRows(
+            """SELECT COALESCE(type,''), COALESCE(extra_charges_raw,'')
+               FROM invoices
+               WHERE COALESCE(kept,1) = 1 AND cairo_day >= ? AND cairo_day <= ?
+                 AND type IN ('cash_sale','credit_sale','sale_return','purchase','purchase_return')
+                 AND COALESCE(tax_amount,0) <= 0.004 AND COALESCE(extra_charges_raw,'') <> ''""",
+            listOf(from, to),
+        )) {
+            val t = taxOnInvoice(s(a.getOrNull(1)))
+            if (t == 0.0) continue
+            when (s(a.getOrNull(0))) {
+                "cash_sale", "credit_sale" -> saleTax += t
+                "sale_return" -> returnTax += t
+                else -> purchaseTax += t
+            }
+        }
         val detail = ArrayList<List<String>>()
         for (r in rows) {
             val type = s(r.getOrNull(2))
             // **العمود الأول** (`tax_amount`) وبعده سطور الإضافات للفواتير القديمة.
             val t = taxOfDocument(d(r.getOrNull(6)), s(r.getOrNull(5)))
             if (t == 0.0) continue
-            when (type) {
-                "cash_sale", "credit_sale" -> saleTax += t
-                "sale_return" -> returnTax += t
-                else -> purchaseTax += t
-            }
             detail.add(
                 listOf(
                     if (s(r.getOrNull(0)).isBlank()) "—" else s(r.getOrNull(0)),
