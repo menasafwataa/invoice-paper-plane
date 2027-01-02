@@ -402,9 +402,19 @@ object BackupNumbers {
      * `activity_log` · `scheduled_messages` · `meta`) **مش شغل المستخدم** — تثبيت جديد بيبدأ
      * فيها بصفوف، وكانت بتخلي نسخة البرنامج القديم تترفض على أي جهاز جديد.
      */
-    val BUSINESS_TABLES: Set<String> = setOf(
-        "invoices", "invoice_items", "payments", "customers", "suppliers", "products",
-        "stock_movements", "price_lists", "price_list_prices",
+    /**
+     * **الجداول اللي البرنامج بيولّدها بنفسه** — مش شغل المستخدم: إعدادات الجهاز، والوظايف
+     * والأعضاء والصلاحيات والرسائل والسجل، والشركة المزروعة. دي بتتعاد بنفسها، فما ينفعش
+     * تمنع استعادة على تثبيت جديد.
+     *
+     * **كل جدول تاني شغل** (عيب ٣٨): قبل كده كانت القايمة «المسموح» فيها ٩ جداول بس، فأي جدول
+     * تاني (شيكات · عهد · زيارات · مصاريف · مخازن · تحويلات · صور مستندات) كان **بيتعدّى
+     * بصمت**: البوابة تفتح، والتحقق بعد الاستعادة يقارن الجهاز بالبيان والطرفين صفر، فتقول
+     * «✓ كل الأرقام مطابقة» والبيانات راحت. القايمة بقت «الممنوع» بدل «المسموح» — أي جدول
+     * جديد يتضاف للبرنامج يبقى شغل تلقائيًا، مش العكس.
+     */
+    val DEVICE_OWNED_TABLES: Set<String> = setOf(
+        "settings", "roles", "members", "permissions", "scheduled_messages", "activity_log", "companies",
     )
 
     /**
@@ -414,7 +424,7 @@ object BackupNumbers {
     fun lostFromBusiness(file: Numbers, device: Numbers): List<String> {
         val out = ArrayList<String>()
         for (t in device.rows.keys.sorted()) {
-            if (t !in BUSINESS_TABLES) continue
+            if (t in DEVICE_OWNED_TABLES) continue
             if (device.count(t) > 0 && file.count(t) == 0) out.add("$t: الجهاز ${device.count(t)} · الملف 0")
         }
         return out

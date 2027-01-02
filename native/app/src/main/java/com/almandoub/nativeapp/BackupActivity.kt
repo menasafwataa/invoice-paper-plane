@@ -319,6 +319,8 @@ class BackupActivity : ChildActivity() {
     }
 
     private fun restoreFrom(uri: android.net.Uri) {
+        // **ملف جديد** ⇒ عدّاد محاولات الكلمة يبدأ من الأول (عيب ٣٩).
+        RestoreFlow.resetPasswordAttempts()
         // **كلمة السر الأول** (لو فيه واحدة محفوظة، من غير سؤال): ملف النسخة ممكن يكون مشفّر.
         BackupPasswordPrompt.askExisting(this) { pass ->
             com.almandoub.nativeapp.backup.BackupPassword.set(pass)
@@ -331,6 +333,7 @@ class BackupActivity : ChildActivity() {
      * فالمستخدم ما كانش يقدر يرجّع النسخة الوحيدة اللي البرنامج بيعملها لوحده.
      */
     private fun restoreLocal(file: File) {
+        RestoreFlow.resetPasswordAttempts()
         BackupPasswordPrompt.askExisting(this) { pass ->
             com.almandoub.nativeapp.backup.BackupPassword.set(pass)
             restoreNow(android.net.Uri.fromFile(file), localFile = file)

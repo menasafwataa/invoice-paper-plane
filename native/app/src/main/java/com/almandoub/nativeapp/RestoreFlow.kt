@@ -53,7 +53,13 @@ object RestoreFlow {
     @Volatile
     private var passwordAttempts = 0
 
-    /** **استعادة جديدة** ⇒ عدّاد المحاولات يبدأ من الأول. */
+    /**
+     * **ملف جديد اتختار** ⇒ عدّاد المحاولات يبدأ من الأول (عيب ٣٩).
+     *
+     * قبل كده كان بيتصفّر في أول كل `run`، فكل إعادة محاولة بتصفّره — يعني رسالة «الكلمة مش
+     * مظبوطة» وحد الـ٣ محاولات **مستحيل يوصلوا**، والمستخدم يفضل يشوف «الملف ده مشفّر» على
+     * طول. التصفير مكانه: اختيار ملف جديد، أو نجاح الاستعادة.
+     */
     fun resetPasswordAttempts() {
         passwordAttempts = 0
     }
@@ -109,7 +115,6 @@ object RestoreFlow {
         try {
             // ١) البوابة: الملف مقابل بيانه، ومقابل اللي على الجهاز. مفيش كتابة قبل كده.
             val before = withReadOnlySql(context) { sql -> if (sql == null) null else BackupNumbers.fromSql(sql) }
-            passwordAttempts = 0
             // **مفيش مطابقة من غير أرقام الجهاز** (ob-111j · قرار ب٣-٢٥): قبل كده لو المقبض رجع
             // `null` كنا بنكمل ونقارن الملف ببيانه هو بس — يعني ممكن نستبدل ١٣ ألف مستند بـ٤٠٠٠
             // ونقول «كل الأرقام مطابقة». القاعدة اللي فيها بيانات ما بتتستبدلش من غير مطابقة.
@@ -180,6 +185,8 @@ object RestoreFlow {
                 lines.add("نزل: " + BackupReport.count(stats.rows) + " صف في " + BackupReport.duration(stats.ms))
                 lines.add("التحقق " + BackupReport.duration(landing.ms))
                 lines.addAll(BackupReport.tableLines(landing.stored))
+                // **الاستعادة نجحت** ⇒ عدّاد محاولات الكلمة يبدأ من الأول.
+                passwordAttempts = 0
                 return Result(true, "✓ الاستعادة تمت — كل الأرقام مطابقة للبيان", lines, fresh)
             }
 

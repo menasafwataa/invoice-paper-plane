@@ -1574,6 +1574,8 @@ class MainActivity : Activity() {
             contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
                 ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
         } catch (e: Throwable) { null } ?: "ملف"
+        // **ملف جديد** ⇒ عدّاد محاولات كلمة السر يبدأ من الأول (عيب ٣٩).
+        RestoreFlow.resetPasswordAttempts()
         importFrom(uri, fileName)
     }
 
