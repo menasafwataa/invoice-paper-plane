@@ -118,6 +118,38 @@ class BackupActivity : ChildActivity() {
             }
         }.apply { name = "photos-missing"; isDaemon = true }.start()
 
+        // **النسخة التلقائية** (ob-96): بتتعمل لوحدها جوه التطبيق ومحدش كان شايفها.
+        // الشاشة بتقول آخر نسخة، وتنبّه أسبوعي، وبتعرض آخر فشل، وبتفتح المجلد على طول.
+        val auto = Tokens.card(this)
+        auto.addView(title("النسخة التلقائية"))
+        auto.addView(row("آخر نسخة", AutoBackupFiles.lastBackupLabel(this)))
+        val todayCairo = java.time.LocalDate.now(BackupStore.CAIRO).toString()
+        if (AutoBackupFiles.weeklyReminderDue(this, todayCairo)) {
+            auto.addView(
+                small("خد نسخة بره التليفون — درايف أو واتساب. النسخة اللي جوه التطبيق بتروح معاه."),
+            )
+        }
+        auto.addView(
+            small(
+                "النسخة دي بتتعمل لوحدها كل يوم جوه التطبيق. **بتروح مع التطبيق**: لو اتشال أو " +
+                    "التليفون ضاع مش هتلاقيها — النسخة اللي على درايف هي اللي بترجّع الشغل بعد إعادة التركيب.",
+            ),
+        )
+        AutoBackupFiles.lastError(this)?.let { auto.addView(small("آخر محاولة فشلت: $it")) }
+        val newest = try {
+            AutoBackupFiles.existing(this).maxByOrNull { it.lastModified() }
+        } catch (e: Throwable) {
+            null
+        }
+        if (newest != null) {
+            auto.addView(Tokens.action(this, "استعادة أحدث نسخة تلقائية").apply {
+                setOnClickListener { restoreLocal(newest) }
+            })
+        } else {
+            auto.addView(small("لسه مفيش نسخة تلقائية على الجهاز."))
+        }
+        col.addView(auto)
+
         body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -294,13 +326,25 @@ class BackupActivity : ChildActivity() {
         }
     }
 
-    private fun restoreNow(uri: android.net.Uri) {
+    /**
+     * **استعادة من ملف جوه التطبيق** (ob-96): مجلد النسخ التلقائية مش ظاهر في منتقي الملفات،
+     * فالمستخدم ما كانش يقدر يرجّع النسخة الوحيدة اللي البرنامج بيعملها لوحده.
+     */
+    private fun restoreLocal(file: File) {
+        BackupPasswordPrompt.askExisting(this) { pass ->
+            com.almandoub.nativeapp.backup.BackupPassword.set(pass)
+            restoreNow(android.net.Uri.fromFile(file), localFile = file)
+        }
+    }
+
+    private fun restoreNow(uri: android.net.Uri, localFile: File? = null) {
         status.text = "بيقرا الملف…"
         Thread {
             val file = File(cacheDir, "almandoub-restore-in-${System.nanoTime()}.json.gz")
             var safety: File? = null
             try {
-                contentResolver.openInputStream(uri)?.use { input ->
+                // **مصدر الملف**: من المنتقي (Uri) أو من مجلد النسخ التلقائية (ملف على القرص).
+                (localFile?.inputStream() ?: contentResolver.openInputStream(uri))?.use { input ->
                     file.outputStream().use { out -> input.copyBounded(out, BackupLimits.MAX_FILE_BYTES, "الملف") }
                 } ?: throw IllegalStateException("مش قادر أقرا الملف")
 

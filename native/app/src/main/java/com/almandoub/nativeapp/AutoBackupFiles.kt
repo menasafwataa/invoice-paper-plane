@@ -20,6 +20,7 @@ object AutoBackupFiles {
 
     private const val PREF = "almandoub-native-prefs"
     private const val KEY_LAST = "auto_backup_last_day"
+    private const val KEY_LAST_ERROR = "auto_backup_last_error"
 
     private fun prefs(ctx: Context) =
         ctx.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE)
@@ -27,6 +28,13 @@ object AutoBackupFiles {
     /** مجلد النسخ التلقائية جوه التخزين الخاص بالتطبيق. */
     fun folder(ctx: Context): File =
         File(ctx.applicationContext.filesDir, "auto-backups").apply { mkdirs() }
+
+    /**
+     * **آخر فشل** (ob-96): قبل كده `runIfDue` بترجّع نص السبب واللي بيناديها بيرميه في
+     * `catch (ignored)`. يعني لو المساحة امتلت، مينا يعرف يوم ما يحتاج النسخة. دلوقتي السبب
+     * بيتحفظ وبيتعرض في شاشة النسخة، وبيتمسح أول نجاح.
+     */
+    fun lastError(ctx: Context): String? = prefs(ctx).getString(KEY_LAST_ERROR, null)
 
     /** آخر يوم اتعملت فيه نسخة تلقائية (`null` = ولا مرة). */
     fun lastDay(ctx: Context): String? = prefs(ctx).getString(KEY_LAST, null)
@@ -64,12 +72,15 @@ object AutoBackupFiles {
                 try { File(dir, name).delete() } catch (ignored: Throwable) {}
             }
             markDone(ctx, today)
+            prefs(ctx).edit().remove(KEY_LAST_ERROR).apply()
             null
         } catch (e: Throwable) {
             try { part.delete() } catch (ignored: Throwable) {}
             android.util.Log.e("AlMandoub", "النسخة التلقائية فشلت", e)
             CrashLog.record(ctx, "error", "النسخة التلقائية فشلت: " + e.message, e.stackTraceToString())
-            "النسخة التلقائية ما اتعملتش: " + (e.message ?: "سبب غير معروف")
+            ("النسخة التلقائية ما اتعملتش: " + (e.message ?: "سبب غير معروف")).also {
+                prefs(ctx).edit().putString(KEY_LAST_ERROR, it).apply()
+            }
         }
     }
 
