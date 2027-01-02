@@ -2207,15 +2207,26 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     fun applyCount(lines: List<CountLine>, at: String = Instant.now().toString()): Int {
         if (lines.isEmpty()) return 0
         var changed = 0
+        var touched = 0
         // **حركة الجرد بتتسجّل على المخزن الأول**: الجرد بيظبط رصيد الصنف على مستوى الشركة،
         // والمخزن الأول هو اللي شايل الباقي — فالفرق بيبان كحركة تسوية في سجل المخزن.
         val home = homeWarehouseId()
         sql.transaction {
             for (l in lines) {
-                val current = sql.query("SELECT COALESCE(qty,0) FROM products WHERE id = ? LIMIT 1", listOf(l.productId))
-                    .firstOrNull()?.get(0) as? Number ?: continue
-                val before = (current as? Number)?.toDouble() ?: 0.0
-                if (Math.abs(before - l.counted) < 0.0001) continue
+                // **المقارنة بالرقم اللي المستخدم شايفه** (عيب ١٩، ٢ يناير ٢٠٢٧): الشاشة بتعرض
+                // `qty_on_hand` (= `qty` + حركة المستندات بعد آخر جرد)، والكود كان بيقارن بـ`qty`.
+                // مثال: أساس ١٠٠، اتباع ١٠ ⇒ المعروض ٩٠. المستخدم يكتب ١٠٠ ⇒ `qty`=١٠٠=المعدود
+                // ⇒ `continue` ⇒ «الكمية زي ما هي» والمعروض يفضل ٩٠ — رقم المستخدم بيضيع.
+                val row = sql.query(
+                    "SELECT COALESCE(qty,0), COALESCE(qty_on_hand, COALESCE(qty,0)) FROM products WHERE id = ? LIMIT 1",
+                    listOf(l.productId),
+                ).firstOrNull() ?: continue
+                val before = (row.getOrNull(1) as? Number)?.toDouble()
+                    ?: (row.getOrNull(0) as? Number)?.toDouble() ?: 0.0
+                val differs = Math.abs(before - l.counted) >= 0.0001
+                // **`qty` بيبقى المعدود في الحالتين**: الجرد بيفتح أساس جديد (`count_ms` = الحركة)،
+                // فالمعروض = `qty` + حركات بعد الجرد = المعدود بالظبط. `changed` بيعُد اللي
+                // اتغيّر فعلًا في الرقم اللي كان قدام المستخدم.
                 sql.exec("UPDATE products SET qty = ? WHERE id = ?", listOf(Money.round2(l.counted), l.productId))
                 val q = sql.query("SELECT COALESCE(qty,0) FROM products WHERE id = ? LIMIT 1", listOf(l.productId))
                     .firstOrNull()?.get(0) as? Number
@@ -2233,9 +2244,11 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 move.put("company_id", companyId())
                 appendRow("stock_movements", move)
                 projectMovement(move, move.optString("id"))
-                changed++
+                if (differs) changed++
+                touched++
             }
-            if (changed > 0) recomputeStock(null)  // الجرد بيغيّر count_ms: المخزون كله مرة واحدة
+            // **دايمًا**: حتى لو مفيش فرق، الحركة اتسجلت و`count_ms` لازم يتحدّث — الجرد أساس جديد.
+            if (touched > 0) recomputeStock(null)
         }
         return changed
     }
@@ -2333,6 +2346,18 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val vouchers = (sql.query("SELECT COUNT(*) FROM payments WHERE party_id = ?", listOf(id))
             .firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
         if (docs > 0 || vouchers > 0) return "عليه $docs مستند و$vouchers سند — ما ينفعش يتشال"
+        // **شيك مفتوح = مانع** (عيب ١٧، ٢ يناير ٢٠٢٧): الشيك بيفضل باسم الطرف، ولما يتحصّل بيكتب
+        // سند على طرف مش موجود — الفلوس بتتحصّل من غير رصيد حد. بنرفض أي شيك في أي حالة.
+        // **العمود `customer_id`** (مش `party_id`): جدول الشيكات في البرنامج بيسميه كده، والقيم
+        // فيه هي معرّف الطرف — والفحص بيتخطى الجدول لو لسه ما اتعملش (شاشة الشيكات هي اللي بتنشئه).
+        val hasChequesTable = sql.query(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'cheques'",
+            emptyList<String>(),
+        ).isNotEmpty()
+        val cheques = if (!hasChequesTable) 0 else (sql.query(
+            "SELECT COUNT(*) FROM cheques WHERE customer_id = ?", listOf(id),
+        ).firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
+        if (cheques > 0) return "عليه $cheques شيك — ما ينفعش يتشال قبل ما تشيل الشيكات"
         val balance = (sql.query("SELECT COALESCE(balance,0) FROM parties WHERE id = ? LIMIT 1", listOf(id))
             .firstOrNull()?.get(0) as? Number)?.toDouble() ?: 0.0
         if (Math.abs(balance) > 0.004) return "رصيده ${Money.round2(balance)} — ما ينفعش يتشال"
@@ -2585,6 +2610,10 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     fun saveVoucher(draft: VoucherDraft, id: String = java.util.UUID.randomUUID().toString()): String {
         val exists = sql.query("SELECT 1 FROM payments WHERE id = ? LIMIT 1", listOf(id)).isNotEmpty()
         if (exists) return id
+        // **حماية مزدوجة** (عيب ١٧): سند على طرف مش موجود ما بيتكتبش — الفلوس تتحصّل من غير
+        // رصيد حد. الشاشات بتمنع ده أصلاً، والقاعدة تمنعه كمان.
+        val partyExists = sql.query("SELECT 1 FROM parties WHERE id = ? LIMIT 1", listOf(draft.partyId)).isNotEmpty()
+        if (!partyExists) throw IllegalArgumentException("الطرف مش موجود — السند ما اتحفظش")
         sql.transaction {
             val number = draft.number?.takeIf { it.isNotBlank() } ?: nextVoucherNumber(draft)
             val obj = voucherJson(id, number, draft)
@@ -5508,7 +5537,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                       (SELECT COALESCE(SUM(t.total),0) FROM invoice_items t WHERE t.invoice_id = i.id
                          AND COALESCE(t.unit_cost,0) > 0),
                       (SELECT COALESCE(SUM(t.qty * t.unit_cost),0) FROM invoice_items t WHERE t.invoice_id = i.id
-                         AND COALESCE(t.unit_cost,0) > 0)
+                         AND COALESCE(t.unit_cost,0) > 0),
+                      COALESCE(i.tax_amount,0)
                FROM invoices i
                WHERE COALESCE(i.kept,1) = 1 AND i.cairo_day >= ? AND i.cairo_day <= ?
                  AND """ + companyClause("i") + """
@@ -5521,7 +5551,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             val sign = if (isReturn) -1.0 else 1.0
             val discount = (r[2] as? Number)?.toDouble() ?: 0.0
             val extras = (r[3] as? Number)?.toDouble() ?: 0.0
-            val tax = taxOnInvoice(r[4] as? String ?: "")
+            val tax = taxOfDocument((r[8] as? Number)?.toDouble(), r[4] as? String)
             val value = (r[5] as? Number)?.toDouble() ?: 0.0
             val costedValue = (r[6] as? Number)?.toDouble() ?: 0.0
             val cost = (r[7] as? Number)?.toDouble() ?: 0.0
@@ -5568,7 +5598,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                       (SELECT COALESCE(SUM(t.total),0) FROM invoice_items t WHERE t.invoice_id = i.id
                          AND COALESCE(t.unit_cost,0) > 0),
                       (SELECT COALESCE(SUM(t.qty * t.unit_cost),0) FROM invoice_items t WHERE t.invoice_id = i.id
-                         AND COALESCE(t.unit_cost,0) > 0)
+                         AND COALESCE(t.unit_cost,0) > 0),
+                      COALESCE(i.tax_amount,0)
                FROM invoices i
                LEFT JOIN parties p ON p.id = i.party_id
                WHERE COALESCE(i.kept,1) = 1 AND i.cairo_day >= ? AND i.cairo_day <= ?
@@ -5582,7 +5613,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             val sign = if (isReturn) -1.0 else 1.0
             val discount = (r[4] as? Number)?.toDouble() ?: 0.0
             val extras = (r[5] as? Number)?.toDouble() ?: 0.0
-            val tax = taxOnInvoice(r[6] as? String ?: "")
+            val tax = taxOfDocument((r[10] as? Number)?.toDouble(), r[6] as? String)
             val value = (r[7] as? Number)?.toDouble() ?: 0.0
             val costedValue = (r[8] as? Number)?.toDouble() ?: 0.0
             val cost = (r[9] as? Number)?.toDouble() ?: 0.0
@@ -6481,15 +6512,17 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         // **الضريبة**: جوه نص الإضافات، فبتتقرا من نص JSON — بس للفواتير اللي عليها إضافات
         // (قليلة)، مش لكل فاتورة. المرتجع بيشيلها (بيضيفها للحساب) والبيع بيخصمها.
         for (r in sql.query(
-            """SELECT id, COALESCE(type,''), COALESCE(extra_charges_raw,'')
+            """SELECT id, COALESCE(type,''), COALESCE(extra_charges_raw,''), COALESCE(tax_amount,0)
                FROM invoices
                WHERE COALESCE(kept,1) = 1 AND cairo_day >= ? AND cairo_day <= ?
                  AND """ + companyClause() + """
                  AND type IN ('cash_sale','credit_sale','sale_return')
-                 AND COALESCE(extra_charges,0) <> 0 AND LENGTH(COALESCE(extra_charges_raw,'')) > 0""",
+                 AND (COALESCE(tax_amount,0) <> 0
+                      OR (COALESCE(extra_charges,0) <> 0 AND LENGTH(COALESCE(extra_charges_raw,'')) > 0))""",
             listOf(fromDay, toDay),
         )) {
-            val tax = taxOnInvoice(r[2] as? String ?: "")
+            // **العمود الأول** (`tax_amount`) وبعده سطور الإضافات للفواتير القديمة.
+            val tax = taxOfDocument((r[3] as? Number)?.toDouble(), r[2] as? String)
             if (tax == 0.0) continue
             val isReturn = (r[1] as? String) == "sale_return"
             sql.exec(
@@ -6548,7 +6581,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     fun itemProfitReportInMemory(fromDay: String, toDay: String, limit: Int = 200): ItemProfitReport {
         val heads = sql.query(
             """SELECT id, type, COALESCE(discount,0), COALESCE(extra_charges,0),
-                      COALESCE(extra_charges_raw,''), COALESCE(ref_invoice_id,'')
+                      COALESCE(extra_charges_raw,''), COALESCE(ref_invoice_id,''),
+                      COALESCE(tax_amount,0)
                FROM invoices
                WHERE COALESCE(kept,1) = 1 AND cairo_day >= ? AND cairo_day <= ?
                  AND type IN ('cash_sale','credit_sale','sale_return')""",
@@ -6561,6 +6595,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 extras = (row[3] as? Number)?.toDouble() ?: 0.0,
                 extrasRaw = row[4] as? String ?: "",
                 refId = row[5] as? String ?: "",
+                taxAmount = (row[6] as? Number)?.toDouble() ?: 0.0,
             )
         }
         if (heads.isEmpty()) return ItemProfitReport(emptyList(), 0.0, 0, 0.0)
@@ -6596,7 +6631,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             val isReturn = head.type == "sale_return"
             val sign = if (isReturn) -1.0 else 1.0
             val value = its.sumOf { it.total }
-            val tax = taxOnInvoice(head.extrasRaw)
+            val tax = taxOfDocument(head.taxAmount, head.extrasRaw)
             val adjust = if (isReturn) {
                 // المرتجع بيرجّع نصيبه من خصم الأصل، وبيشيل إضافته غير الضريبية.
                 val orig = heads[head.refId]
@@ -6660,6 +6695,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val extras: Double,
         val extrasRaw: String,
         val refId: String,
+        /** **الضريبة المخزّنة على المستند** — العمود الأول، والإضافات fallback للقديم. */
+        val taxAmount: Double = 0.0,
     )
 
     private data class ProfitLine(
@@ -8563,6 +8600,21 @@ fun fmt(v: Double): String {
  * دي فواتير **قديمة** كانت الضريبة فيها سطر إضافة. الفواتير الجديدة (من ١ يناير ٢٠٢٧) بتحفظ
  * ضريبتها في عمودها (`tax_amount`) والربح ما بيدخلهاش — فالدالة دي بترجع صفر عليها ومفيش ازدواج.
  */
+/**
+ * **ضريبة المستند من مصدرها الصح** (عيب ١٦، ٢ يناير ٢٠٢٧).
+ *
+ * الفواتير اللي بتتعمل في البرنامج الجديد بتحفظ ضريبتها في عمودها (`tax_amount`)، ومفيش عندها
+ * سطر إضافة اسمه «ضريبة». الدالة القديمة ([taxOnInvoice]) كانت بتقرا سطور الإضافات بس، فكانت
+ * بترجّع **صفر** على كل فاتورة جديدة — وتقرير الضريبة يقول صفر والربح يطلع أعلى بقيمة الضريبة.
+ *
+ * القاعدة: **العمود الأول**، وسطور الإضافات **fallback** للفواتير القديمة المستوردة.
+ */
+fun taxOfDocument(taxAmount: Double?, extrasRaw: String?): Double {
+    val stored = taxAmount ?: 0.0
+    if (stored > 0.004) return Money.round2(stored)
+    return taxOnInvoice(extrasRaw ?: "")
+}
+
 fun taxOnInvoice(extrasRaw: String): Double {
     if (extrasRaw.isBlank()) return 0.0
     var sum = 0.0

@@ -41,6 +41,14 @@ class AgingDerivedTest {
         s.rebuildPartyDay()
     }
 
+    /**
+     * **الطرف لازم يكون موجود قبل السند** (٢ يناير ٢٠٢٧): `saveVoucher` بقت ترفض سند على طرف
+     * مش مسجل — ده اللي بيمنع سند يتيم بفلوس من غير رصيد حد. التستات بقت تعمل الأطراف الأول.
+     */
+    private fun createPartyFor(store: BackupStore, id: String, kind: String = "customer") {
+        store.saveParty(BackupStore.PartyDraft(kind = kind, name = "طرف $id"), id)
+    }
+
     private fun line(pid: String, qty: Double = 2.0, price: Double = 50.0, cost: Double = 25.0) =
         BackupStore.DraftLine(pid, "صنف $pid", "علبة", qty, price, 1.0, unitCost = cost)
 
@@ -83,6 +91,7 @@ class AgingDerivedTest {
         )
         same(s, "بعد مرتجع")
 
+        createPartyFor(s, "c1")
         s.saveVoucher(
             BackupStore.VoucherDraft(
                 partyType = "customer", partyId = "c1", amount = 20.0, method = "cash",

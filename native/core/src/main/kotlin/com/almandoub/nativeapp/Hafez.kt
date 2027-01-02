@@ -179,6 +179,14 @@ object Hafez {
                     // اتدفعت بعدين بتفضل آجلة، وإلا التقارير تنقلب.
                     val type = if (t == "0") "cash_sale" else "credit_sale"
                     if (t == "0") cashSales++ else creditSales++
+                    // **`bill_total` في ملف «احفظ الفواتير» = مجموع البنود بالحرف، والخصم
+                    // مكتوب جنبه ومش مطروح منه** (عيب ١٨، ٢ يناير ٢٠٢٧). الدليل من ملف مينا
+                    // نفسه: ١٥١٥ فاتورة عليها خصم، و**كلها** `bill_total` = مجموع بنودها
+                    // بالقرش. فلو كتبنا `subtotal = b.total` مع `discount = d`، المعادلة
+                    // (`subtotal − discount = total`) بتطلع ناقصة `d` — الإجمالي نفسه سليم
+                    // والمجموع الفرعي غلط. الصح: `subtotal = total + discount` فيفضل
+                    // `subtotal − discount == total == مجموع البنود`.
+                    val discountValue = notes?.optDouble("discount", 0.0) ?: 0.0
                     val row = JSONObject()
                         .put("id", b.guid)
                         .put("number", b.serial.toString())
@@ -188,8 +196,8 @@ object Hafez {
                         .put("total", b.total)
                         .put("paid_amount", b.paid)
                         .put("created_at", at)
-                        .put("subtotal", b.total)
-                        .put("discount", notes?.optDouble("discount", 0.0) ?: 0.0)
+                        .put("subtotal", Money.round2(b.total + discountValue))
+                        .put("discount", discountValue)
                         .put("extra_total", 0.0)
                         .put("notes", notes?.optString("notes", "")?.ifBlank { null } ?: JSONObject.NULL)
                         .put("payment_recorded", true)

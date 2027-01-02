@@ -640,7 +640,8 @@ object Reports {
     fun tax(db: BackupStore, from: String, to: String, now: Instant = Instant.now()): Sheet {
         val rows = db.reportRows(
             """SELECT COALESCE(number,''), COALESCE(cairo_day,''), COALESCE(type,''),
-                      COALESCE(party_name,''), COALESCE(total,0), COALESCE(extra_charges_raw,'')
+                      COALESCE(party_name,''), COALESCE(total,0), COALESCE(extra_charges_raw,''),
+                      COALESCE(tax_amount,0)
                FROM invoices
                WHERE COALESCE(kept,1) = 1 AND cairo_day >= ? AND cairo_day <= ?
                  AND type IN ('cash_sale','credit_sale','sale_return','purchase','purchase_return')
@@ -657,7 +658,8 @@ object Reports {
         val detail = ArrayList<List<String>>()
         for (r in rows) {
             val type = s(r.getOrNull(2))
-            val t = taxOnInvoice(s(r.getOrNull(5)))
+            // **العمود الأول** (`tax_amount`) وبعده سطور الإضافات للفواتير القديمة.
+            val t = taxOfDocument(d(r.getOrNull(6)), s(r.getOrNull(5)))
             if (t == 0.0) continue
             when (type) {
                 "cash_sale", "credit_sale" -> saleTax += t
@@ -689,7 +691,7 @@ object Reports {
                     "المستندات اللي عليها ضريبة",
                     listOf("الرقم", "التاريخ", "النوع", "الطرف", "الإجمالي", "الضريبة"),
                     detail.take(300),
-                    "الضريبة بتتقرا من سطور الإضافات المسماة «ضريبة» أو «tax» في المستند نفسه.",
+                    "الضريبة بتتقرا من خانة الضريبة على المستند، والفواتير القديمة اللي ضريبتها سطر إضافة بتتحسب من السطر.",
                 ),
             ),
             if (detail.size > 300) "أول ٣٠٠ مستند عليهم ضريبة." else "",
